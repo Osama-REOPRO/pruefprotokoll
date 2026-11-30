@@ -30,7 +30,7 @@ export async function exportVisit(visitId) {
   const sites = await pick('sites', siteIds);
   sites.forEach(s => custIds.add(s.customerId));
   // Etagenpläne der Objekte mitschicken
-  sites.forEach(s => (s.etagen || []).forEach(f => f.map?.photoId && photoIds.add(f.map.photoId)));
+  sites.forEach(s => (s.etagen || []).forEach(f => { if (f.map?.photoId) photoIds.add(f.map.photoId); if (f.map?.pdfId) photoIds.add(f.map.pdfId); }));
   const photos = await Promise.all((await pick('photos', photoIds)).map(async ({ blob, ...rest }) => ({ ...rest, data: blob ? await blobToDataURL(blob) : null })));
   return {
     format: FORMAT, version: 1, exportedAt: new Date().toISOString(),

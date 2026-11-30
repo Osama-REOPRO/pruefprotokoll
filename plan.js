@@ -137,7 +137,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
     if (last && b.width && last.width) pan((b.width - last.width) / 2, (b.height - last.height) / 2);
     last = { width: b.width, height: b.height };
   });
-  img.decode?.().catch(() => {}).finally(() => { fit(); if (initView) { Object.assign(v, initView); apply(); } last = { width: box().width, height: box().height }; ro.observe(stage); });
+  Promise.resolve(img.decode?.()).catch(() => {}).finally(() => { fit(); if (initView) { Object.assign(v, initView); apply(); } last = { width: box().width, height: box().height }; ro.observe(stage); });
 
   return {
     zoomIn: () => zoomAt(1.4, ...center()), zoomOut: () => zoomAt(1 / 1.4, ...center()),

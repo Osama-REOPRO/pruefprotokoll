@@ -6,6 +6,7 @@ import { printTuer } from './print-tuer.js';
 import { LANG, setLang, startI18n } from './i18n.js';
 import { exportVisit, sendFile, importFile, fileName } from './sync.js';
 import { mountPlan, preparePlanImage } from './plan.js';
+import { PDF_U, isPdfFile, openPdf, closePdf, pageSize, renderThumb, guessFloor, mountPdfLayer } from './pdfplan.js';
 import { renderGuide, guideHref, guidePopHTML, openGuideToc, openZoom, closeZoom } from './guide-view.js';
 
 const TEMPLATES = { [TEMPLATE_TORE.id]: TEMPLATE_TORE, [TEMPLATE_TUER.id]: TEMPLATE_TUER };
@@ -2726,22 +2727,26 @@ async function flUpdate(siteId, fn) {
 
 // ---------- Etagenplan ansehen ----------
 // Bild liegt im Speicher "photos" ({ planSite, planEtage }), die Etage zeigt mit etage.map = { photoId, w, h } darauf.
-let planCtl = null, planUrl = null, planCur = null;
+let planCtl = null, planUrl = null, planCur = null, planPdf = null;
 const FINE = matchMedia('(hover: hover) and (pointer: fine)');
 // Zurück vom Protokoll / von der Tür zum Plan: Ausschnitt, Drehung und gewählte Tür wie vorher
 let planMem = null, planRestore = null, planHashCur = '', protoFrom = '';
-function planClose() { if (planCtl && PS) planMem = { hash: planHashCur, view: planCtl.view, sel: PS.sel, back: planBack }; planCtl?.destroy(); planCtl = null; planCur = null; PS = null; if (planUrl) { URL.revokeObjectURL(planUrl); planUrl = null; } document.documentElement.classList.remove('pv-open'); }
+function planClose() { if (planCtl && PS) planMem = { hash: planHashCur, view: planCtl.view, sel: PS.sel, back: planBack }; planCtl?.destroy(); planCtl = null; planPdf?.destroy(); planPdf = null; planCur = null; PS = null; if (planUrl) { URL.revokeObjectURL(planUrl); planUrl = null; } document.documentElement.classList.remove('pv-open'); }
 // cam: direkt die Kamera öffnen (Handy / Tablet)
-const planUpBtn = (sid, fid, label, cls = 'chip', cam = false) => `<label class="${cls} plan-up">${label}<input type="file" accept="image/*" ${cam ? 'capture="environment"' : ''} data-planup="${sid}:${fid}" hidden></label>`;
+const planUpBtn = (sid, fid, label, cls = 'chip', cam = false) => `<label class="${cls} plan-up">${label}<input type="file" accept="${cam ? 'image/*' : 'image/*,application/pdf,.pdf'}" ${cam ? 'capture="environment"' : ''} data-planup="${sid}:${fid}" hidden></label>`;
+// PDFs, die in diesem Objekt schon als Plan dienen (jede nur einmal gespeichert)
+const sitePdfs = (st) => { const m = new Map(); floorsOf(st).forEach(f => { if (f.map?.pdfId && !m.has(f.map.pdfId)) m.set(f.map.pdfId, { id: f.map.pdfId, name: f.map.name || 'PDF', pages: f.map.pages || 1 }); }); return [...m.values()]; };
+const pdfPickBtns = (st, fid, cls = 'big-btn') => sitePdfs(st).map(p => `<button class="${cls}" data-act="pdfPick" data-site="${st.id}" data-id="${fid}" data-pdf="${p.id}">📄 Seite aus ${esc(p.name)}</button>`).join('');
 // Auf Touch-Geräten: Foto aufnehmen oder Bild wählen; am PC direkt die Dateiauswahl
 const planPickBtn = (sid, fid, label, cls) => FINE.matches ? planUpBtn(sid, fid, label, cls) : `<button class="${cls}" data-act="planAdd" data-site="${sid}" data-id="${fid}">${label}</button>`;
-const planSources = (sid, fid, cls = 'big-btn') => FINE.matches ? planUpBtn(sid, fid, '🖼 Bild wählen', cls)
-  : `${planUpBtn(sid, fid, '📷 Foto aufnehmen', cls + ' primary', true)}${planUpBtn(sid, fid, '🖼 Bild aus Galerie oder Dateien', cls)}`;
-function planAdd(sid, fid) {
+const planSources = (sid, fid, cls = 'big-btn') => FINE.matches ? planUpBtn(sid, fid, '🖼 Bild oder PDF wählen', cls)
+  : `${planUpBtn(sid, fid, '📷 Foto aufnehmen', cls + ' primary', true)}${planUpBtn(sid, fid, '🖼 Bild oder PDF aus Galerie oder Dateien', cls)}`;
+async function planAdd(sid, fid) {
+  const st = await db.get('sites', sid);
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner"><div class="sheet-grab"></div><h2 class="sheet-h">Plan für diese Etage</h2>
-    <p class="muted small">Den Grundriss möglichst gerade von oben fotografieren, z. B. den Fluchtplan an der Wand.</p>
-    ${planSources(sid, fid)}<button class="big-btn" data-act="cancelDel">Abbrechen</button></div>`;
+    <p class="muted small">Den Grundriss möglichst gerade von oben fotografieren, z. B. den Fluchtplan an der Wand. Oder eine PDF der Grundrisse wählen: Sie bleibt bei jedem Zoom scharf.</p>
+    ${planSources(sid, fid)}${pdfPickBtns(st, fid)}<button class="big-btn" data-act="cancelDel">Abbrechen</button></div>`;
   sheet.classList.add('show');
 }
 async function renderPlan(sid, fid) {
@@ -2752,8 +2757,9 @@ async function renderPlan(sid, fid) {
   // Tür zeigen: liegt sie auf einer anderen Etage, dorthin wechseln
   if (planCtx.gid) { const g0 = await db.get('gates', planCtx.gid); if (g0?.pos?.etageId && g0.pos.etageId !== fid && fl.some(x => x.id === g0.pos.etageId)) { location.replace(`#/plan/${sid}/${g0.pos.etageId}${planSuffix()}`); return; } }
   if (f.id !== fid) { history.replaceState(null, '', `#/plan/${sid}/${f.id}${planSuffix()}`); lastHash = location.hash; }
-  const ph = f.map?.photoId && await db.get('photos', f.map.photoId);
-  if (ph?.blob) planUrl = URL.createObjectURL(ph.blob);
+  const isPdf = !!f.map?.pdfId;
+  const ph = f.map && await db.get('photos', isPdf ? f.map.pdfId : f.map.photoId);
+  if (ph?.blob && !isPdf) planUrl = URL.createObjectURL(ph.blob);
   planCur = { sid, fid: f.id }; planHashCur = location.hash;
   const rs = planRestore && planRestore.hash === location.hash ? planRestore : null; planRestore = null;
   const fine = FINE.matches;
@@ -2773,13 +2779,13 @@ async function renderPlan(sid, fid) {
       ${ph ? `<button class="pv-b" data-act="planMenu" data-site="${sid}" data-id="${f.id}" aria-label="Plan ändern" title="Plan ersetzen oder entfernen">⋯</button>` : ''}
     </header>
     <nav class="pv-ui pv-tabs">${tabs}</nav>
-    ${ph ? `<div class="pv-stage" id="pvStage"><div class="pv-world"><img id="pvImg" src="${planUrl}" width="${f.map.w}" height="${f.map.h}" alt="Plan ${esc(f.name)}" draggable="false"></div><div class="pv-pins" id="pvPins"></div></div>
+    ${ph ? `<div class="pv-stage" id="pvStage"><div class="pv-world">${isPdf ? `<canvas id="pvImg" class="pv-pdf" style="width:${f.map.w}px;height:${f.map.h}px" aria-label="Plan ${esc(f.name)}"></canvas>` : `<img id="pvImg" src="${planUrl}" width="${f.map.w}" height="${f.map.h}" alt="Plan ${esc(f.name)}" draggable="false">`}</div><div class="pv-pins" id="pvPins"></div></div>
       ${ctrls}
       <p class="pv-ui pv-placehint hidden" id="pvPlaceHint"></p>
       <div class="pv-ui pv-list" id="pvList"></div>
       <p class="pv-ui pv-hint" id="pvHint">${fine ? 'Doppelklick: Tür oder Tor setzen · Ziehen: verschieben · Mausrad: zoomen · Umschalt + Rad oder rechte Maustaste: drehen' : 'Ein Finger: verschieben<br>Zwei Finger: zoomen und drehen<br>📍 tippen, um Türen zu setzen'}</p>`
-    : `<div class="pv-empty"><p>Für <b>${esc(f.name)}</b> gibt es noch keinen Plan.</p><p class="muted small">Ein Foto oder Bild des Grundrisses wählen. Es bleibt nur auf diesem Gerät gespeichert und wird mit Terminen mitgeschickt.</p>
-      <div class="pv-src">${FINE.matches ? planUpBtn(sid, f.id, '🖼 Bild für den Plan wählen', 'big-btn primary') : planSources(sid, f.id)}</div></div>`}
+    : `<div class="pv-empty"><p>Für <b>${esc(f.name)}</b> gibt es noch keinen Plan.</p><p class="muted small">Ein Foto, Bild oder eine PDF des Grundrisses wählen. Bei einer PDF mit mehreren Seiten lässt sich jede Seite einer Etage zuordnen, und sie bleibt bei jedem Zoom scharf. Der Plan bleibt auf diesem Gerät und wird mit Terminen mitgeschickt.</p>
+      <div class="pv-src">${FINE.matches ? planUpBtn(sid, f.id, '🖼 Bild oder PDF für den Plan wählen', 'big-btn primary') : planSources(sid, f.id)}${pdfPickBtns(st, f.id)}</div></div>`}
   </div>`;
   document.documentElement.classList.add('pv-open');
   if (!ph) return;
@@ -2793,13 +2799,22 @@ async function renderPlan(sid, fid) {
     onDbl: (x, y) => planTap(x, y, 'mouse', true),
     tapMode: () => !!(PS && (PS.place || PS.armed || PS.find)),
     onChange: (v, fitS) => {
-      layoutPins();
+      layoutPins(); planPdf?.changed();
       if (zEl) zEl.textContent = `${Math.round(v.s / fitS * 100)} %`;
       if (rEl) rEl.textContent = `${Math.round(v.r)}°`;
       if (cEl) { cEl.style.transform = `rotate(${v.r}deg)`; cEl.parentElement.classList.toggle('off', Math.abs(v.r) < 0.5); }
     },
   });
   setTimeout(() => { document.getElementById('pvHint')?.classList.add('gone'); layoutPins(); }, 4000);
+  if (isPdf) {
+    const ctl = planCtl;
+    openPdf(ph.id, ph.blob).then(doc => {
+      if (planCtl !== ctl) return;
+      planPdf = mountPdfLayer(stage.querySelector('.pv-world'), document.getElementById('pvImg'), f.map, doc, stage);
+      planPdf.attach(ctl);
+      planPdf.ready.catch(() => snack('Diese PDF-Seite lässt sich nicht zeichnen.'));
+    }).catch(() => snack('Diese PDF lässt sich nicht öffnen.'));
+  }
   PS = { sid, fid: f.id, site: st, w: f.map.w, h: f.map.h, place: false, armed: null, sel: null };
   await planLoad(sid);
   pinPointers(document.getElementById('pvPins')); listDrag();
@@ -3171,6 +3186,7 @@ async function planUpload(input) {
   const [sid, fid] = input.dataset.planup.split(':'), file = input.files?.[0];
   input.value = '';
   if (!file) return;
+  if (isPdfFile(file)) return pdfPick(sid, fid, file);
   closeJump();
   snack('Plan wird gespeichert …');
   let img;
@@ -3178,12 +3194,7 @@ async function planUpload(input) {
   const ph = { id: uid(), blob: img.blob, planSite: sid, planEtage: fid };
   await db.put('photos', ph);
   await flChain; await ckChain;
-  const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f) return;
-  const old = f.map?.photoId;
-  f.map = { photoId: ph.id, w: img.w, h: img.h, name: file.name || '' };
-  await db.put('sites', st);
-  if (old) await db.del('photos', old);
-  settings.set('planRot:' + fid, 0);
+  await planSetMap(sid, fid, { photoId: ph.id, w: img.w, h: img.h, name: file.name || '' });
   document.getElementById('snack').classList.remove('show');
   const h = `#/plan/${sid}/${fid}`;
   if (location.hash === h) return route();
@@ -3191,16 +3202,155 @@ async function planUpload(input) {
 }
 async function planRemove(sid, fid) {
   const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f?.map) return;
-  const old = f.map.photoId; delete f.map; await db.put('sites', st);
-  if (old) await db.del('photos', old);
+  const old = f.map; delete f.map; await db.put('sites', st);
+  await planGc(st, [old.photoId, old.pdfId]);
   closeJump(); route();
 }
-function planMenu(sid, fid, confirm = false) {
+// Gespeichertes Bild / PDF löschen, sobald keine Etage des Objekts mehr darauf zeigt
+const planUses = (st, id) => floorsOf(st).some(f => f.map && (f.map.photoId === id || f.map.pdfId === id));
+async function planGc(st, ids) { for (const id of ids) if (id && !planUses(st, id)) { closePdf(id); await db.del('photos', id); } }
+// Neue Quelle (Bild, PDF-Seite, Ausschnitt) für eine Etage. Gesetzte Türen wandern mit:
+// gleicher PDF-Seite, anderer Ausschnitt: um den Versatz verschoben; andere Quelle: im Verhältnis der Größe.
+async function planSetMap(sid, fid, map) {
+  await flChain; await ckChain;
+  const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f) return;
+  const old = f.map; f.map = map; await db.put('sites', st);
+  if (!old) return settings.set('planRot:' + fid, 0);
+  const same = old.pdfId && old.pdfId === map.pdfId && old.page === map.page;
+  if (!same) settings.set('planRot:' + fid, 0);
+  const oc = old.crop || { x: 0, y: 0 }, nc = map.crop || { x: 0, y: 0 };
+  for (const g of (await db.all('gates')).filter(g => g.siteId === sid && g.pos?.etageId === fid)) {
+    if (same) { g.pos.x += (oc.x - nc.x) * PDF_U; g.pos.y += (oc.y - nc.y) * PDF_U; }
+    else { g.pos.x *= map.w / old.w; g.pos.y *= map.h / old.h; }
+    await db.put('gates', g);
+  }
+  await planGc(st, [old.photoId, old.pdfId]);
+}
+
+// ---------- PDF: Seiten den Etagen zuordnen ----------
+let pdfSel = null;
+async function pdfPick(sid, fid, file, pdfId) {
+  const st = await db.get('sites', sid); if (!st) return;
+  const rec = pdfId ? await db.get('photos', pdfId) : { id: uid(), blob: file, planSite: sid, pdf: true, name: file.name || 'Grundrisse.pdf' };
+  if (!rec?.blob) return snack('Diese PDF ist nicht mehr auf dem Gerät.');
+  snack('PDF wird geöffnet …');
+  let doc;
+  try { doc = await openPdf(rec.id, rec.blob); } catch { return snack('Diese PDF lässt sich nicht öffnen.'); }
+  document.getElementById('snack').classList.remove('show');
+  const n = doc.numPages;
+  pdfSel = { sid, fid, rec, isNew: !pdfId, doc, n, pages: {} };
+  // Nur eine Seite: gleich übernehmen
+  if (n === 1) { pdfSel.pages[1] = fid; return pdfApply(); }
+  const fl = floorsOf(st), cur = fl.find(f => f.id === fid);
+  const opts = (pg) => `<option value="">– nicht verwenden –</option>${fl.slice().reverse().map(f => `<option value="${f.id}">${esc(f.name)}${f.map ? (f.map.pdfId === rec.id && f.map.page === pg ? ' (diese Seite)' : ' (hat schon einen Plan)') : ''}</option>`).join('')}<option value="new:">＋ Neue Etage …</option>`;
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner pdf-pick"><div class="sheet-grab"></div>
+    <h2 class="sheet-h">Seiten den Etagen zuordnen</h2>
+    <p class="muted small">${esc(rec.name)} · ${n} Seiten. ${cur ? `Die Seite für <b>${esc(cur.name)}</b> antippen.` : ''} Weitere Seiten lassen sich gleich anderen Etagen zuordnen. Erkannte Etagen sind schon gewählt.</p>
+    <div class="pdf-pages">${Array.from({ length: n }, (_, i) => i + 1).map(pg => `<div class="pdf-pg" data-n="${pg}">
+      <button class="pdf-th" data-act="pdfTap" data-n="${pg}" aria-label="Seite ${pg} für ${esc(cur?.name || '')}"><span class="muted small">Seite ${pg}</span></button>
+      <label class="pdf-lb"><span class="muted small">Seite ${pg}</span><select class="field sm" data-pdfpg="${pg}">${opts(pg)}</select></label></div>`).join('')}</div>
+    <div class="pdf-act"><button class="big-btn primary" data-act="pdfApply">Übernehmen</button><button class="big-btn" data-act="pdfCancel">Abbrechen</button></div>
+  </div>`;
+  sheet.classList.add('show');
+  // Seiten, die schon Etagen dieses Objekts zeigen, vorauswählen; sonst Etage aus den Türnummern erraten
+  const sel = (pg) => sheet.querySelector(`select[data-pdfpg="${pg}"]`);
+  const me = pdfSel;
+  for (let pg = 1; pg <= n; pg++) {
+    if (pdfSel !== me) return;
+    const has = fl.find(f => f.map?.pdfId === rec.id && f.map.page === pg);
+    const name = await guessFloor(doc, pg), s0 = sel(pg); if (!s0) return;
+    if (name) {
+      const rk = floorRank(name), hit = rk != null && fl.find(f => floorRank(f.name) === rk);
+      if (!hit) s0.insertAdjacentHTML('beforeend', `<option value="new:${esc(name)}">＋ Neue Etage „${esc(name)}“</option>`);
+      s0.closest('.pdf-pg').querySelector('.pdf-lb span').textContent = `Seite ${pg} · erkannt: ${name}`;
+      if (!has && hit && (!hit.map || hit.id === fid) && !Object.values(pdfSel.pages).includes(hit.id)) pdfSet(pg, hit.id);
+    }
+    if (has) pdfSet(pg, has.id);
+  }
+  for (let pg = 1; pg <= n; pg++) {
+    if (pdfSel !== me) return;
+    try { const c = await renderThumb(doc, pg, 420); const th = sheet.querySelector(`.pdf-th[data-n="${pg}"]`); if (th && pdfSel === me) th.replaceChildren(c); } catch { }
+  }
+}
+// Eine Etage gehört zu höchstens einer Seite
+function pdfSet(pg, v) {
+  if (!pdfSel) return;
+  const sheet = document.getElementById('sheet');
+  if (v && !v.startsWith('new:')) for (const [k, x] of Object.entries(pdfSel.pages)) if (x === v && +k !== +pg) { delete pdfSel.pages[k]; const o = sheet.querySelector(`select[data-pdfpg="${k}"]`); if (o) o.value = ''; }
+  if (v) pdfSel.pages[pg] = v; else delete pdfSel.pages[pg];
+  const s0 = sheet.querySelector(`select[data-pdfpg="${pg}"]`); if (s0 && s0.value !== v) s0.value = v;
+  sheet.querySelectorAll('.pdf-pg').forEach(el => el.classList.toggle('on', !!pdfSel.pages[el.dataset.n]));
+}
+async function pdfApply() {
+  const S = pdfSel; if (!S) return;
+  const list = Object.entries(S.pages).filter(([, v]) => v);
+  if (!list.length) return snack('Noch keine Seite einer Etage zugeordnet.');
+  pdfSel = null; closeJump(); snack('Plan wird gespeichert …');
+  await flChain; await ckChain;
+  const st = await db.get('sites', S.sid); if (!st) return;
+  // Neue Etagen anlegen
+  const ids = {};
+  for (const [pg, v] of list) if (v.startsWith('new:')) { const f = addFloor(st, v.slice(4) || `Seite ${pg}`); if (f) ids[pg] = f.id; } else ids[pg] = v;
+  await db.put('sites', st);
+  if (S.isNew) await db.put('photos', S.rec);
+  for (const [pg, fid] of Object.entries(ids)) {
+    const sz = await pageSize(S.doc, +pg);
+    await planSetMap(S.sid, fid, { pdfId: S.rec.id, page: +pg, pages: S.n, pw: sz.w, ph: sz.h, w: sz.w * PDF_U, h: sz.h * PDF_U, name: S.rec.name });
+  }
+  document.getElementById('snack').classList.remove('show');
+  const go = ids[Object.keys(ids).find(k => ids[k] === S.fid)] || Object.values(ids)[0];
+  const h = `#/plan/${S.sid}/${go}${location.hash.startsWith('#/plan/') ? planSuffix() : ''}`;
+  if (location.hash === h) return route();
+  location.hash = h;
+}
+function pdfCancel() { const S = pdfSel; pdfSel = null; if (S?.isNew) closePdf(S.rec.id); closeJump(); }
+
+// ---------- Ausschnitt einer PDF-Seite (z. B. nur ein Flügel) ----------
+function pvCropStart() {
+  closeJump();
+  const stage = document.getElementById('pvStage'); if (!stage || !planCtl || !PS) return;
+  document.getElementById('pvCrop')?.remove();
+  stage.insertAdjacentHTML('beforeend', `<div class="pv-ui pv-crop" id="pvCrop"><div class="pv-crop-r" hidden></div>
+    <div class="pv-crop-bar"><span>${FINE.matches ? 'Mit der Maus ein Rechteck' : 'Mit dem Finger ein Rechteck'} um den Bereich ziehen, der als Plan gezeigt werden soll.</span><button class="pv-b wide" data-act="pvCropCancel">Abbrechen</button></div></div>`);
+  const box = document.getElementById('pvCrop'), r = box.querySelector('.pv-crop-r');
+  let a = null;
+  const loc = (e) => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  const show = (p, q) => { Object.assign(r.style, { left: Math.min(p[0], q[0]) + 'px', top: Math.min(p[1], q[1]) + 'px', width: Math.abs(q[0] - p[0]) + 'px', height: Math.abs(q[1] - p[1]) + 'px' }); r.hidden = false; };
+  box.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; a = loc(e); try { box.setPointerCapture(e.pointerId); } catch { } e.preventDefault(); });
+  box.addEventListener('pointermove', (e) => { if (a) show(a, loc(e)); });
+  box.addEventListener('pointerup', async (e) => {
+    if (!a) return; const b = loc(e), p = a; a = null;
+    if (Math.abs(b[0] - p[0]) < 24 || Math.abs(b[1] - p[1]) < 24) { r.hidden = true; return; }
+    const cs = [[p[0], p[1]], [b[0], p[1]], [p[0], b[1]], [b[0], b[1]]].map(([x, y]) => planCtl.toImage(x, y));
+    const x0 = Math.max(0, Math.min(...cs.map(c => c[0]))), x1 = Math.min(PS.w, Math.max(...cs.map(c => c[0])));
+    const y0 = Math.max(0, Math.min(...cs.map(c => c[1]))), y1 = Math.min(PS.h, Math.max(...cs.map(c => c[1])));
+    if (x1 - x0 < 20 || y1 - y0 < 20) { r.hidden = true; return snack('Das Rechteck liegt nicht auf dem Plan.'); }
+    await pvCropSet({ x0, y0, x1, y1 });
+  });
+}
+async function pvCropSet(rc) {
+  const { sid, fid } = PS, st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f?.map?.pdfId) return;
+  const m = f.map, oc = m.crop || { x: 0, y: 0, w: m.pw || m.w / PDF_U, h: m.ph || m.h / PDF_U };
+  const crop = rc ? { x: oc.x + rc.x0 / PDF_U, y: oc.y + rc.y0 / PDF_U, w: (rc.x1 - rc.x0) / PDF_U, h: (rc.y1 - rc.y0) / PDF_U } : null;
+  const full = { w: m.pw || oc.w, h: m.ph || oc.h }, c = crop || { x: 0, y: 0, ...full };
+  const map = { ...m, w: c.w * PDF_U, h: c.h * PDF_U }; if (crop) map.crop = crop; else delete map.crop;
+  planMem = null; planRestore = null;
+  await planSetMap(sid, fid, map);
+  route();
+}
+async function planMenu(sid, fid, confirm = false) {
+  const st = await db.get('sites', sid), m = st?.etagen?.find(x => x.id === fid)?.map;
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
     <div class="sheet-grab"></div>
     <h2 class="sheet-h">Plan dieser Etage</h2>
-    ${FINE.matches ? planUpBtn(sid, fid, '🖼 Anderes Bild wählen', 'big-btn') : `${planUpBtn(sid, fid, '📷 Neues Foto aufnehmen', 'big-btn', true)}${planUpBtn(sid, fid, '🖼 Anderes Bild wählen', 'big-btn')}`}
+    ${m?.pdfId ? `<p class="muted small">📄 ${esc(m.name || 'PDF')} · Seite ${m.page}${m.pages > 1 ? ` von ${m.pages}` : ''}${m.crop ? ' · Ausschnitt' : ''}</p>
+      ${m.pages > 1 ? `<button class="big-btn" data-act="pdfPick" data-site="${sid}" data-id="${fid}" data-pdf="${m.pdfId}">📄 Seiten dieser PDF zuordnen</button>` : ''}
+      <button class="big-btn" data-act="pvCrop">✂ Ausschnitt wählen (z. B. nur ein Flügel)</button>
+      ${m.crop ? `<button class="big-btn" data-act="pvCropAll">⤢ Wieder ganze Seite zeigen</button>` : ''}` : ''}
+    ${st ? pdfPickBtns(st, fid).replace(new RegExp(`<button[^>]*data-pdf="${m?.pdfId}"[^>]*>.*?</button>`), '') : ''}
+    ${FINE.matches ? planUpBtn(sid, fid, '🖼 Anderes Bild oder andere PDF wählen', 'big-btn') : `${planUpBtn(sid, fid, '📷 Neues Foto aufnehmen', 'big-btn', true)}${planUpBtn(sid, fid, '🖼 Anderes Bild oder andere PDF wählen', 'big-btn')}`}
     ${confirm ? `<p class="muted">Der Plan wird von diesem Gerät gelöscht. Die Etage und ihre Türen bleiben.</p><button class="big-btn danger solid" data-act="planDel" data-site="${sid}" data-id="${fid}">🗑 Plan endgültig entfernen</button>`
       : `<button class="big-btn danger-row" data-act="planDelAsk" data-site="${sid}" data-id="${fid}">🗑 Plan entfernen</button>`}
     <button class="big-btn" data-act="cancelDel">Abbrechen</button>
@@ -3360,7 +3510,7 @@ document.addEventListener('click', async (e) => {
     case 'flAddAsk': { const name = (document.querySelector('.fl-new')?.value) || ''; if (name) return flUpdate(b.dataset.site, (st) => addFloor(st, name));
       const box = b.closest('.chips'); box.insertAdjacentHTML('afterend', `<div class="fl-row"><input class="field sm fl-new" placeholder="Name der Etage" autocomplete="off"><button class="mini-x" data-act="flAddAsk" data-site="${b.dataset.site}">＋</button></div>`); box.nextElementSibling.querySelector('input').focus(); return; }
     case 'flMove': return flUpdate(b.dataset.site, (st) => { const fl = floorsOf(st); const i = fl.findIndex(f => f.id === b.dataset.id), j = i + (+b.dataset.d); if (j < 0 || j >= fl.length) return; [fl[i], fl[j]] = [fl[j], fl[i]]; fl.forEach((f, k) => { f.order = k; }); st.etagen = fl; });
-    case 'flDel': return flUpdate(b.dataset.site, (st) => { const f = floorsOf(st).find(x => x.id === b.dataset.id); if (f?.map?.photoId) db.del('photos', f.map.photoId); st.etagen = floorsOf(st).filter(x => x.id !== b.dataset.id); });
+    case 'flDel': return flUpdate(b.dataset.site, (st) => { const f = floorsOf(st).find(x => x.id === b.dataset.id); st.etagen = floorsOf(st).filter(x => x.id !== b.dataset.id); const id = f?.map?.photoId || f?.map?.pdfId; if (id && !planUses(st, id)) { closePdf(id); db.del('photos', id); } });
     case 'planGo': closeJump(); return location.hash.startsWith('#/plan/') ? location.replace(`#/plan/${b.dataset.site}/${b.dataset.id}${planSuffix()}`) : (location.hash = `#/plan/${b.dataset.site}/${b.dataset.id}`);
     case 'pvPlace': if (!PS) return; PS.place = !PS.place; PS.armed = null; if (!PS.place && PS.find) closeFind(); return setPlaceHint();
     case 'pvFindX': return closeFind();
@@ -3378,6 +3528,13 @@ document.addEventListener('click', async (e) => {
     case 'planOpenVisit': return planFromVisit();
     case 'planFor': { const g = await db.get('gates', b.dataset.id); const st = g && await db.get('sites', g.siteId); const fl = floorsOf(st); const f = fl.find(x => x.id === g?.pos?.etageId) || fl.find(x => x.id === g?.etageId && x.map) || fl.find(x => x.map); if (!f) return; return (location.hash = `#/plan/${g.siteId}/${f.id}/g/${g.id}`); }
     case 'planMenu': return planMenu(b.dataset.site, b.dataset.id);
+    case 'pdfPick': closeJump(); return pdfPick(b.dataset.site, b.dataset.id, null, b.dataset.pdf);
+    case 'pdfTap': return pdfSel && pdfSet(b.dataset.n, pdfSel.pages[b.dataset.n] === pdfSel.fid ? '' : pdfSel.fid);
+    case 'pdfApply': return pdfApply();
+    case 'pdfCancel': return pdfCancel();
+    case 'pvCrop': return pvCropStart();
+    case 'pvCropAll': closeJump(); return pvCropSet(null);
+    case 'pvCropCancel': return document.getElementById('pvCrop')?.remove();
     case 'planAdd': return planAdd(b.dataset.site, b.dataset.id);
     case 'planDelAsk': return planMenu(b.dataset.site, b.dataset.id, true);
     case 'planDel': return planRemove(b.dataset.site, b.dataset.id);
@@ -3631,6 +3788,7 @@ document.addEventListener('change', (e) => {
   if (e.target.dataset?.vgroup !== undefined) { settings.set('visitGroup', e.target.value); return renderVisit(); }
   if (e.target.dataset?.sortSel !== undefined) { settings.set('visitSort', { k: e.target.value, d: 1 }); return renderVisit(); }
   if (e.target.dataset?.planup) return planUpload(e.target);
+  if (e.target.dataset?.pdfpg) return pdfSet(e.target.dataset.pdfpg, e.target.value);
   const f = e.target.dataset?.photoFor;
   if (f && e.target.files?.[0]) { addPhoto(f, e.target.files[0]); e.target.value = ''; return; }
   if (e.target.type === 'checkbox') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
