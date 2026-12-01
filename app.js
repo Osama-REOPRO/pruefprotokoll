@@ -306,8 +306,9 @@ async function routeInner() {
       const r = await db.get('inspections', parts[1]);
       return renderPrint([parts[1]], `#/p/${parts[1]}/${(TEMPLATES[r?.templateId]?.sections.length ?? 0) + 1}`);
     }
+    // Termin drucken: je Wartung das neueste Protokoll ihrer Tür (so wie es in der Liste steht)
     const v = ensurePairs(await db.get('visits', parts[1]));
-    const ids = (await visitItems(v)).filter(i => !parts[2] || pairOfItem(v, i).id === parts[2]).map(i => i.id);
+    const ids = (await visitRows(v)).doors.filter(r => r.wartung && r.proto && (!parts[2] || r.pairId === parts[2])).map(r => r.proto.id);
     return renderPrint(ids, `#/t/${v.id}`);
   }
   if (parts[0] === 'handbuch') {
@@ -342,6 +343,7 @@ async function routeInner() {
   }
   if (parts[0] === 'p' && parts[1]) {
     protoFrom = trailPrev();
+    { const m = (protoFrom || '').match(/^#\/t\/([^/]+)/) || (protoFrom || '').match(/^#\/plan\/[^/]+\/[^/]+\/t\/([^/]+)/); if (m) setCtx(parts[1], m[1]); }
     if (!insp || insp.id !== parts[1]) {
       insp = await db.get('inspections', parts[1]);
       if (!insp) { location.hash = '#/'; return; }
@@ -354,8 +356,8 @@ async function routeInner() {
       // Anzahl der Flügel steht jetzt unter Grunddaten Tür (früher bei Tür)
       if (insp.header?.tuer?.fluegel && !insp.header.grund?.fluegel) { (insp.header.grund ||= {}).fluegel = insp.header.tuer.fluegel; delete insp.header.tuer.fluegel; }
       // Name des Kunden-Unterzeichners vom letzten Tor dieses Termins vorschlagen
-      if (insp.visitId && !insp.sig.ag.name && insp.status !== 'done') {
-        const v = await db.get('visits', insp.visitId);
+      if (ctxVid() && !insp.sig.ag.name && insp.status !== 'done') {
+        const v = await db.get('visits', ctxVid());
         if (v?.agName) insp.sig.ag.name = v.agName;
       }
     }
@@ -363,7 +365,7 @@ async function routeInner() {
     if (parts[2] === 'v' || (parts[2] == null && insp.status === 'done')) {
       if (parts[2] == null) { const hv = `#/p/${insp.id}/v`; history.replaceState(null, '', hv); lastHash = hv; }
       viewBack = protoFrom || '';
-      if (!viewBack) viewBack = insp.visitId ? `#/t/${insp.visitId}` : insp.fromVisit ? `#/t/${insp.fromVisit}` : insp.nachgetragen && insp.gateId ? `#/d/${insp.gateId}` : '#/';
+      if (!viewBack) viewBack = ctxVid() ? `#/t/${ctxVid()}` : insp.gateId ? `#/d/${insp.gateId}` : '#/';
       viewMode = true; releaseAwake();
       return renderView();
     }
@@ -436,8 +438,8 @@ function matchScore(i, q) {
   return sc;
 }
 const kindOf = (i) => TEMPLATES[i.templateId]?.kind;
-// Gleiche Nummer, gleiche Art, gleicher Kunde + Objekt im selben Termin = doppelt
-const dupKey = (i) => { const n = normNr(unitOf(i).nr); return n ? `${i.visitId || '-'}|${i.siteId || ''}|${kindOf(i)}|${n}` : null; };
+// Gleiche Nummer, gleiche Art, gleiches Objekt in derselben Liste (Termin) = doppelt
+const dupKey = (i) => { const n = normNr(unitOf(i).nr); return n ? `${i.siteId || ''}|${kindOf(i)}|${n}` : null; };
 function dupSet(items) {
   const c = new Map(); items.forEach(i => { const k = dupKey(i); if (k) c.set(k, (c.get(k) || 0) + 1); });
   return new Set(items.filter(i => c.get(dupKey(i)) > 1).map(i => i.id));
@@ -457,17 +459,17 @@ function searchResults(all, visits, q) {
   const vById = new Map(visits.map(v => [v.id, v]));
   const hits = all.map(i => [i, matchScore(i, q)]).filter(([, sc]) => sc > 0)
     .sort((a, b) => b[1] - a[1] || dateKey(b[0].datum).localeCompare(dateKey(a[0].datum))).slice(0, 60).map(([i]) => i);
-  return { hits, vOf: (i) => vById.get(i.visitId) };
+  return { hits, vOf: () => null };
 }
 
 async function renderHome() {
-  const all = (await db.all('inspections')).filter(i => !i.nachgetragen).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const visits = await db.all('visits');
-  const vInfo = await Promise.all(visits.map(async v => ({ v, items: await visitItems(v) })));
-  const isDone = ({ items }) => items.length && items.every(i => i.status === 'done');
+  const { infos: vInfo, visits, inspections } = await visitInfos();
+  const all = inspections.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const isDone = (x) => x.n && x.d === x.n;
   const open = vInfo.filter(x => !isDone(x)).sort((a, b) => dateKey(a.v.datum).localeCompare(dateKey(b.v.datum)));
   const done = vInfo.filter(isDone).sort((a, b) => dateKey(b.v.datum).localeCompare(dateKey(a.v.datum)));
-  const single = all.filter(i => !i.visitId);
+  // Protokolle ohne Tür (sehr alte Einzelprüfungen); alle anderen findet man über ihre Tür
+  const single = all.filter(i => !i.gateId);
   const resume = all.find(i => i.status !== 'done' && Object.keys(i.answers || {}).some(k => i.answers[k].s));
   if (DESK) return renderHomeDesk({ open, done, single, resume, all, visits });
   const sr = homeQuery.trim() ? searchResults(all, visits, homeQuery) : null;
@@ -526,14 +528,12 @@ function normDate(raw = '') {
   return `${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
 }
 function dateKey(d = '') { const m = String(d).match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/); return m ? `${m[3].padStart(4, '20')}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '0000'; }
-function visitRow({ v, items }) {
-  const done = items.filter(i => i.status === 'done').length;
-  const defects = items.filter(i => i.status === 'done' && Object.values(i.answers || {}).some(a => a.s === 'b')).length;
+function visitRow({ v, n, d: done, def: defects }) {
   const today = dateKey(v.datum) === dateKey(todayDE());
   return `<div class="row-wrap"><button class="list-row" data-act="openVisit" data-id="${v.id}">
     <span><strong>${esc(visitTitle(v))}</strong><br>
       <span class="muted small">${today ? '<b class="today">Heute</b> · ' : esc(v.datum || '') + ' · '}${esc(visitKunden(v))}</span><br>
-      <span class="muted small">${items.length ? `${done} von ${items.length} fertig` : 'noch keine Tore'}${defects ? ` · <b class="red">${defects} mit Mängeln</b>` : ''}</span></span>
+      <span class="muted small">${n ? `${done} von ${n} erledigt` : 'noch keine Aufgaben'}${defects ? ` · <b class="red">${defects} mit Mängeln</b>` : ''}</span></span>
     <span class="chev">›</span></button><button class="more-btn" data-act="menu" data-for="visit" data-id="${v.id}" aria-label="Mehr">⋯</button></div>`;
 }
 // Ein Termin hat eine Liste von Paaren aus Kunde + Objekt. Jede Tür / jedes Tor gehört zu genau einem Paar.
@@ -610,7 +610,6 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     id: uid(), templateId: tplNew.id, templateVersion: tplNew.version, status: 'draft',
     header: { ...Object.fromEntries(tplNew.header.map(g => [g.id, {}])), ...structuredClone(prefill.header || {}) },
     customerId: prefill.customerId || null, siteId: prefill.siteId || null, gateId: prefill.gateId || null,
-    visitId: prefill.visitId || null, pairId: prefill.pairId || null, order: prefill.order ?? Date.now(),
     prev, prevDatum: prefill.prevDatum || null, prevRemarks: prefill.prevRemarks || '', prevId: prefill.prevId || null, prevKopie: prefill.prevKopie || null,
     gateBase: prefill.gateBase || null,
     secOn: structuredClone(prefill.secOn || defaultSecOn(tplNew)),
@@ -763,7 +762,7 @@ function renderView() {
           <span class="vw-t v-ok"><b>${st.ok}</b> o.B.</span><span class="vw-t v-b"><b>${st.b}</b> B.</span>
           ${tpl.states?.includes('nv') ? `<span class="vw-t v-nv"><b>${st.nv}</b> n.v.</span>` : ''}${st.open ? `<span class="vw-t"><b>${st.open}</b> leer</span>` : ''}
         </div>
-        <div class="vw-meta">${insp.status === 'done' ? '<span class="pill green">abgeschlossen</span>' : insp.status === 'wartet' ? '<span class="pill paper">wartet auf Unterschrift</span>' : '<span class="pill">in Arbeit</span>'}${insp.kopie ? ` <span class="pill kopie">⧉ ${esc(kopieOf(insp))}</span>` : insp.nachgetragen ? ' <span class="pill">nachgetragen</span>' : ''}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
+        <div class="vw-meta">${insp.status === 'done' ? '<span class="pill green">abgeschlossen</span>' : insp.status === 'wartet' ? '<span class="pill paper">wartet auf Unterschrift</span>' : '<span class="pill">in Arbeit</span>'}${insp.kopie ? ` <span class="pill kopie">⧉ ${esc(kopieOf(insp))}</span>` : ''}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
           <span>${esc([insp.ort, insp.datum].filter(Boolean).join(', '))}</span>${planBtnInsp()}${insp.sig?.an?.name ? `<span class="muted">Prüfer: ${esc(insp.sig.an.name)}</span>` : ''}</div>
       </section>
       ${insp.remarks ? P('Bemerkungen / Festgestellte Mängel', `<p class="vw-rem">${esc(insp.remarks).replace(/\n/g, '<br>')}</p>`) : ''}
@@ -787,7 +786,9 @@ function renderStep() {
 
 // ---------- Schritt 0: Stammdaten ----------
 function renderHeader() {
-  const groups = tpl.header.filter(g => !((insp.visitId || insp.nachgetragen) && (g.scope === 'customer' || g.scope === 'site'))).map(g => {
+  // Kunde und Objekt kommen von der Tür (gepflegt auf der Seite von Objekt und Kunde); nur ohne Objekt hier eintragen
+  const fromDoor = !!insp.siteId;
+  const groups = tpl.header.filter(g => !(fromDoor && (g.scope === 'customer' || g.scope === 'site'))).map(g => {
     const vals = insp.header[g.id] || {};
     const filled = g.fields.filter(f => vals[f.key]).length;
     return `<section class="card form-group">
@@ -827,14 +828,12 @@ function renderHeader() {
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
           ${kopieHint()}
         </section>
-        <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && !insp.nachgetragen && insp.status !== 'done' && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">Daten der ${esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.</p>` : '')}
-      ${insp.nachgetragen && insp.status !== 'done' ? `<section class="card old-card"><h2>📄 Früheres Protokoll nachtragen</h2>
-        <p class="muted small">So eintragen, wie es auf dem alten Protokoll steht. Es gehört zu keinem Termin und erscheint danach als „letztes Mal“.</p>
-        <div class="grid"><label class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
-        <label class="fld half"><span class="lbl">Prüfer</span><input class="field" data-sig-name="an" value="${esc(insp.sig.an.name)}" autocomplete="off"></label></div></section>` : ''}
+        <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.status !== 'done' && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">Daten der ${esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.</p>` : '')}
+      ${insp.status !== 'done' ? `<section class="card date-card"><label class="fld half"><span class="lbl">Datum der Prüfung</span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
+        <p class="muted small">„Letztes Mal“ ist das jüngste unterschriebene Protokoll ${esc(unitOf(insp).noun === 'Tür' ? 'dieser Tür' : 'dieses Tors')} vor diesem Datum.</p></section>` : ''}
       ${todoListCard()}
       <div id="dupWarn" class="dup-warn"></div>
-      ${insp.visitId ? `<button class="hint pair-line" data-act="movePairAsk" data-id="${insp.id}"><span>Kunde und Objekt kommen vom Termin:</span> <b>${esc(pairLabel({ objekt: insp.header.objekt, kunde: insp.header.kunde }))}</b> <span class="link-ish">ändern ›</span></button>` : ''}
+      ${fromDoor ? `<button class="hint pair-line" data-act="${insp.gateId ? 'openDoor' : 'openSite'}" data-id="${insp.gateId || insp.siteId}"><span>Kunde und Objekt kommen von der ${esc(unitOf(insp).noun)}:</span> <b>${esc(pairLabel({ objekt: insp.header.objekt, kunde: insp.header.kunde }))}</b> <span class="link-ish">ändern ›</span></button>` : ''}
       ${groups}
       ${checkBtn()}
     </main>
@@ -848,8 +847,15 @@ async function findKnownGate(i, inspections) {
   if (!n || !i.siteId) return null;
   const g = (await db.all('gates')).find(g => g.id !== i.gateId && g.siteId === i.siteId && TEMPLATES[g.templateId]?.kind === kindOf(i) && normNr(gateNr(g)) === n);
   if (!g) return null;
-  // schon als eigene Zeile in diesem Termin? Dann ist es der Fall „doppelt im Termin“
-  return inspections.some(x => x.id !== i.id && i.visitId && x.visitId === i.visitId && x.gateId === g.id) ? null : g;
+  // schon als eigene Zeile im Termin, aus dem das Protokoll geöffnet wurde? Dann ist es der Fall „doppelt im Termin“
+  const vid = ctxVid(i);
+  return vid && (await todosOf(vid)).some(t => t.gateId === g.id) ? null : g;
+}
+// Andere Tür im selben Termin mit derselben Nummer (gleiches Objekt, gleiche Art)
+async function twinInVisit(i, n) {
+  const vid = ctxVid(i); if (!vid || !n) return null;
+  const ids = new Set((await todosOf(vid)).map(t => t.gateId).filter(Boolean)); ids.delete(i.gateId);
+  return (await db.all('gates')).find(g => ids.has(g.id) && g.siteId === i.siteId && gateKind(g) === kindOf(i) && normNr(gateNr(g)) === n) || null;
 }
 let dupTimer = null;
 // Hinweis auch direkt am Nummernfeld (der Kasten oben ist beim Tippen evtl. nicht im Blick)
@@ -869,11 +875,11 @@ async function checkDupes() {
   const u = unitOf(insp), n = normNr(u.nr);
   if (!n) { box.innerHTML = ''; markNrField(null); return; }
   const inspections = await db.all('inspections');
-  const twin = insp.visitId && inspections.find(i => i.id !== insp.id && i.visitId === insp.visitId && i.siteId === insp.siteId && kindOf(i) === kindOf(insp) && normNr(unitOf(i).nr) === n);
+  const twin = await twinInVisit(insp, n);
   if (twin) {
-    const tu = unitOf(twin);
+    const tu = gateUnit(twin);
     box.innerHTML = `<div class="dup-box"><p><b>⚠ ${esc(u.nrLabel)} ${esc(u.nr)} gibt es in diesem Termin schon</b> (${esc(tu.standort || `${tu.noun} ohne Standort`)}). Jede ${esc(u.noun)} sollte nur einmal im Termin stehen.</p>
-      <div class="dup-acts"><button class="dup-b" data-act="openItem" data-id="${twin.id}">Zur vorhandenen ${esc(u.noun)} ›</button><button class="dup-b danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}">Diese hier löschen</button></div></div>`;
+      <div class="dup-acts"><button class="dup-b" data-act="openDoor" data-id="${twin.id}">Zur vorhandenen ${esc(u.noun)} ›</button><button class="dup-b danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}">Diese hier löschen</button></div></div>`;
     markNrField('twin');
     return;
   }
@@ -891,6 +897,7 @@ async function linkGate(gid) {
     for (const x of kopienOf(old.id, allI)) await db.del('inspections', x.id);
     await db.del('gates', old.id);
   }
+  if (old) await repointTodos(old.id, gid);
   insp.gateId = gid; insp.freshGate = false; insp.gateBase = pre.gateBase;
   await loadTodos();
   for (const [k, val] of Object.entries(pre.header)) {
@@ -1248,7 +1255,7 @@ function renderFinish() {
     <nav class="bottom">
       <button class="nav-btn" data-act="prev">‹ Zurück</button>
       ${insp.status === 'done'
-        ? (insp.visitId ? `<button class="nav-btn next ready" data-act="nextInVisit">Nächstes ›</button>` : `<button class="nav-btn next ready" data-act="nextGate">＋ Nächstes Tor hier</button>`)
+        ? (ctxVid() ? `<button class="nav-btn next ready" data-act="nextInVisit">Nächstes ›</button>` : `<button class="nav-btn next ready" data-act="nextGate">＋ Nächstes Tor hier</button>`)
         : `<button class="nav-btn next ready" data-act="finish">Abschließen ✓</button>`}
     </nav>`)) return;
   initSigPad('ag'); initSigPad('an');
@@ -1338,21 +1345,12 @@ async function finish() {
   insp.status = signed ? 'done' : 'wartet';
   insp.finishedAt = new Date().toISOString();
   await upsertMasterData();
-  if (insp.visitId && insp.sig.ag.name) {
-    const v = await db.get('visits', insp.visitId);
+  if (ctxVid() && insp.sig.ag.name) {
+    const v = await db.get('visits', ctxVid());
     if (v) { v.agName = insp.sig.ag.name; await db.put('visits', v); }
   }
   await saveNow();
   buzz([20, 60, 20]);
-  // Früheres Protokoll aus einem Termin nachgetragen: zurück in den Termin, dort zählt es jetzt als „letztes Mal“
-  if (signed && insp.fromVisit) {
-    const vid = insp.fromVisit, d = insp.datum, gid = insp.gateId;
-    insp = null; tpl = null;
-    await refreshVisitPrev(vid, gid);
-    location.hash = `#/t/${vid}`;
-    setTimeout(() => snack(`Früheres Protokoll vom ${d} gespeichert. Es ist jetzt „letztes Mal“, wo es passt.`), 250);
-    return;
-  }
   renderFinish();
   const ch = insp.doorChanges?.length ? ` ${tpl.kind === 'tuer' ? 'An der Tür' : 'Am Tor'} geändert: ${changeText(insp.doorChanges)}.` : '';
   snack((!signed ? 'Gespeichert. Wartet auf die Unterschrift des Kunden, erst dann ist es erledigt.' : unsigned.length ? 'Abgeschlossen. Ohne Unterschrift Prüfer, kann später ergänzt werden.' : 'Prüfung abgeschlossen und gespeichert.') + ch);
@@ -1368,7 +1366,7 @@ async function upsertMasterData() {
   if (fresh) {
     const known = await findKnownGate(insp, all);
     if (known) {
-      if (g) { for (const x of kopienOf(g.id, all)) await db.del('inspections', x.id); await db.del('gates', g.id); }
+      if (g) { for (const x of kopienOf(g.id, all)) await db.del('inspections', x.id); await db.del('gates', g.id); await repointTodos(g.id, known.id); }
       g = known; insp.gateId = known.id;
     }
   }
@@ -1432,29 +1430,190 @@ function copyAllFromLast() {
   setTimeout(() => snack(`${n} Punkte wie am ${insp.prevDatum || 'letzten Termin'} übernommen.`), 150);
 }
 
-// ---------- Termine (ein Kunde, ein Objekt, ein Datum, mehrere Tore/Türen) ----------
+// ---------- Termine: eine Liste von Aufgaben ----------
+// Ein Termin hat ein Datum und Paare aus Kunde + Objekt. Seine Aufgaben (Store „aufgaben“) zeigen auf eine Tür und haben
+// eine Art: Wartung, Reparatur oder Sonstiges (bei Sonstiges ist die Tür freiwillig). Erledigt ist eine Aufgabe, wenn man
+// sie abhakt; die App hakt nie selbst ab. Protokolle gehören zur Tür, nicht zum Termin: eine Wartung zeigt einfach das
+// neueste Protokoll ihrer Tür mit Datum und Stand, daran sieht man, ob für heute schon eins unterschrieben ist.
 let visit = null;
-async function visitItems(v) {
-  if (!v) return [];
-  return (await db.all('inspections')).filter(i => i.visitId === v.id).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+const TYPEN = { wartung: 'Wartung', reparatur: 'Reparatur', sonstiges: 'Sonstiges' };
+const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
+let lastOrder = 0;
+const nextOrder = () => (lastOrder = Math.max(Date.now(), lastOrder + 1));
+async function todosOf(vid) { return vid ? (await db.all('aufgaben')).filter(t => t.visitId === vid).sort(byOrder) : []; }
+function protosByGate(inspections) {
+  const m = new Map();
+  for (const i of inspections) if (i.gateId) { if (!m.has(i.gateId)) m.set(i.gateId, []); m.get(i.gateId).push(i); }
+  return m;
 }
-function itemState(i) {
+// Neuestes Protokoll einer Tür (für einen Termin mit diesem Datum): ein offenes (noch nicht unterschrieben) zuerst,
+// sonst das jüngste unterschriebene bis zum Datum des Termins, sonst das jüngste überhaupt
+function latestProtoOf(protos, datum) {
+  if (!protos?.length) return null;
+  const newest = (a, b) => dateKey(b.datum).localeCompare(dateKey(a.datum)) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+  const open = protos.filter(i => i.status !== 'done').sort(newest);
+  if (open.length) return open[0];
+  const d = dateKey(datum || todayDE());
+  return protos.filter(i => dateKey(i.datum) <= d).sort(newest)[0] || protos.slice().sort(newest)[0];
+}
+const pairForTodo = (v, t, g) => pairById(v, t.pairId) || (g && (v.pairs.find(x => x.siteId === g.siteId && x.customerId === g.customerId) || v.pairs.find(x => x.siteId === g.siteId))) || v.pairs[0];
+// Zeilen eines Termins: je Tür eine Zeile mit ihren Aufgaben, Aufgaben ohne Tür einzeln („Allgemein“).
+// Eine Zeile trägt die Angaben der Tür (templateId, header), damit Sortieren, Gruppieren und Suchen wie bei Protokollen gehen.
+async function visitRows(v, pre = null) {
+  if (!v) return { doors: [], loose: [], todos: [] };
+  ensurePairs(v);
+  const [todos, gates, inspections] = pre ? [pre.todos.filter(t => t.visitId === v.id).sort(byOrder), pre.gates, pre.inspections]
+    : await Promise.all([todosOf(v.id), db.all('gates'), db.all('inspections')]);
+  const gById = new Map(gates.map(g => [g.id, g])), byG = pre?.byG || protosByGate(inspections);
+  const doors = new Map(), loose = [];
+  for (const t of todos) {
+    const g = t.gateId && gById.get(t.gateId);
+    if (!g) { loose.push(t); continue; }
+    if (!doors.has(g.id)) {
+      const p = pairForTodo(v, t, g);
+      doors.set(g.id, { id: g.id, gate: g, gateId: g.id, siteId: g.siteId, customerId: g.customerId, pairId: p?.id, templateId: g.templateId,
+        header: { ...structuredClone(g.data || {}), kunde: p?.kunde || {}, objekt: p?.objekt || {} }, todos: [], order: t.order,
+        proto: latestProtoOf(byG.get(g.id), v.datum) });
+    }
+    doors.get(g.id).todos.push(t);
+  }
+  for (const d of doors.values()) { d.wartung = d.todos.find(t => t.typ === 'wartung') || null; d.others = d.todos.filter(t => t !== d.wartung); }
+  return { doors: [...doors.values()], loose, todos };
+}
+// Kurzer Stand je Termin für Übersichten: Aufgaben, davon abgehakt, Wartungen mit Mängeln im neuesten Protokoll
+async function visitInfos() {
+  const [visits, todos, gates, inspections] = await Promise.all(['visits', 'aufgaben', 'gates', 'inspections'].map(x => db.all(x)));
+  const byG = protosByGate(inspections), gById = new Map(gates.map(g => [g.id, g]));
+  const infos = visits.map(v => {
+    const ts = todos.filter(t => t.visitId === v.id), kinds = (k) => uniq(ts.filter(t => t.gateId && gateKind(gById.get(t.gateId) || {}) === k).map(t => t.gateId)).length;
+    const def = ts.filter(t => t.typ === 'wartung' && t.done && t.gateId && (() => { const p = latestProtoOf(byG.get(t.gateId), v.datum); return p?.status === 'done' && hasDefects(p); })()).length;
+    return { v, n: ts.length, d: ts.filter(t => t.done).length, def, tore: kinds('tor'), tueren: kinds('tuer') };
+  });
+  return { infos, visits, inspections };
+}
+// Stand des Protokolls einer Tür als kurzer Text (für die Zeile im Termin)
+function protoLabel(p) {
+  if (!p) return ['', 'noch kein Protokoll'];
+  const d = p.datum || 'ohne Datum';
+  if (p.status === 'done') { const m = defectCount(p); return m ? ['red', `${d} · ${m} ${m === 1 ? 'Mangel' : 'Mängel'}`] : ['green', `${d} · o.B.`]; }
+  if (p.status === 'wartet') return ['paper', `${d} · wartet auf Unterschrift`];
+  return ['', `${d} · ${Object.values(p.answers || {}).some(a => a.s) ? 'in Arbeit' : 'angelegt'}`];
+}
+function protoState(i) {
   const defects = Object.values(i.answers || {}).filter(a => a.s === 'b').length;
-  if (i.status === 'done') return defects ? ['maengel', `fertig · ${defects} Mängel`] : ['fertig', 'fertig · o.B.'];
+  if (i.status === 'done') return defects ? ['maengel', `fertig · ${defects} ${defects === 1 ? 'Mangel' : 'Mängel'}`] : ['fertig', 'fertig · o.B.'];
   if (i.status === 'wartet') return ['arbeit', 'wartet auf Unterschrift'];
   if (Object.values(i.answers || {}).some(a => a.s)) return ['arbeit', 'in Arbeit'];
   return ['offen', 'offen'];
 }
-async function newVisit() {
-  const v = ensurePairs({ id: uid(), datum: todayDE(), agName: '', pairs: [{ id: uid(), customerId: uid(), siteId: uid(), kunde: {}, objekt: {} }] });
+// Stand einer Zeile im Termin: abgehakt = fertig (rot, wenn das Protokoll Mängel hat), sonst nach dem Protokoll
+function rowState(r) {
+  const p = r.proto, m = p?.status === 'done' ? defectCount(p) : 0;
+  if (r.todos.length && r.todos.every(t => t.done)) return m ? ['maengel', `erledigt · ${m} ${m === 1 ? 'Mangel' : 'Mängel'}`] : ['fertig', 'erledigt'];
+  if (p && p.status !== 'done' && (p.status === 'wartet' || Object.values(p.answers || {}).some(a => a.s))) return ['arbeit', p.status === 'wartet' ? 'wartet auf Unterschrift' : 'in Arbeit'];
+  return ['offen', 'offen'];
+}
+const itemState = (i) => i?.todos ? rowState(i) : protoState(i);
+async function newVisit(pair = null) {
+  const v = ensurePairs({ id: uid(), datum: todayDE(), agName: '', pairs: [pair || { id: uid(), customerId: uid(), siteId: uid(), kunde: {}, objekt: {} }] });
   await db.put('visits', v);
-  location.hash = `#/t/${v.id}/edit`;
+  return v;
 }
 function openItem(i) {
-  const last = TEMPLATES[i.templateId].sections.length + 1;
+  if (!i) return;
   if (i.status === 'done') return (location.hash = `#/p/${i.id}/v`);
   const st = i.lastStep > 0 ? i.lastStep : 1;
   location.hash = `#/p/${i.id}/${st}`;
+}
+// Zu welchem Termin gehört das gerade offene Protokoll? Nur für die Bedienung (Nächstes, Zurück, Name des Kunden),
+// gespeichert wird es im Protokoll nicht. Gemerkt, wenn man es aus einem Termin öffnet.
+let PCTX = (() => { try { return JSON.parse(sessionStorage.getItem('pctx')) || {}; } catch { return {}; } })();
+function setCtx(pid, vid) { if (!pid) return; if (vid) PCTX[pid] = vid; else delete PCTX[pid]; try { sessionStorage.setItem('pctx', JSON.stringify(PCTX)); } catch {} }
+const ctxVid = (i = insp) => (i && PCTX[i.id]) || null;
+// Neues Protokoll für eine Tür, mit dem Datum des Termins; „letztes Mal“ ist das jüngste unterschriebene davor
+async function newProtoFor(gid, v = null) {
+  const pre = await prefillFromGate(gid, { datum: v?.datum || todayDE() });
+  const rec = await newInspection({ ...pre, agName: v?.agName || '' }, { open: false, step: 1 });
+  if (v) setCtx(rec.id, v.id);
+  return rec;
+}
+// Wartung im Termin antippen: offenes Protokoll der Tür öffnen; ist das neueste schon unterschrieben und vom Tag des
+// Termins (oder später), ansehen; sonst ein neues anlegen
+async function openWartung(gid, v = visit) {
+  const p = latestProtoOf((await db.all('inspections')).filter(i => i.gateId === gid), v?.datum);
+  if (p && p.status !== 'done') { if (v) setCtx(p.id, v.id); return openItem(p); }
+  if (p && dateKey(p.datum) >= dateKey(v?.datum || todayDE())) { if (v) setCtx(p.id, v.id); return (location.hash = `#/p/${p.id}/v`); }
+  const rec = await newProtoFor(gid, v);
+  location.hash = `#/p/${rec.id}/1`;
+}
+// Aufgabe anlegen; eine Wartung oder Reparatur gibt es je Tür nur einmal im Termin
+async function addTodo(v, { typ = 'wartung', gateId = null, pairId = null, text = '' } = {}) {
+  if (gateId && typ === 'wartung') {
+    const have = (await todosOf(v.id)).find(t => t.gateId === gateId && t.typ === typ);
+    if (have) return have;
+  }
+  const t = { id: uid(), visitId: v.id, typ, gateId: gateId || null, pairId: pairId || null, text: text || '', done: false, order: nextOrder() };
+  await db.put('aufgaben', t);
+  return t;
+}
+async function todoTick(id) {
+  const t = await db.get('aufgaben', id); if (!t) return;
+  t.done = !t.done; t.doneAt = t.done ? new Date().toISOString() : null;
+  await db.put('aufgaben', t);
+  buzz(15);
+  if (t.done && t.gateId) {
+    const g = await db.get('gates', t.gateId), n = (g?.todos || []).filter(x => !x.done).length;
+    if (n) setTimeout(() => snack(`Abgehakt. An dieser ${gateUnit(g).noun} ${n === 1 ? 'ist noch 1 Punkt' : `sind noch ${n} Punkte`} 📌 zu prüfen offen.`), 50);
+  }
+}
+// Alle Türen eines Paars (Objekt + Kunde) als Wartung in den Termin; Türen anderer Kunden am Objekt nicht
+async function addDoorsOfPair(v, p) {
+  if (!p?.siteId) return 0;
+  const have = new Set((await todosOf(v.id)).filter(t => t.typ === 'wartung').map(t => t.gateId));
+  let n = 0;
+  for (const g of (await db.all('gates')).filter(g => g.siteId === p.siteId && (!g.customerId || g.customerId === p.customerId) && !have.has(g.id)).sort(byNr)) {
+    await addTodo(v, { typ: 'wartung', gateId: g.id, pairId: p.id }); n++;
+  }
+  return n;
+}
+// Eine Tür ist im Termin durch eine andere ersetzt worden (z. B. als bekannte Tür übernommen): Aufgaben umhängen
+async function repointTodos(fromGid, toGid) {
+  if (!fromGid || !toGid || fromGid === toGid) return;
+  const all = await db.all('aufgaben');
+  for (const t of all.filter(x => x.gateId === fromGid)) {
+    const dup = t.typ === 'wartung' && all.some(x => x.visitId === t.visitId && x.gateId === toGid && x.typ === t.typ);
+    if (dup) await db.del('aufgaben', t.id); else { t.gateId = toGid; await db.put('aufgaben', t); }
+  }
+}
+// Umstellung (v87): Protokolle gehörten früher zum Termin (visitId). Jetzt hat der Termin Aufgaben, das Protokoll gehört
+// zur Tür. Jedes Protokoll im Termin wird eine Wartung für seine Tür; abgehakt ist sie, wenn das Protokoll unterschrieben
+// und nicht älter als der Termin ist. Die id der Aufgabe hängt am Protokoll, damit zwei Geräte dieselbe Aufgabe anlegen.
+// Läuft beim Start, nach dem Einspielen und nach „Termin empfangen“; doppelt schadet nicht.
+async function migrateTodos() {
+  const its = await db.all('inspections');
+  if (!its.some(i => 'visitId' in i || 'pairId' in i || 'nachgetragen' in i || 'fromVisit' in i)) return;
+  const visits = new Map((await db.all('visits')).map(v => [v.id, ensurePairs(v)]));
+  const todos = await db.all('aufgaben');
+  for (const i of its) {
+    const v = i.visitId && visits.get(i.visitId);
+    if (v) {
+      const p = pairById(v, i.pairId) || v.pairs.find(x => x.siteId === i.siteId && x.customerId === i.customerId) || v.pairs[0];
+      if (!i.siteId) { i.siteId = p.siteId; i.customerId ||= p.customerId; }
+      if (!i.gateId || !(await db.get('gates', i.gateId))) {
+        const g = { id: uid(), siteId: i.siteId, customerId: i.customerId, templateId: i.templateId, data: doorData(i), secOn: { ...(i.secOn || {}) }, ...(i.status === 'done' ? {} : { createdFrom: i.id }) };
+        await saveGate(g, { last: true }); i.gateId = g.id; if (i.status !== 'done') i.freshGate = true;
+      }
+      const id = 'm-' + i.id, done = i.status === 'done' && dateKey(i.datum) >= dateKey(v.datum);
+      const twin = todos.find(t => t.visitId === v.id && t.gateId === i.gateId && t.typ === 'wartung');
+      if (twin) { if (done && !twin.done) { twin.done = true; twin.doneAt = i.finishedAt || new Date().toISOString(); await db.put('aufgaben', twin); } }
+      else if (!todos.some(t => t.id === id)) {
+        const t = { id, visitId: v.id, typ: 'wartung', gateId: i.gateId, pairId: p.id, text: '', done, doneAt: done ? (i.finishedAt || null) : null, order: i.order ?? 0 };
+        await db.put('aufgaben', t); todos.push(t);
+      }
+    }
+    delete i.visitId; delete i.pairId; delete i.nachgetragen; delete i.fromVisit; delete i.order;
+    await db.put('inspections', i);
+  }
 }
 
 // Tür/Tor duplizieren: gleiche Häkchen und Angaben, aber Standort und Nummer leer,
@@ -1490,8 +1649,15 @@ async function duplicateItem(id) {
   const srcGate = src.gateId && await db.get('gates', src.gateId);
   const rec = await newInspection({
     templateId: src.templateId, header, customerId: src.customerId, siteId: src.siteId, gateId: null, etageId: srcGate?.etageId || null,
-    visitId: src.visitId, pairId: src.pairId, order: (src.order ?? 0) + 0.5, agName: src.sig?.ag?.name || '', secOn: src.secOn || null,
+    agName: src.sig?.ag?.name || '', secOn: src.secOn || null,
   }, { open: false });
+  // Aus einem Termin heraus kopiert: die neue Tür kommt als Wartung in denselben Termin
+  const vid = ctxVid(src), cv = vid && await db.get('visits', vid);
+  if (cv && rec.gateId) {
+    const st = (await todosOf(cv.id)).find(x => x.gateId === src.gateId);
+    await addTodo(cv, { typ: 'wartung', gateId: rec.gateId, pairId: st?.pairId || null });
+    setCtx(rec.id, cv.id);
+  }
   // Vorschlag für die Tür-Nr. (wird nicht eingetragen, nur als Knopf angeboten)
   const srcNr = src.header?.[u.group]?.[u.nr];
   if (u.nr && srcNr) {
@@ -1524,8 +1690,8 @@ async function copyHistory(src, srcGate, rec) {
     const c = structuredClone(p);
     delete c.createdAt; delete c.updatedAt;
     for (const a of Object.values(c.answers || {})) delete a.photos;
-    Object.assign(c, { id: uid(), gateId: rec.gateId, siteId: rec.siteId, customerId: rec.customerId, visitId: null, pairId: null,
-      nachgetragen: true, kopie: p.kopie ? { ...p.kopie, datum: base.datum } : { ...base, inspId: p.id } });
+    delete c.visitId; delete c.pairId; delete c.nachgetragen; delete c.fromVisit; delete c.order;
+    Object.assign(c, { id: uid(), gateId: rec.gateId, siteId: rec.siteId, customerId: rec.customerId, kopie: p.kopie ? { ...p.kopie, datum: base.datum } : { ...base, inspId: p.id } });
     await db.put('inspections', c);
   }
   const todos = (srcGate.todos || []).filter(t => !t.done).map(t => ({ ...t, id: uid(), src: `${t.src || ''} · kopiert von ${label}`.replace(/^ · /, '') }));
@@ -1537,13 +1703,13 @@ async function copyHistory(src, srcGate, rec) {
 const kopienOf = (gid, all) => all.filter(x => x.gateId === gid && x.kopie);
 
 // ---------- Löschen ----------
-// Was mitgelöscht wird: Kunde -> seine Objekte, Termine, Protokolle; Objekt -> seine Türen/Tore, Termine, Protokolle;
-// Termin -> seine Protokolle. Eine bekannte Tür / ein bekanntes Tor löscht nur den Stammdatensatz,
-// alte Protokolle in früheren Terminen bleiben erhalten.
+// Was mitgelöscht wird: Kunde -> seine Objekte, Türen/Tore, Termine, Protokolle; Objekt -> seine Türen/Tore, Termine,
+// Protokolle; Tür/Tor -> ihre Protokolle und Aufgaben; Termin (oder ein Paar daraus) -> nur seine Aufgaben, die Protokolle
+// gehören zur Tür und bleiben.
 let pendingDelete = null;
 async function deletePlan(kind, id) {
-  const [customers, sites, gates, visits, inspections] = await Promise.all(['customers', 'sites', 'gates', 'visits', 'inspections'].map(x => db.all(x)));
-  const p = { kind, id, customers: [], sites: [], gates: [], visits: [], inspections: [], pairRemovals: [] };
+  const [customers, sites, gates, visits, inspections, todos] = await Promise.all(['customers', 'sites', 'gates', 'visits', 'inspections', 'aufgaben'].map(x => db.all(x)));
+  const p = { kind, id, customers: [], sites: [], gates: [], visits: [], inspections: [], pairRemovals: [], aufgaben: [] };
   visits.forEach(ensurePairs);
   if (kind === 'customer') {
     p.customers = [id];
@@ -1567,38 +1733,56 @@ async function deletePlan(kind, id) {
     const [vid, pid] = id.split(':');
     const v = visits.find(x => x.id === vid);
     if (v && v.pairs.length <= 1) p.visits.push(vid); else p.pairRemovals.push({ visitId: vid, pairIds: [pid] });
-    p.inspections = inspections.filter(i => i.visitId === vid && v && pairOfItem(v, i).id === pid).map(i => i.id);
+    p.aufgaben = todos.filter(t => t.visitId === vid && v && pairForTodo(v, t, gates.find(g => g.id === t.gateId)).id === pid).map(t => t.id);
     p.name = v ? pairLabel(pairById(v, pid) || {}) : '';
   }
   if (kind === 'visit') p.visits = [id];
-  if (kind === 'gate') { p.gates = [id]; p.inspections = inspections.filter(i => i.gateId === id && i.nachgetragen).map(i => i.id); }
+  if (kind === 'gate') { p.gates = [id]; p.inspections = inspections.filter(i => i.gateId === id).map(i => i.id); }
   if (kind === 'inspection') p.inspections = [id];
+  if (kind === 'todo') p.aufgaben = [id];
+  if (kind === 'vdoor') { const [vid, gid] = id.split(':'); p.aufgaben = todos.filter(t => t.visitId === vid && t.gateId === gid).map(t => t.id); }
   const V = new Set(p.visits), S = new Set(p.sites);
-  if (kind !== 'gate' && kind !== 'inspection' && kind !== 'pair') p.inspections = inspections.filter(i => V.has(i.visitId) || S.has(i.siteId) || (kind === 'customer' && i.customerId === id)
-    || p.pairRemovals.some(pr => pr.visitId === i.visitId && pr.pairIds.includes(pairOfItem(visits.find(x => x.id === i.visitId), i).id))).map(i => i.id);
+  if (kind === 'customer' || kind === 'site') {
+    const G = new Set(p.gates);
+    p.inspections = inspections.filter(i => S.has(i.siteId) || G.has(i.gateId) || (kind === 'customer' && i.customerId === id)).map(i => i.id);
+  }
+  // Aufgaben: die der gelöschten Termine und die an gelöschten Türen; bei entfernten Paaren die Aufgaben dieser Paare
+  {
+    const G = new Set(p.gates), A = new Set(p.aufgaben);
+    for (const t of todos) {
+      if (V.has(t.visitId) || (t.gateId && G.has(t.gateId))) A.add(t.id);
+      const pr = p.pairRemovals.find(x => x.visitId === t.visitId), v = pr && visits.find(x => x.id === t.visitId);
+      if (pr && v && pr.pairIds.includes(pairForTodo(v, t, gates.find(g => g.id === t.gateId))?.id)) A.add(t.id);
+    }
+    p.aufgaben = [...A];
+  }
   // Eine Tür, die nur mit diesem (noch offenen) Protokoll angelegt wurde, verschwindet mit ihm
   const I = new Set(p.inspections);
   for (const g of gates) if (g.createdFrom && I.has(g.createdFrom) && !p.gates.includes(g.id) && !inspections.some(i => i.gateId === g.id && !I.has(i.id) && !i.kopie)) {
     p.gates.push(g.id);
     p.inspections.push(...kopienOf(g.id, inspections).filter(i => !I.has(i.id)).map(i => i.id));
+    for (const t of todos) if (t.gateId === g.id && !p.aufgaben.includes(t.id)) p.aufgaben.push(t.id);
   }
   if (kind === 'pair') return p;
   p.name = kind === 'customer' ? customers.find(x => x.id === id)?.name
     : kind === 'site' ? [sites.find(x => x.id === id)?.name, sites.find(x => x.id === id)?.strasse].filter(Boolean).join(', ')
     : kind === 'visit' ? visitTitle(visits.find(x => x.id === id) || {})
     : kind === 'gate' ? (gates.find(x => x.id === id)?.standort || gates.find(x => x.id === id)?.label)
+    : kind === 'vdoor' ? (() => { const g = gates.find(x => x.id === id.split(':')[1]); return g ? gateUnit(g).standort || g.standort || gateUnit(g).noun : ''; })()
+    : kind === 'todo' ? (todos.find(x => x.id === id)?.text || TYPEN[todos.find(x => x.id === id)?.typ] || 'Aufgabe')
     : unitOf(inspections.find(x => x.id === id) || {}).standort;
   return p;
 }
 async function runDelete(p) {
   if (!p) return;
   const I = new Set(p.inspections);
-  if (insp && I.has(insp.id)) { p.backTo = insp.visitId && !p.visits.includes(insp.visitId) ? `#/t/${insp.visitId}` : insp.fromVisit ? `#/t/${insp.fromVisit}` : '#/'; clearTimeout(saveTimer); insp = null; tpl = null; }
+  if (insp && I.has(insp.id)) { const cv = ctxVid(); p.backTo = cv && !p.visits.includes(cv) ? `#/t/${cv}` : insp.gateId && !p.gates.includes(insp.gateId) ? `#/d/${insp.gateId}` : '#/'; clearTimeout(saveTimer); insp = null; tpl = null; }
   if (p.kind === 'gate' && curDoor?.id === p.id) { p.backTo = listBack && !/^#\/d\//.test(listBack) ? listBack : `#/o/${curDoor.siteId}`; curDoor = null; }
   const S = new Set(p.sites || []);
   const photos = (await db.all('photos')).filter(ph => I.has(ph.inspectionId) || S.has(ph.planSite));
   for (const ph of photos) await db.del('photos', ph.id);
   for (const id of p.inspections) await db.del('inspections', id);
+  for (const id of p.aufgaben || []) await db.del('aufgaben', id);
   for (const store of ['visits', 'gates', 'sites', 'customers']) for (const id of p[store]) await db.del(store, id);
   for (const pr of p.pairRemovals || []) {
     const v = await db.get('visits', pr.visitId); if (!v) continue;
@@ -1622,17 +1806,19 @@ function rerenderAfterDelete(p) {
 async function askDelete(kind, id) {
   const p = await deletePlan(kind, id);
   pendingDelete = p;
-  const noun = { customer: 'Kunde', site: 'Objekt', visit: 'Termin', gate: 'Tür / Tor', inspection: 'Protokoll', pair: 'Paar' }[kind];
+  const noun = { customer: 'Kunde', site: 'Objekt', visit: 'Termin', gate: 'Tür / Tor', inspection: 'Protokoll', pair: 'Paar', todo: 'Aufgabe', vdoor: 'Aus dem Termin' }[kind];
   const n = (k, one, many) => p[k].length ? `${p[k].length} ${p[k].length === 1 ? one : many}` : '';
   const also = [n('sites', 'Objekt', 'Objekte'), n('gates', 'Tür / Tor', 'Türen und Tore'), n('visits', 'Termin', 'Termine'), n('inspections', 'Protokoll', 'Protokolle')]
     .filter((x, i) => x && !(kind === 'site' && i === 0)).filter(x => !(kind === 'gate') && !(kind === 'inspection'));
-  const note = kind === 'pair' ? (p.inspections.length ? `Dabei wird auch gelöscht: ${n('inspections', 'Protokoll', 'Protokolle')}. Kunde und Objekt bleiben gespeichert.` : 'Kunde und Objekt bleiben gespeichert.')
-    : kind === 'gate' ? `Sie verschwindet aus dem Register und wird nicht mehr vorgeschlagen.${p.inspections.length ? ` Ihre ${p.inspections.length} nachgetragenen alten Protokolle (ohne Termin) werden mitgelöscht.` : ''} Protokolle in Terminen bleiben erhalten.`
+  const note = kind === 'pair' ? `${p.aufgaben.length ? `Dabei werden auch ${n('aufgaben', 'Aufgabe', 'Aufgaben')} aus dem Termin gelöscht. ` : ''}Kunde, Objekt und die Protokolle der Türen bleiben gespeichert.`
+    : kind === 'visit' ? `${p.aufgaben.length ? `Dabei werden seine ${n('aufgaben', 'Aufgabe', 'Aufgaben')} gelöscht. ` : ''}Die Protokolle gehören zu den Türen und bleiben erhalten.`
+    : kind === 'gate' ? `Sie verschwindet aus dem Register und wird nicht mehr vorgeschlagen.${p.inspections.length ? ` Ihre ${n('inspections', 'Protokoll', 'Protokolle')} werden mitgelöscht.` : ''}${p.aufgaben.length ? ` Sie verschwindet aus ${p.aufgaben.length === 1 ? '1 Aufgabe' : p.aufgaben.length + ' Aufgaben'} in Terminen.` : ''}`
+    : kind === 'todo' || kind === 'vdoor' ? `${kind === 'vdoor' ? `${n('aufgaben', 'Aufgabe', 'Aufgaben')} dieser Tür im Termin. ` : ''}Die Tür und ihre Protokolle bleiben erhalten.`
     : also.length ? `Dabei wird auch gelöscht: ${also.join(', ')}.` : '';
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
     <div class="sheet-grab"></div>
-    <h2 class="sheet-h">${esc(noun)} löschen?</h2>
+    <h2 class="sheet-h">${kind === 'vdoor' ? 'Aus dem Termin entfernen?' : `${esc(noun)} löschen?`}</h2>
     <p><b>${esc(p.name || noun)}</b></p>
     ${note ? `<p class="muted">${esc(note)}</p>` : ''}
     <p class="muted small">Das lässt sich nicht rückgängig machen.</p>
@@ -1750,7 +1936,7 @@ async function mergeRecords(kind, keepId, dropId, picks = null) {
     // Wurden dadurch zwei Paare gleich (gleicher Kunde, gleiches Objekt), werden sie eins
     const seen = new Map(), repl = {};
     v.pairs = v.pairs.filter(p => { const k = `${p.customerId}|${p.siteId}`; if (seen.has(k)) { repl[p.id] = seen.get(k); return false; } seen.set(k, p.id); return true; });
-    for (const i of its) if (i.visitId === v.id && repl[i.pairId]) { i.pairId = repl[i.pairId]; await db.put('inspections', i); }
+    if (Object.keys(repl).length) for (const t of await db.all('aufgaben')) if (t.visitId === v.id && repl[t.pairId]) { t.pairId = repl[t.pairId]; await db.put('aufgaben', t); }
     ensurePairs(v);
     Object.assign(v, { customerId: v.pairs[0].customerId, siteId: v.pairs[0].siteId, kunde: v.pairs[0].kunde, objekt: v.pairs[0].objekt });
     await db.put('visits', v);
@@ -1895,7 +2081,7 @@ async function openMenu(forWhat, id) {
     const removePair = v.pairs.length > 1 && P ? [del('pair', `${v.id}:${P.id}`, `Paar aus Termin entfernen: ${pairLabel(P)}`)] : [];
     if (forWhat === 'visit') {
       title = visitTitle(v);
-      rows = [go(`#/t/${v.id}/edit`, '✎ Termin bearbeiten'), btn('addPair', v.id, '＋ Paar (weiterer Kunde / weiteres Objekt)'), btn('signAllAsk', v.id, '✍ Alle als „Auf Papier unterschrieben“ abschließen'), go(`#/druck-t/${v.id}`, '🖨 Alle Protokolle drucken'), btn('sendVisit', v.id, '📤 Termin senden (an Handy / Laptop)'), del('visit', v.id, 'Termin löschen'),
+      rows = [go(`#/t/${v.id}/edit`, '✎ Termin bearbeiten'), btn('addPair', v.id, '＋ Paar (weiterer Kunde / weiteres Objekt)'), btn('vTodoNew', v.id, '＋ Aufgabe (Reparatur, Sonstiges)'), btn('signAllAsk', v.id, '✍ Offene Protokolle als „Auf Papier unterschrieben“ abschließen'), go(`#/druck-t/${v.id}`, '🖨 Protokolle drucken'), btn('sendVisit', v.id, '📤 Termin senden (an Handy / Laptop)'), del('visit', v.id, 'Termin löschen'),
         ...(P ? [del('site', P.siteId, `Objekt löschen: ${oName}`), del('customer', P.customerId, `Kunde löschen: ${kName}`)] : [])];
     } else if (forWhat === 'kunde') { title = kName; rows = [...removePair, del('customer', P.customerId, 'Kunde löschen')]; }
     else { title = oName; rows = [...removePair, del('site', P.siteId, 'Objekt löschen')]; }
@@ -1913,6 +2099,26 @@ async function openMenu(forWhat, id) {
     title = g.standort || g.label || 'Tür / Tor';
     const gst = await db.get('sites', g.siteId);
     rows = [...(/^#\/d\//.test(location.hash) ? [] : [go(`#/d/${g.id}`, '🚪 Öffnen')]), ...(floorsOf(gst).some(f => f.map) ? [btn('planFor', g.id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []), btn('moveDoorsAsk', g.id, '⇄ Kunde ändern'), del('gate', g.id, `${gateUnit(g).noun} löschen`)];
+  } else if (forWhat === 'vdoor') {
+    // Tür in einem Termin
+    const g = await db.get('gates', id); if (!g || !visit) return;
+    const u = gateUnit(g), ts = (await todosOf(visit.id)).filter(t => t.gateId === id), w = ts.find(t => t.typ === 'wartung');
+    const p = latestProtoOf((await db.all('inspections')).filter(i => i.gateId === id), visit.datum);
+    title = `${u.noun} · ${u.standort || g.standort || 'ohne Standort'}`;
+    rows = [
+      ...(w ? [] : [btn('vAddWartung', id, '＋ Wartung')]),
+      btn('vAddTodo', id, `＋ Reparatur oder andere Aufgabe für diese ${u.noun}`),
+      ...(p?.status === 'done' ? [btn('vNewProto', id, '📄 Neues Protokoll anlegen')] : []),
+      go(`#/d/${id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`),
+      ...(floorsOf(await db.get('sites', g.siteId)).some(f => f.map) ? [btn('planFor', id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
+      ...(p ? [btn('dupInVisit', p.id, '⧉ Kopie anlegen (gleiche Häkchen)'), go(`#/druck/${p.id}`, `🖨 Neuestes Protokoll drucken (${esc(p.datum || 'ohne Datum')})`)] : []),
+      del('vdoor', `${visit.id}:${id}`, 'Aus diesem Termin entfernen'),
+      del('gate', id, `${u.noun} löschen (aus dem Register)`),
+    ];
+  } else if (forWhat === 'todo') {
+    const t = await db.get('aufgaben', id); if (!t) return;
+    title = TYPEN[t.typ] + (t.text ? `: ${t.text}` : '');
+    rows = [btn('todoEdit', id, '✎ Ändern'), ...(t.gateId ? [go(`#/d/${t.gateId}`, '🚪 Zur Tür / zum Tor')] : []), del('todo', id, 'Aufgabe löschen')];
   } else if (forWhat === 'item' || forWhat === 'insp') {
     const i = await db.get('inspections', id) || (insp?.id === id ? insp : null); if (!i) return;
     const u = unitOf(i);
@@ -1923,12 +2129,9 @@ async function openMenu(forWhat, id) {
       ...(forWhat === 'item' ? [go(`#/p/${i.id}/0`, '✎ Daten bearbeiten')] : [go(`#/p/${i.id}/0`, '✎ Stammdaten')]),
       ...(gate ? [go(`#/d/${gate.id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
-      ...(i.visitId && i.status === 'draft' ? [btn('oldProtoFor', i.id, '📄 Früheres Protokoll nachtragen')] : []),
-      ...(i.visitId && i.status !== 'draft' && i.gateId && dateKey((await db.get('visits', i.visitId))?.datum) > dateKey(i.datum) && dateKey(i.datum) !== '0000' ? [btn('oldProtoOut', i.id, '📄 Als früheres Protokoll aus dem Termin nehmen')] : []),
       btn('duplicate', i.id, `⧉ Kopie anlegen (gleiche Häkchen)`),
-      ...(i.visitId ? [btn('movePairAsk', i.id, '⇄ Kunde / Objekt ändern')] : []),
       go(`#/druck/${i.id}`, '🖨 Drucken / PDF'),
-      del('inspection', i.id, i.visitId ? `${u.noun} aus diesem Termin löschen` : 'Protokoll löschen'),
+      del('inspection', i.id, 'Protokoll löschen'),
       ...(gate ? [del('gate', gate.id, `${u.noun} löschen (aus dem Register)`)] : []),
     ];
   }
@@ -1969,7 +2172,7 @@ function sortVal(i, k, v) {
     case 'bj': return g.bj || '';
     case 'pair': return v ? pairLabel(pairOfItem(v, i)) : '';
     case 'status': return { offen: 0, arbeit: 1, fertig: 2, maengel: 3 }[itemState(i)[0]];
-    case 'maengel': return defectCount(i);
+    case 'maengel': return i.todos ? (i.proto?.status === 'done' ? defectCount(i.proto) : 0) : defectCount(i);
   }
   return 0;
 }
@@ -2038,32 +2241,44 @@ function sortBarHTML() {
     <div class="sort-bar"><label class="muted small">Gruppieren</label>${vGroupSel()}</div>`;
 }
 
-function itemRow(i, dup = false, todoN = 0, pin = false) {
-  const [cls, label] = itemState(i);
-  const t = unitOf(i);
-  return `<div class="gate-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${i.id}" ${selItems.has(i.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}<button class="gate-row st-${cls}" data-act="openItem" data-id="${i.id}">
-    <span class="gate-ico">${{ fertig: '✓', maengel: '✗', arbeit: '…', offen: '' }[cls]}</span>
-    <span class="gate-txt"><b>${esc(t.standort || `${t.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(t.noun)}</span> ${esc(unitSub(t))}</span></span>
-    ${dup ? dupPill : ''}${i.status !== 'done' ? todoPill(todoN) : ''}<span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${label}</span></button>
-    ${pin ? pinBtnRow(i.gateId) : ''}<button class="dup-btn" data-act="menu" data-for="item" data-id="${i.id}" aria-label="Mehr zu ${esc(t.noun)}">⋯</button></div>`;
+// Häkchen einer Aufgabe (oder eines 📌-Punkts): ein Knopf, damit es mit den übrigen Knöpfen der Liste geht
+const cbBtn = (on, act, attrs, label) => `<button class="vt-cb ${on ? 'on' : ''}" data-act="${act}" ${attrs} role="checkbox" aria-checked="${on}" aria-label="${esc(label)}" title="${on ? 'Abgehakt' : 'Abhaken'}">${on ? '✓' : ''}</button>`;
+const todoLine = (t) => `<div class="vt-sub">${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, `${TYPEN[t.typ]} erledigt`)}<button class="vt-txt ${t.done ? 'done' : ''}" data-act="todoEdit" data-id="${t.id}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}</button><button class="dup-btn" data-act="menu" data-for="todo" data-id="${t.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`;
+const pinLine = (gid, t) => `<div class="vt-sub pin">${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}<span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span></div>`;
+// Eine Tür im Termin: Häkchen der Wartung, Stand ihres neuesten Protokolls, darunter weitere Aufgaben und offene 📌
+function vDoorRow(r, dup = false, pin = false) {
+  const [cls] = rowState(r), u = unitOf(r), w = r.wartung, [pc, pl] = protoLabel(r.proto);
+  const pins = (r.gate.todos || []).filter(t => !t.done);
+  return `<div class="vt-item"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
+    ${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, `Wartung ${u.standort || u.noun} erledigt`) : '<span class="vt-cb none"></span>'}
+    <button class="gate-row vt-main st-${cls}" data-act="rowOpen" data-id="${r.id}">
+    <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>
+    ${w ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="Neuestes Protokoll dieser ${esc(u.noun)}">${esc(pl)}</span></span>` : ''}</span>
+    ${dup ? dupPill : ''}</button>
+    ${pin ? pinBtnRow(r.id) : ''}<button class="dup-btn" data-act="menu" data-for="vdoor" data-id="${r.id}" aria-label="Mehr zu ${esc(u.noun)}">⋯</button></div>
+    ${r.others.map(todoLine).join('')}${pins.map(t => pinLine(r.id, t)).join('')}</div>`;
+}
+// Was der Termin (gefiltert nach Paar) zeigt
+async function visitView(v) {
+  const R = await visitRows(v);
+  const multi = v.pairs.length > 1, showAll = multi && v.filter === 'all';
+  const inP = (pid) => !multi || showAll || !pid || pid === v.filter;
+  const doors = R.doors.filter(r => inP(r.pairId)), loose = R.loose.filter(t => inP(t.pairId));
+  const todos = [...doors.flatMap(r => r.todos), ...loose];
+  const one = !multi ? v.pairs[0] : (showAll ? null : pairById(v, v.filter));
+  return { R, multi, showAll, one, doors, loose, todos, done: todos.filter(t => t.done).length,
+    def: doors.filter(r => r.wartung?.done && r.proto?.status === 'done' && hasDefects(r.proto)).length, protos: doors.filter(r => r.wartung && r.proto).length };
 }
 async function renderVisit() {
   if (DESK) return renderVisitDesk();
-  const v = ensurePairs(visit), all = await visitItems(v);
-  const multi = v.pairs.length > 1;
-  const showAll = multi && v.filter === 'all';
-  const items = showAll || !multi ? all : all.filter(i => pairOfItem(v, i).id === v.filter);
-  const done = items.filter(i => i.status === 'done').length;
-  const one = !multi ? v.pairs[0] : (showAll ? null : pairById(v, v.filter));
-  const dups = dupSet(all);
+  const v = ensurePairs(visit), V = await visitView(v), { doors, loose, one, multi } = V;
+  const dups = dupSet(V.R.doors);
   const q = visitQuery.trim();
-  const shown = (list) => q ? list.filter(i => matchScore(i, q) > 0) : list;
-  const tN = await todoCounts();
   const C = await groupCtx();
-  const rowM = (i) => itemRow(i, dups.has(i.id), tN.get(i.gateId) || 0, onPlan(C.gById.get(i.gateId), C.sById.get(i.siteId)));
-  const list = q ? (() => { const hits = sortItems(shown(items), v).sort((a, b) => matchScore(b[0], q) - matchScore(a[0], q)); return hits.map(([i]) => rowM(i)).join('') || '<p class="empty">Keine Tür und kein Tor passt zur Suche.</p>'; })()
-    : !items.length ? '<p class="empty">Noch keine Tore oder Türen in diesem Termin.</p>'
-    : groupVisit(sortItems(items, v), getVGroup(), C).map(g => (g.h ? `<h3 class="pair-h vg-h lvl${g.lvl}">${esc(g.h)} <span class="muted small">${g.n}</span></h3>` : '') + g.rows.map(([i]) => rowM(i)).join('')).join('');
+  const rowM = (r) => vDoorRow(r, dups.has(r.id), onPlan(r.gate, C.sById.get(r.siteId)));
+  const list = q ? (() => { const hits = sortItems(doors.filter(r => matchScore(r, q) > 0), v).sort((a, b) => matchScore(b[0], q) - matchScore(a[0], q)); return hits.map(([r]) => rowM(r)).join('') || '<p class="empty">Keine Tür und kein Tor passt zur Suche.</p>'; })()
+    : !doors.length ? (loose.length ? '' : '<p class="empty">Noch keine Aufgaben in diesem Termin. Unten Tor oder Tür hinzufügen, oder unter ✎ Kunde und Objekt wählen: dann kommen alle bekannten Türen als Wartung dazu.</p>')
+    : groupVisit(sortItems(doors, v), getVGroup(), C).map(g => (g.h ? `<h3 class="pair-h vg-h lvl${g.lvl}">${esc(g.h)} <span class="muted small">${g.n}</span></h3>` : '') + g.rows.map(([r]) => rowM(r)).join('')).join('');
   $app.innerHTML = `
     <header class="bar">
       <button class="icon-btn" data-act="toHome" aria-label="Übersicht">‹</button>
@@ -2073,27 +2288,75 @@ async function renderVisit() {
     </header>
     <main class="home">
       ${noteSection('visits', v.id, v.intNote)}
-      ${pairChips(v, all)}
+      ${pairChips(v, V.R.doors)}
       <section class="card visit-head">
         ${one ? `<div class="muted small">${esc([one.kunde?.name, [one.objekt?.name, one.objekt?.strasse, one.objekt?.plzOrt].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>` : ''}
-        <div class="vprog"><span class="mini-progress"><span style="width:${items.length ? Math.round(done / items.length * 100) : 0}%"></span></span>
-        <b>${done} von ${items.length} fertig</b></div>
+        <div class="vprog"><span class="mini-progress"><span style="width:${V.todos.length ? Math.round(V.done / V.todos.length * 100) : 0}%"></span></span>
+        <b>${V.done} von ${V.todos.length} erledigt</b></div>
         ${await visitHasPlan(v) ? '<button class="big-btn plan-open" data-act="planOpenVisit">🗺 Auf dem Etagenplan zeigen</button>' : ''}
       </section>
-      ${items.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
-      ${items.length > 1 && !q ? sortBarHTML() : ''}
-      ${items.length ? `<div class="sel-mode"><button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen und gemeinsam ändern'}</button></div>` : ''}
+      ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
+      ${doors.length > 1 && !q ? sortBarHTML() : ''}
+      ${doors.length ? `<div class="sel-mode"><button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen und gemeinsam ändern'}</button></div>` : ''}
       ${list}
+      ${loose.length && !q ? `<h3 class="pair-h vg-h lvl1">Allgemein <span class="muted small">${loose.length}</span></h3><div class="vt-item loose">${loose.map(todoLine).join('')}</div>` : ''}
       <div class="two">
         <button class="big-btn" data-act="addNewGate" data-kind="tor">＋ Tor</button>
         <button class="big-btn" data-act="addNewGate" data-kind="tuer">＋ Tür</button>
       </div>
+      <button class="big-btn" data-act="vTodoNew" data-id="${v.id}">＋ Aufgabe (Reparatur, Sonstiges)</button>
       <button class="big-btn" data-act="sendVisit" data-id="${v.id}">📤 Termin senden (an Handy / Laptop)</button>
-      ${items.length ? `<button class="big-btn" data-act="printVisit">🖨 ${items.length === 1 ? 'Protokoll' : `Alle ${items.length} Protokolle`} drucken / PDF</button>` : ''}
+      ${V.protos ? `<button class="big-btn" data-act="printVisit">🖨 ${V.protos === 1 ? 'Protokoll' : `${V.protos} Protokolle`} drucken / PDF</button>` : ''}
       ${selMode ? '<div class="sel-space"></div>' : ''}
     </main>
     ${selBar()}`;
 }
+// Tür im Termin antippen: mit Wartung zum Protokoll, sonst zur Tür
+async function rowOpen(gid, v = visit) {
+  if (visit && !insp) await saveVisit();
+  const w = v && (await todosOf(v.id)).find(t => t.gateId === gid && t.typ === 'wartung');
+  if (w) return openWartung(gid, v);
+  location.hash = `#/d/${gid}`;
+}
+// Aufgabe anlegen oder ändern: Art, Tür (bei Reparatur nötig, bei Sonstiges freiwillig) und Text
+async function todoSheet(vid, { id = null, gid = null } = {}) {
+  const v = ensurePairs(await db.get('visits', vid)); if (!v) return;
+  const t = id ? await db.get('aufgaben', id) : null;
+  const R = await visitRows(v), typ = t?.typ || (gid ? 'reparatur' : 'sonstiges'), g0 = t ? t.gateId : gid;
+  const doorOpt = (r) => { const u = unitOf(r); return `<option value="${r.id}" ${r.id === g0 ? 'selected' : ''}>${esc([u.noun, u.nr, u.standort].filter(Boolean).join(' · '))}</option>`; };
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">${t ? 'Aufgabe ändern' : 'Neue Aufgabe'}</h2>
+    ${t?.typ === 'wartung' ? '' : `<label class="fld"><span class="lbl">Art</span><select class="field" id="tsTyp">
+      <option value="reparatur" ${typ === 'reparatur' ? 'selected' : ''}>Reparatur</option><option value="sonstiges" ${typ === 'sonstiges' ? 'selected' : ''}>Sonstiges</option></select></label>`}
+    <label class="fld"><span class="lbl">Tür / Tor</span><select class="field" id="tsGate" ${t?.typ === 'wartung' ? 'disabled' : ''}>
+      <option value="">– ohne Tür / Tor –</option>${R.doors.map(doorOpt).join('')}</select></label>
+    <label class="fld"><span class="lbl">Was ist zu tun?</span><textarea class="field" rows="3" id="tsText" placeholder="z. B. Federn tauschen, Schlüssel abholen">${esc(t?.text || '')}</textarea></label>
+    ${t ? '' : '<p class="muted small">Wartung: Tür mit „＋ Tor“ / „＋ Tür“ oder unter ✎ Termin bearbeiten hinzufügen.</p>'}
+    <button class="big-btn primary" data-act="tsSave" data-vid="${v.id}" data-id="${t?.id || ''}">${t ? 'Speichern' : 'Hinzufügen'}</button>
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+  setTimeout(() => document.getElementById('tsText')?.focus(), 50);
+}
+async function tsSave(b) {
+  const v = ensurePairs(await db.get('visits', b.dataset.vid)); if (!v) return;
+  const t = b.dataset.id ? await db.get('aufgaben', b.dataset.id) : null;
+  const typ = document.getElementById('tsTyp')?.value || t?.typ || 'sonstiges';
+  const gateId = t?.typ === 'wartung' ? t.gateId : (document.getElementById('tsGate')?.value || null);
+  const text = document.getElementById('tsText')?.value.trim() || '';
+  if (typ === 'reparatur' && !gateId) return snack('Eine Reparatur braucht eine Tür oder ein Tor.');
+  if (typ === 'sonstiges' && !text) return snack('Bitte kurz notieren, was zu tun ist.');
+  const g = gateId && await db.get('gates', gateId);
+  const pairId = g ? pairForTodo(v, { pairId: null }, g)?.id : (v.pairs.length > 1 && v.filter !== 'all' ? v.filter : null);
+  if (t) { Object.assign(t, { typ, gateId, text, ...(t.gateId !== gateId ? { pairId } : {}) }); await db.put('aufgaben', t); }
+  else await addTodo(v, { typ, gateId, pairId, text });
+  closeJump(); buzz();
+  if (visit?.id === v.id && /^#\/t\//.test(location.hash)) await rerenderVisitKeep();
+}
+// Termin neu zeichnen, ohne dass die Liste springt
+async function rerenderVisitKeep() { const y = scrollY; await (/\/edit$/.test(location.hash) ? renderVisitEdit() : renderVisit()); window.scrollTo(0, y); }
 
 // Welches Paar bekommt eine neue Tür / ein neues Tor? Gefiltertes Paar, sonst das zuletzt gewählte, sonst fragen.
 function pairForNew(v, inEdit) {
@@ -2113,36 +2376,13 @@ function askPairFor(kind) {
   </div>`;
   sheet.classList.add('show');
 }
-async function movePairAsk(inspId) {
-  const i = (insp?.id === inspId ? insp : await db.get('inspections', inspId)); if (!i?.visitId) return;
-  const v = ensurePairs(await db.get('visits', i.visitId)); if (!v) return;
-  const cur = pairOfItem(v, i);
-  const sheet = document.getElementById('sheet');
-  sheet.innerHTML = `<div class="sheet-inner">
-    <div class="sheet-grab"></div>
-    <h2 class="sheet-h">Kunde / Objekt für diese ${esc(unitOf(i).noun)}</h2>
-    ${v.pairs.map(p => `<button class="big-btn ${p.id === cur.id ? 'primary' : ''}" data-act="movePair" data-id="${i.id}" data-pair="${p.id}">${p.id === cur.id ? '✓ ' : ''}${esc(pairLabel(p))}</button>`).join('')}
-    <button class="big-btn" data-act="menuGo" data-href="#/t/${v.id}/edit">＋ Weiteres Paar im Termin anlegen</button>
-    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
-  </div>`;
-  sheet.classList.add('show');
-}
-async function movePair(inspId, pairId) {
-  const i = (insp?.id === inspId ? insp : await db.get('inspections', inspId)); if (!i) return;
-  const v = ensurePairs(await db.get('visits', i.visitId)); const p = pairById(v, pairId); if (!p) return;
-  Object.assign(i, { pairId: p.id, customerId: p.customerId, siteId: p.siteId });
-  i.header.kunde = structuredClone(p.kunde); i.header.objekt = structuredClone(p.objekt);
-  if (insp?.id === i.id) { await saveNow(); renderStepKeepScroll(); } else { await db.put('inspections', i); if (visit) renderVisit(); }
-  snack(`Zugeordnet: ${pairLabel(p)}`);
-}
-
 // Im Büro: Kunde, Objekt, Datum und die Tore vorbereiten
 async function renderVisitEdit() {
-  const v = ensurePairs(visit), allItems = await visitItems(v), P = editPair(v);
-  const items = allItems.filter(i => pairOfItem(v, i).id === P.id);
-  const allGates = await db.all('gates'), gById = new Map(allGates.map(g => [g.id, g]));
-  // Bekannte Türen an diesem Objekt: zuerst die dieses Kunden, dann die anderer Kunden (die kommen in ihr eigenes Paar)
-  const atSite = allGates.filter(g => g.siteId === P.siteId && !allItems.some(i => i.gateId === g.id)).sort(byNr);
+  const v = ensurePairs(visit), R = await visitRows(v), P = editPair(v);
+  const items = R.doors.filter(r => r.pairId === P.id);
+  const allGates = await db.all('gates');
+  // Bekannte Türen an diesem Objekt, die noch nicht im Termin sind: zuerst die dieses Kunden, dann die anderer Kunden (die kommen in ihr eigenes Paar)
+  const atSite = allGates.filter(g => g.siteId === P.siteId && !R.doors.some(r => r.id === g.id)).sort(byNr);
   const gates = atSite.filter(g => !g.customerId || g.customerId === P.customerId);
   const others = atSite.filter(g => g.customerId && g.customerId !== P.customerId);
   const custs = new Map((await db.all('customers')).map(c => [c.id, c]));
@@ -2168,17 +2408,16 @@ async function renderVisitEdit() {
       <section class="card"><label class="fld"><span class="lbl">Datum</span>
         <input class="field" data-vf="datum" data-date value="${esc(v.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label></section>
       ${v.pairs.length > 1 ? '' : '<p class="muted small pair-tip">Mehrere Kunden oder Objekte in diesem Termin? Mit „＋ Paar“ ein weiteres Paar aus Kunde und Objekt anlegen.</p>'}
-      ${pairChips(v, allItems, { edit: true })}
+      ${pairChips(v, R.doors, { edit: true })}
       ${groupHTML('objekt')}
       ${groupHTML('kunde')}
       <section class="card">
         <h2>${v.pairs.length > 1 ? 'Tore und Türen für dieses Paar' : 'Tore und Türen in diesem Termin'} <span class="muted small">${items.length}</span></h2>
-        ${items.map(i => {
-          const t = unitOf(i);
-          const started = i.status === 'done' || Object.values(i.answers || {}).some(a => a.s);
-          const last = i.prevDatum ? `letztes Mal ${i.prevDatum}${i.prevKopie ? ` (⧉ kopiert von ${i.prevKopie})` : ''}` : '';
-          return `<div class="list-row static"><button class="row-main" data-act="editItem" data-id="${i.id}"><span><b>${esc(t.standort || `${t.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(t.noun)}</span> ${esc(unitSub(t) || 'Daten eintragen ›')}</span>${last ? `<br><span class="muted small">${esc(last)}</span>` : ''}</span></button>
-            <button class="mini-x" data-act="askDel" data-kind="inspection" data-id="${i.id}" data-quick="${started ? '' : '1'}" aria-label="Entfernen">×</button></div>`;
+        ${items.map(r => {
+          const t = unitOf(r), [, pl] = protoLabel(r.proto);
+          const what = uniq(r.todos.map(x => TYPEN[x.typ])).join(', ');
+          return `<div class="list-row static"><button class="row-main" data-act="openDoor" data-id="${r.id}"><span><b>${esc(t.standort || `${t.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(t.noun)}</span> ${esc(unitSub(t) || 'Daten eintragen ›')}</span><br><span class="muted small">${esc(what)} · Protokoll: ${esc(pl)}</span></span></button>
+            <button class="mini-x" data-act="askDel" data-kind="vdoor" data-id="${v.id}:${r.id}" data-quick="1" aria-label="Aus dem Termin entfernen" title="Aus dem Termin entfernen (Tür und Protokolle bleiben)">×</button></div>`;
         }).join('')}
         ${gates.length ? `<h3 class="sub">Schon bekannt an diesem Objekt</h3>
           ${gates.map(g => knownRow(g, '')).join('')}
@@ -2259,7 +2498,9 @@ async function pickCustomer(id) {
   Object.assign(P, { customerId: c.id, kunde: strip(c), kPicked: c.name || '' });
   await saveVisit();
   await dropIfUnused('customers', oldC);
+  const n = await addDoorsOfPair(visit, P);
   await renderVisitEdit();
+  if (n) snack(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`);
   document.querySelector('input[data-vh="objekt.name"]')?.focus();
 }
 
@@ -2310,14 +2551,17 @@ async function saveVisit() {
     const os = await db.get('sites', p.siteId) || {};
     await db.put('sites', { ...os, id: p.siteId, customerId: os.customerId || p.customerId, ...p.objekt });
   }
-  for (const i of await visitItems(v)) {
-    const p = pairOfItem(v, i);
-    if (i.pairId !== p.id) i.pairId = p.id;
-    if (i.status !== 'done') {
-      i.header.kunde = structuredClone(p.kunde); i.header.objekt = structuredClone(p.objekt);
-      i.customerId = p.customerId; i.siteId = p.siteId;
-    } else if (moved.get(p.id) === i.customerId) i.customerId = p.customerId;
-    await db.put('inspections', i);
+  // Offene Protokolle der Türen im Termin bekommen die geänderten Angaben von Kunde und Objekt
+  const R = await visitRows(v), its = await db.all('inspections');
+  for (const r of R.doors) {
+    const p = pairById(v, r.pairId); if (!p) continue;
+    for (const i of its.filter(i => i.gateId === r.id)) {
+      let ch = false;
+      if (moved.get(p.id) && moved.get(p.id) === i.customerId) { i.customerId = p.customerId; ch = true; }
+      if (i.status !== 'done' && i.siteId === p.siteId && i.customerId === p.customerId) { i.header.kunde = structuredClone(p.kunde); i.header.objekt = structuredClone(p.objekt); ch = true; }
+      if (ch) await db.put('inspections', i);
+    }
+    if (moved.get(p.id) && r.gate.customerId === moved.get(p.id)) { r.gate.customerId = p.customerId; await saveGate(r.gate); }
   }
   showSaved();
 }
@@ -2330,19 +2574,22 @@ async function pickSite(siteId) {
   await saveVisit();
   await dropIfUnused('sites', oldS);
   if (oldC !== P.customerId) await dropIfUnused('customers', oldC);
-  renderVisitEdit();
+  // Alle bekannten Türen dieses Kunden an dem Objekt kommen als Wartung dazu; nicht gewollte einfach entfernen
+  const n = await addDoorsOfPair(visit, P);
+  await renderVisitEdit();
+  if (n) snack(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`);
 }
+// Tür in den Termin: als Wartung. Eine neue Tür entsteht mit ihrem ersten Protokoll (Datum des Termins).
 async function addGateToVisit(gateId, kind = 'tor', pair = null) {
   const v = ensurePairs(visit), p = pair || editPair(v);
-  // Das Protokoll bekommt das Datum des Termins; „letztes Mal“ ist das letzte unterschriebene davor
-  const datum = v.datum || todayDE();
-  const pre = gateId ? await prefillFromGate(gateId, { datum }) : { header: {}, kind, datum };
-  return newInspection({ ...pre, visitId: v.id, customerId: p.customerId, siteId: p.siteId, agName: v.agName, pairId: p.id,
-    header: { ...pre.header, kunde: structuredClone(p.kunde), objekt: structuredClone(p.objekt) } }, { open: false, step: 1 });
+  if (gateId) return { todo: await addTodo(v, { typ: 'wartung', gateId, pairId: p.id }) };
+  const rec = await newInspection({ header: { kunde: structuredClone(p.kunde), objekt: structuredClone(p.objekt) }, kind, datum: v.datum || todayDE(),
+    customerId: p.customerId, siteId: p.siteId, agName: v.agName }, { open: false, step: 1 });
+  setCtx(rec.id, v.id);
+  const todo = rec.gateId ? await addTodo(v, { typ: 'wartung', gateId: rec.gateId, pairId: p.id }) : null;
+  return { todo, proto: rec, id: rec.id };
 }
-// ----- Früheres Protokoll zu einer Tür im Termin nachtragen -----
-// Ein Termin hat je Tür genau ein Protokoll. Ein älteres Protokoll derselben Tür wird deshalb getrennt gespeichert
-// (ohne Termin, „nachgetragen“); das Protokoll im Termin nimmt es danach als „letztes Mal“.
+// Tür für ein Protokoll sicherstellen (ältere Protokolle ohne Tür)
 async function ensureGateFor(i) {
   if (i.gateId && await db.get('gates', i.gateId)) return i.gateId;
   if (!i.siteId) return null;
@@ -2350,45 +2597,7 @@ async function ensureGateFor(i) {
   await saveGate(g); i.gateId = g.id; i.freshGate = true; await db.put('inspections', i);
   return g.id;
 }
-async function oldProtoFor(itemId) {
-  const i = await db.get('inspections', itemId); if (!i) return;
-  const gid = await ensureGateFor(i);
-  if (!gid) { snack('Erst Kunde und Objekt im Termin eintragen.'); return; }
-  // Angaben der Tür: was im Termin schon eingetragen ist, ist der neueste Stand
-  if (i.freshGate) await syncFreshGate(i);
-  const pre = await prefillFromGate(gid, { datum: '' });
-  const rec = await newInspection({ ...pre, datum: '', prev: null, prevDatum: null, prevRemarks: '', prevId: null }, { open: false });
-  Object.assign(rec, { nachgetragen: true, fromVisit: i.visitId });
-  rec.sig.ag = { ...rec.sig.ag, paper: true }; rec.sig.an.name = '';
-  await db.put('inspections', rec);
-  insp = rec; tpl = TEMPLATES[rec.templateId]; location.hash = `#/p/${rec.id}/0`;
-  setTimeout(() => snack('Früheres Protokoll: zuerst das Datum eintragen.'), 250);
-}
-// Ein Protokoll im Termin, das eigentlich ein früheres ist (älteres Datum): aus dem Termin nehmen
-// und für dieselbe Tür ein neues Protokoll in den Termin legen, das es als „letztes Mal“ hat.
-async function oldProtoOut(itemId) {
-  const i = await db.get('inspections', itemId); if (!i?.visitId || !i.gateId) return;
-  const v = ensurePairs(await db.get('visits', i.visitId)); if (!v) return;
-  const pair = pairOfItem(v, i), order = i.order;
-  Object.assign(i, { nachgetragen: true, fromVisit: v.id, visitId: null, pairId: null });
-  await db.put('inspections', i);
-  if (insp?.id === i.id) { insp = null; tpl = null; }
-  visit = v;
-  const g = await db.get('gates', i.gateId);
-  const rec = await addGateToVisit(i.gateId, gateKind(g || {}), pair);
-  rec.order = order; await db.put('inspections', rec);
-  buzz();
-  if (location.hash === `#/t/${v.id}`) renderVisit(); else location.hash = `#/t/${v.id}`;
-  setTimeout(() => snack(rec.prevDatum ? `Protokoll vom ${i.datum} ist jetzt „letztes Mal“. Neues Protokoll für heute liegt im Termin.` : 'Neues Protokoll für diese Tür liegt im Termin.'), 250);
-}
-// Nach dem Nachtragen: offene Protokolle dieser Tür im Termin bekommen das neue „letzte Mal“ gleich
-async function refreshVisitPrev(vid, gid) {
-  for (const i of await db.all('inspections')) {
-    if (i.visitId !== vid || i.gateId !== gid || i.status === 'done') continue;
-    if (await refreshPrev(i)) await db.put('inspections', i);
-  }
-}
-// Termin für eine Tür anlegen, mit ihrem Kunden und Objekt. Auch zum Nachtragen alter Protokolle: Datum vom Papier eintragen.
+// Termin für eine Tür anlegen, mit ihrem Kunden und Objekt; die Tür kommt als Wartung hinein
 async function newVisitForGate(gid) {
   const g = await db.get('gates', gid); if (!g) return;
   const site = (g.siteId && await db.get('sites', g.siteId)) || {}, cust = (g.customerId && await db.get('customers', g.customerId)) || {};
@@ -2397,13 +2606,14 @@ async function newVisitForGate(gid) {
   visit = v;
   await addGateToVisit(g.id, gateKind(g), v.pairs[0]);
   location.hash = `#/t/${v.id}/edit`;
-  setTimeout(() => snack('Termin angelegt. Für ein altes Protokoll oben das Datum vom Papier eintragen.'), 250);
+  setTimeout(() => snack('Termin angelegt. Datum bei Bedarf ändern.'), 250);
 }
-// Alle Protokolle eines Termins als „Auf Papier unterschrieben“ abschließen (z. B. einen alten Termin nachtragen).
-// Nur Protokolle mit mindestens einem Häkchen; leere bleiben offen.
+// Offene Protokolle der Türen eines Termins als „Auf Papier unterschrieben“ abschließen (z. B. einen alten Termin nachtragen).
+// Nur Protokolle mit mindestens einem Häkchen; leere bleiben offen. Abgehakt wird dabei nichts, das entscheidet man selbst.
+async function visitOpenProtos(v) { return (await visitRows(v)).doors.map(r => r.proto).filter(i => i && i.status !== 'done'); }
 async function signAllAsk(vid) {
   const v = await db.get('visits', vid); if (!v) return;
-  const items = (await visitItems(v)).filter(i => i.status !== 'done');
+  const items = await visitOpenProtos(v);
   const go = items.filter(i => i.status === 'wartet' || Object.values(i.answers || {}).some(a => a.s));
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
@@ -2423,7 +2633,8 @@ async function signAll(vid) {
   if (insp) await saveNow();
   const keepI = insp, keepT = tpl;
   let n = 0;
-  for (const i of await visitItems(v)) {
+  const ids = new Set();
+  for (const i of await visitOpenProtos(v)) {
     if (i.status === 'done' || !(i.status === 'wartet' || Object.values(i.answers || {}).some(a => a.s))) continue;
     if (dateKey(i.datum) === '0000') i.datum = v.datum || todayDE();
     i.sig ||= { ag: {}, an: {} };
@@ -2433,20 +2644,20 @@ async function signAll(vid) {
     insp = i; tpl = TEMPLATES[i.templateId];
     await upsertMasterData();
     i.lastStep = ls; await db.put('inspections', i);
-    n++;
+    ids.add(i.id); n++;
   }
-  insp = keepI?.visitId === vid ? null : keepI; tpl = insp ? keepT : null;
+  insp = keepI && ids.has(keepI.id) ? null : keepI; tpl = insp ? keepT : null;
   buzz([20, 60, 20]);
   if (visit?.id === vid) renderVisit();
-  snack(`${n} ${n === 1 ? 'Protokoll' : 'Protokolle'} als unterschrieben abgeschlossen.`);
+  snack(`${n} ${n === 1 ? 'Protokoll' : 'Protokolle'} als unterschrieben abgeschlossen. Abhaken im Termin nicht vergessen.`);
 }
 // Datum des Termins geändert: offene Protokolle mit dem alten Termin-Datum ziehen mit
 let visitDatum0 = null;
 async function syncVisitDatum() {
   const old = visitDatum0; visitDatum0 = null;
   if (!visit || old == null || dateKey(old) === dateKey(visit.datum)) return;
-  for (const i of await visitItems(visit)) {
-    if (i.status === 'done' || dateKey(i.datum) !== dateKey(old)) continue;
+  for (const i of await visitOpenProtos(visit)) {
+    if (dateKey(i.datum) !== dateKey(old)) continue;
     i.datum = visit.datum;
     await refreshPrev(i);
     await db.put('inspections', i);
@@ -2457,18 +2668,23 @@ async function onInspDatum() {
   if (!insp || insp.status === 'done') return;
   if (!(await refreshPrev(insp))) return;
   await saveNow();
-  renderFinish();
+  renderStepKeepScroll();
   snack(insp.prevDatum ? `Letztes Mal ist jetzt das Protokoll vom ${insp.prevDatum}.` : 'Vor diesem Datum gibt es kein unterschriebenes Protokoll.');
 }
 
+// Nach dem Abschließen: zur nächsten Tür im Termin, deren Wartung noch nicht abgehakt ist (gleiches Paar zuerst)
 async function nextInVisit() {
   await saveNow();
-  const items = await visitItems({ id: insp.visitId });
-  const idx = items.findIndex(i => i.id === insp.id);
-  const rest = [...items.slice(idx + 1), ...items.slice(0, idx)].filter(i => i.status !== 'done');
-  const next = rest.find(i => i.pairId === insp.pairId) || rest[0];
-  if (next) { insp = null; openItem(next); }
-  else { location.hash = `#/t/${items[0]?.visitId}`; setTimeout(() => snack('Alle Tore dieses Termins sind fertig.'), 200); }
+  const vid = ctxVid(), v = vid && ensurePairs(await db.get('visits', vid));
+  if (!v) return (location.hash = insp?.gateId ? `#/d/${insp.gateId}` : '#/');
+  const doors = sortItems((await visitRows(v)).doors, v).map(([r]) => r);
+  const idx = doors.findIndex(r => r.id === insp.gateId), cur = doors[idx];
+  const rest = [...doors.slice(idx + 1), ...doors.slice(0, Math.max(idx, 0))].filter(r => r.id !== insp.gateId && r.wartung && !r.wartung.done);
+  const next = rest.find(r => r.pairId === cur?.pairId) || rest[0];
+  visit = v;
+  if (next) { insp = null; return openWartung(next.id, v); }
+  location.hash = `#/t/${v.id}`;
+  setTimeout(() => snack('Alle anderen Wartungen dieses Termins sind abgehakt.'), 200);
 }
 
 // ---------- Objekte und Türen (Register) ----------
@@ -2489,13 +2705,13 @@ function doorData(i) {
 const protoSort = (a, b) => dateKey(b.datum).localeCompare(dateKey(a.datum)) || String(b.finishedAt || '').localeCompare(String(a.finishedAt || ''));
 const protosOf = (gid, inspections) => inspections.filter(i => i.gateId === gid && i.status === 'done').sort(protoSort);
 const isSigned = (i) => !!(i?.sig?.ag?.img || i?.sig?.ag?.paper || i?.legacyDone);
-// Umstellung (v77): alte Papierprotokolle werden normale Protokolle, „Auf Papier unterschrieben“ (ohne Termin, „nachgetragen“).
+// Umstellung (v77): alte Papierprotokolle werden normale Protokolle, „Auf Papier unterschrieben“.
 // Was vorher schon abgeschlossen war, bleibt abgeschlossen, auch ohne Unterschrift. Läuft beim Start und nach dem Einspielen; doppelt schadet nicht.
 async function migrateSigned() {
   const touched = new Set();
   for (const i of await db.all('inspections')) {
     if (i.paper) {
-      delete i.paper; delete i.returnTo; i.nachgetragen = true;
+      delete i.paper; delete i.returnTo;
       i.sig ||= { ag: {}, an: {} }; i.sig.ag = { ...(i.sig.ag || {}), paper: true, absent: false };
     } else if (i.status === 'done' && !isSigned(i)) i.legacyDone = true;
     else continue;
@@ -2607,8 +2823,8 @@ async function flushReg() {
   if (siteTimer) { clearTimeout(siteTimer); siteTimer = null; if (curSite) await db.put('sites', curSite); }
 }
 async function regData() {
-  const [sites, gates, custs, inspections, visits] = await Promise.all(['sites', 'gates', 'customers', 'inspections', 'visits'].map(x => db.all(x)));
-  return { sites, gates, custs, inspections, visits, cById: new Map(custs.map(c => [c.id, c])), sById: new Map(sites.map(x => [x.id, x])) };
+  const [sites, gates, custs, inspections, visits, todos] = await Promise.all(['sites', 'gates', 'customers', 'inspections', 'visits', 'aufgaben'].map(x => db.all(x)));
+  return { sites, gates, custs, inspections, visits, todos, cById: new Map(custs.map(c => [c.id, c])), sById: new Map(sites.map(x => [x.id, x])) };
 }
 const kundenAt = (site, gates) => uniq([...gates.filter(g => g.siteId === site.id).map(g => g.customerId), site.customerId, ...(site.kundenIds || [])]);
 function doorScore(g, q, R) {
@@ -2789,9 +3005,9 @@ async function renderKunde(id) {
         <span class="muted small">${esc([s.plzOrt, cnt, others.length ? 'auch: ' + others.join(', ') : ''].filter(Boolean).join(' · '))}</span></span><span class="chev">›</span></button></div>`;
   };
   const vRow = (v) => {
-    const its = R.inspections.filter(i => i.visitId === v.id), d = its.filter(i => i.status === 'done').length;
+    const its = R.todos.filter(t => t.visitId === v.id), d = its.filter(t => t.done).length;
     return DESK ? `<tr class="dt-click" data-act="openVisit" data-id="${v.id}"><td class="nw"><b>${esc(v.datum || '–')}</b></td><td>${esc(visitTitle(v))}</td><td class="nw">${d} / ${its.length}</td></tr>`
-      : `<div class="row-wrap"><button class="list-row" data-act="openVisit" data-id="${v.id}"><span><strong>${esc(v.datum || 'ohne Datum')}</strong> <span class="muted small">${esc(visitTitle(v))}</span><br><span class="muted small">${d} von ${its.length} fertig</span></span><span class="chev">›</span></button></div>`;
+      : `<div class="row-wrap"><button class="list-row" data-act="openVisit" data-id="${v.id}"><span><strong>${esc(v.datum || 'ohne Datum')}</strong> <span class="muted small">${esc(visitTitle(v))}</span><br><span class="muted small">${d} von ${its.length} erledigt</span></span><span class="chev">›</span></button></div>`;
   };
   $app.innerHTML = `
     ${regBar(backOf.k, `<span id="scrT">${esc(c.name || 'Neuer Kunde')}</span>`, 'Kunde', `${DESK ? '<button class="tb-btn primary" data-act="newSiteFor" data-id="' + id + '">＋ Objekt</button>' : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="customer" data-id="${id}" aria-label="Mehr">⋯</button>`)}
@@ -2842,7 +3058,7 @@ async function renderObjekt(id) {
   const plan = `<p class="muted small plan-soon">Mit „＋ Plan“ ein Bild des Grundrisses zu einer Etage hinzufügen. Türen auf dem Plan markieren kommt als Nächstes.</p>`;
   const planRow = maps.length ? `<section class="${DESK ? 'dk-sum' : 'card'} ent-kunden ent-plans"><span class="muted">🗺 Pläne</span> ${maps.slice().reverse().map(f => `<button class="chip" data-act="planGo" data-site="${id}" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</section>` : '';
   $app.innerHTML = `
-    ${regBar(backOf.o, `<span id="scrT">${esc(hasName(st) ? sname(st) : 'Neues Objekt')}</span>`, `Objekt${st.plzOrt ? ' · ' + esc(st.plzOrt) : ''}`, `${DESK ? `${addDoorBtns('tb-btn primary')}${searchBox('regSearch', regQuery, 'Tür suchen …  ( / )')}` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="site" data-id="${id}" aria-label="Mehr">⋯</button>`)}
+    ${regBar(backOf.o, `<span id="scrT">${esc(hasName(st) ? sname(st) : 'Neues Objekt')}</span>`, `Objekt${st.plzOrt ? ' · ' + esc(st.plzOrt) : ''}`, `${DESK ? `<button class="tb-btn primary" data-act="siteVisit" data-id="${id}" title="Neuer Termin an diesem Objekt: alle Türen des Kunden kommen als Wartung hinein">📅 Neuer Termin</button>${addDoorBtns('tb-btn primary')}${searchBox('regSearch', regQuery, 'Tür suchen …  ( / )')}` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="site" data-id="${id}" aria-label="Mehr">⋯</button>`)}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page ent-page">
       ${noteSection('sites', id, st.intNote)}
       <section class="${DESK ? 'dk-sum' : 'card'} ent-kunden"><span class="muted">Kunden</span> ${kChips || '<span class="muted small">noch keiner</span>'} <button class="mini-link" data-act="siteKundeAdd" data-id="${id}">＋ Kunde</button></section>
@@ -2851,6 +3067,7 @@ async function renderObjekt(id) {
         ${fold('oData', 'Objektdaten', fieldGrid(og.fields, st, 'data-os', 'data-sid'), !hasName(st) || DESK)}
         ${fold('oFloors', `Etagen und Pläne <span class="muted small">${floorsOf(st).length}</span>`, floorsEditor(st) + plan, DESK)}
       </div>
+      ${DESK ? '' : `<button class="big-btn primary" data-act="siteVisit" data-id="${id}">📅 Neuer Termin an diesem Objekt</button>`}
       ${DESK ? '' : searchBox('regSearch', regQuery, 'Tür suchen: Nr., Standort …')}
       ${D.filters}
       ${panel(`${D.title} <span class="muted small">${D.count}</span>`, D.body)}
@@ -2858,6 +3075,29 @@ async function renderObjekt(id) {
     </main>
     ${selBar()}`;
   if (!hasName(st)) document.querySelector('input[data-os="name"]')?.focus();
+}
+// Neuer Termin an einem Objekt: für welchen Kunden (bei mehreren fragen); seine Türen dort kommen als Wartung hinein
+async function siteVisitAsk(sid) {
+  const R = await regData(), st = R.sById.get(sid); if (!st) return;
+  const ks = kundenAt(st, R.gates).map(k => R.cById.get(k)).filter(Boolean);
+  if (ks.length <= 1) return siteVisitGo(sid, ks[0]?.id || null);
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">Neuer Termin: für welchen Kunden?</h2>
+    ${ks.map(c => `<button class="big-btn" data-act="siteVisitGo" data-site="${sid}" data-id="${c.id}">${esc(c.name || 'ohne Namen')} <span class="muted small">${R.gates.filter(g => g.siteId === sid && g.customerId === c.id).length}</span></button>`).join('')}
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+}
+async function siteVisitGo(sid, cid) {
+  await flushReg();
+  const st = await db.get('sites', sid), c = cid ? await db.get('customers', cid) : null; if (!st) return;
+  const v = await newVisit({ id: uid(), customerId: cid || uid(), siteId: sid, kunde: strip(c || {}), objekt: strip(st), ...(c ? { kPicked: c.name || '' } : {}) });
+  const n = await addDoorsOfPair(v, v.pairs[0]);
+  visit = null;
+  location.hash = `#/t/${v.id}`;
+  setTimeout(() => snack(n ? `Termin angelegt mit ${n === 1 ? '1 Tür' : `${n} Türen und Toren`} als Wartung. Nicht gewollte im Menü ⋯ entfernen.` : 'Termin angelegt.'), 250);
 }
 // Neue Tür: Objekt und Kunde kommen aus den Filtern, sonst kurz fragen
 async function newDoorAsk(kind) {
@@ -2919,8 +3159,10 @@ async function bulkOpen() {
   const termin = inTermin();
   let items = [], gids;
   if (termin) {
-    items = (await Promise.all([...selItems].map(id => db.get('inspections', id)))).filter(Boolean);
-    gids = uniq(items.map(i => i.gateId).filter(Boolean));
+    // Im Termin sind Türen ausgewählt; ihre offenen Protokolle bekommen die Änderung mit
+    gids = [...selItems];
+    const all = await db.all('inspections');
+    items = gids.map(g => latestProtoOf(all.filter(i => i.gateId === g), visit?.datum)).filter(Boolean);
   } else gids = [...selDoors];
   const gates = (await Promise.all(gids.map(id => db.get('gates', id)))).filter(Boolean);
   const open = items.filter(i => i.status !== 'done');
@@ -3087,9 +3329,15 @@ async function renderDoor(id) {
         ${f.unit ? `<span class="unit">${esc(f.unit)}</span>` : ''}</span></label>`).join('')}</div>`);
   }).join('');
   const vById = new Map(R.visits.map(v => [v.id, v]));
+  // Termine, in denen diese Tür eine Aufgabe hat (neueste zuerst)
+  const inV = uniq(R.todos.filter(t => t.gateId === id && vById.has(t.visitId)).map(t => t.visitId)).map(x => vById.get(x))
+    .sort((a, b) => dateKey(b.datum).localeCompare(dateKey(a.datum)));
+  const vLine = inV.length ? `<p class="muted small door-visits">In ${inV.length === 1 ? 'Termin' : 'Terminen'}: ${inV.slice(0, 6).map(v => {
+    const ts = R.todos.filter(t => t.visitId === v.id && t.gateId === id), ok = ts.every(t => t.done);
+    return `<a class="link" href="#/t/${v.id}">${esc(v.datum || 'ohne Datum')}</a>${ok ? ' ✓' : ''}`; }).join(' · ')}</p>` : '';
   const protoRow = (i) => {
-    const [cls, label] = itemState(i), v = vById.get(i.visitId);
-    const src = i.kopie ? `<span class="pill kopie" title="Beim Kopieren mitgenommen am ${esc(i.kopie.datum || '')}">⧉ ${esc(kopieOf(i))}</span>` : v ? `Termin ${esc(v.datum || '')}` : i.nachgetragen ? 'nachgetragen' : 'Einzelprüfung';
+    const [cls, label] = itemState(i);
+    const src = i.kopie ? `<span class="pill kopie" title="Beim Kopieren mitgenommen am ${esc(i.kopie.datum || '')}">⧉ ${esc(kopieOf(i))}</span>` : i.sig?.ag?.paper && i.status === 'done' ? 'auf Papier unterschrieben' : '';
     const act = `data-act="open" data-id="${i.id}"`;
     return DESK ? `<tr class="dt-click" ${act}><td class="nw"><b>${esc(i.datum || '–')}</b></td><td>${src}</td><td>${esc(i.header?.kunde?.name || '')}</td>
         <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></td><td class="muted">${esc((i.remarks || '').split('\n')[0].slice(0, 80))}</td></tr>`
@@ -3100,7 +3348,7 @@ async function renderDoor(id) {
   const log = (g.log || []).slice().reverse();
   $app.innerHTML = `
     ${regBar(listBack || `#/o/${g.siteId}`, u.nr ? unitHead(u) : esc(u.standort || `${u.noun} ohne Standort`), `${esc(u.noun)} · ${esc(sname(st))}`,
-      `${DESK ? `<button class="tb-btn primary" data-act="visitForGate" data-id="${g.id}" title="Neuer Termin mit Kunde, Objekt und dieser ${esc(u.noun)}. Auch zum Nachtragen alter Protokolle: Datum vom Papier eintragen.">📅 Termin mit dieser ${esc(u.noun)}</button>` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="gate" data-id="${g.id}" aria-label="Mehr">⋯</button>`)}
+      `${DESK ? `<button class="tb-btn primary" data-act="visitForGate" data-id="${g.id}" title="Neuer Termin mit Kunde, Objekt und dieser ${esc(u.noun)} als Wartung">📅 Termin mit dieser ${esc(u.noun)}</button>` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="gate" data-id="${g.id}" aria-label="Mehr">⋯</button>`)}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page">
       ${noteSection('gates', g.id, g.intNote)}
       ${twins.length ? `<div class="dup-box"><p><b>⚠ ${esc(u.nrLabel)} ${esc(u.nr)} gibt es an diesem Objekt ${twins.length === 1 ? 'noch einmal' : `noch ${twins.length}-mal`}.</b> Bitte prüfen, ob es dieselbe ${esc(u.noun)} ist, und die doppelte löschen.</p>
@@ -3119,8 +3367,8 @@ async function renderDoor(id) {
             || '<p class="muted small">Nichts offen. Im Protokoll jedes Feld mit 📌 merken, oder hier mit „＋ Merken“.</p>'}
           ${done.length ? `<details class="todo-done"><summary class="muted small">Erledigt (${done.length})</summary>${done.map(t => `<div class="todo-li done"><span><s>${esc(tf(t))}: ${esc(t.text)}</s> <span class="muted small">erledigt ${esc(t.doneDatum || '')}</span></span><button class="mini-link" data-act="todoUndone" data-id="${t.id}">wieder öffnen</button></div>`).join('')}</details>` : ''}</div>`);
       })()}
-      ${panel(`Protokolle <span class="muted small">${protos.length}</span>`, protos.length ? (DESK ? `<table class="dt"><thead><tr><th>Datum</th><th>Herkunft</th><th>Kunde</th><th>Ergebnis</th><th>Bemerkungen</th></tr></thead><tbody>${protos.map(protoRow).join('')}</tbody></table>` : protos.map(protoRow).join(''))
-        : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Ein altes Protokoll nachtragen: „📅 Termin mit dieser ${esc(u.noun)}“, Datum vom Papier eintragen, ausfüllen und als „Auf Papier unterschrieben“ abschließen. Danach steht es vor Ort als „letztes Mal“ bereit.</p>`)}
+      ${panel(`Protokolle <span class="muted small">${protos.length}</span><button class="mini-link push-r" data-act="fromGate" data-id="${g.id}" title="Neues Protokoll für diese ${esc(u.noun)}. Für ein früheres (z. B. vom Papier) einfach dessen Datum eintragen.">＋ Protokoll</button>`, vLine + (protos.length ? (DESK ? `<table class="dt"><thead><tr><th>Datum</th><th>Herkunft</th><th>Kunde</th><th>Ergebnis</th><th>Bemerkungen</th></tr></thead><tbody>${protos.map(protoRow).join('')}</tbody></table>` : protos.map(protoRow).join(''))
+        : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Ein früheres Protokoll vom Papier: „＋ Protokoll“, dessen Datum eintragen, ausfüllen und als „Auf Papier unterschrieben“ abschließen. Danach ist es beim nächsten Mal „letztes Mal“.</p>`))}
       <div class="door-groups">${groups}</div>
       ${log.length ? panel(`Änderungen <span class="muted small">${log.length}</span>`, `<ul class="door-log">${log.slice(0, 50).map(l => `<li><span class="muted">${esc(l.datum)} · ${esc(l.src)}:</span> ${esc(l.field)} <s>${esc(l.from)}</s> → <b>${esc(l.to)}</b></li>`).join('')}</ul>`) : ''}
     </main>`;
@@ -3260,11 +3508,12 @@ async function todoSave(b) {
   closeJump(); buzz();
   if (insp) renderStepKeepScroll(); else { const y = scrollY; await renderDoor(gid); window.scrollTo(0, y); }
 }
-async function todoSetDone(id, done) {
-  const gid = insp?.gateId || curDoor?.id; if (!gid) return;
-  await todoChange(gid, (l) => l.map(t => t.id === id ? { ...t, done, doneAt: done ? new Date().toISOString() : null, doneDatum: done ? todayDE() : null, doneIn: done ? insp?.id || null : null } : t));
+async function todoSetDone(id, done, gid0 = null) {
+  const inT = !!gid0 && /^#\/t\//.test(location.hash);
+  const gid = gid0 || insp?.gateId || curDoor?.id; if (!gid) return;
+  await todoChange(gid, (l) => l.map(t => t.id === id ? { ...t, done, doneAt: done ? new Date().toISOString() : null, doneDatum: done ? todayDE() : null, doneIn: done ? (inT ? null : insp?.id || null) : null } : t));
   buzz(15);
-  const rr = async () => { if (insp) renderStepKeepScroll(); else { const y = scrollY; await renderDoor(gid); window.scrollTo(0, y); } };
+  const rr = async () => { if (inT) return rerenderVisitKeep(); if (insp) renderStepKeepScroll(); else { const y = scrollY; await renderDoor(gid); window.scrollTo(0, y); } };
   await rr();
   if (done) undoInline('Als erledigt markiert', async () => { await todoChange(gid, (l) => l.map(t => t.id === id ? { ...t, done: false, doneAt: null, doneDatum: null, doneIn: null } : t)); rr(); });
 }
@@ -3364,7 +3613,7 @@ const planBtnInsp = () => insp?.gateId && floorsOf(ctxSite).some(f => f.map) ? `
 async function loadCtxNotes() {
   const [g, st, c] = await Promise.all([insp?.gateId && db.get('gates', insp.gateId), insp?.siteId && db.get('sites', insp.siteId), insp?.customerId && db.get('customers', insp.customerId)]);
   ctxSite = st || null; ctxEtage = g?.etageId || null; ctxPos = !!g?.pos;
-  ctxNotes = { gates: g?.intNote || '', sites: st?.intNote || '', customers: c?.intNote || '', visits: insp?.visitId ? (await db.get('visits', insp.visitId))?.intNote || '' : '' };
+  ctxNotes = { gates: g?.intNote || '', sites: st?.intNote || '', customers: c?.intNote || '', visits: ctxVid() ? (await db.get('visits', ctxVid()))?.intNote || '' : '' };
 }
 
 
@@ -3565,7 +3814,7 @@ async function planLoad(sid) {
   const [gates, its] = await Promise.all([db.all('gates'), db.all('inspections')]);
   PS.gates = gates.filter(g => g.siteId === sid);
   PS.inV = new Map();
-  if (planCtx.vid) { const v = await db.get('visits', planCtx.vid); if (v) for (const i of await visitItems(v)) if (i.gateId) PS.inV.set(i.gateId, i); }
+  if (planCtx.vid) { const v = await db.get('visits', planCtx.vid); if (v) for (const r of (await visitRows(v)).doors) PS.inV.set(r.id, r); }
   const by = new Map(); its.filter(i => i.gateId && i.siteId === sid).forEach(i => { if (!by.has(i.gateId)) by.set(i.gateId, []); by.get(i.gateId).push(i); });
   PS.protos = by;
 }
@@ -3844,7 +4093,7 @@ function openCard(gid) {
       <button class="pv-find-x" data-act="pvCardX" aria-label="Schließen">✕</button></div>
     <div class="muted small">${esc([u.standort || 'ohne Standort', u.typ].filter(Boolean).join(' · '))}${planCtx.vid ? (it ? ' · in diesem Termin' : ' · nicht in diesem Termin') : ''}</div>
     <div class="pv-card-acts">
-      ${it ? `<button class="pv-cb primary" data-act="pvOpenItem" data-id="${it.id}">▶ Prüfen</button>` : ''}
+      ${it ? `<button class="pv-cb primary" data-act="pvRowOpen" data-id="${gid}">▶ ${it.wartung ? 'Prüfen' : 'Öffnen'}</button>` : ''}
       ${open ? `<button class="pv-cb primary" data-act="pvOpenItem" data-id="${open.id}">▶ Offene Prüfung</button>` : ''}
       ${planCtx.vid && !it ? `<button class="pv-cb primary" data-act="pvAddToVisit" data-id="${gid}">＋ Zum Termin</button>` : ''}
       <button class="pv-cb" data-act="menuGo" data-href="#/d/${gid}">🚪 ${esc(u.noun)} öffnen</button>
@@ -3890,11 +4139,11 @@ function pinPointers(box) {
 // Vom Termin aus: Plan mit den Türen dieses Termins hervorgehoben
 async function planFromVisit() {
   const v = ensurePairs(visit); if (!v) return;
-  const items = await visitItems(v), gates = await db.all('gates');
+  const items = (await visitRows(v)).doors, gates = await db.all('gates');
   const pairs = v.filter && v.filter !== 'all' ? v.pairs.filter(p => p.id === v.filter) : v.pairs;
   for (const p of pairs) {
     const st = await db.get('sites', p.siteId), maps = floorsOf(st).filter(f => f.map); if (!maps.length) continue;
-    const ids = new Set(items.map(i => i.gateId));
+    const ids = new Set(items.map(r => r.id));
     const cnt = (f) => gates.filter(g => ids.has(g.id) && (g.pos?.etageId === f.id || g.etageId === f.id)).length;
     const f = maps.slice().sort((a, b) => cnt(b) - cnt(a))[0];
     return (location.hash = `#/plan/${st.id}/${f.id}/t/${v.id}`);
@@ -4224,7 +4473,7 @@ document.addEventListener('click', async (e) => {
     case 'size': { settings.set('size', settings.get('size', 'normal') === 'normal' ? 'gross' : 'normal'); return applyLook(); }
     case 'viewEdit': return (location.hash = `#/p/${insp.id}/0`);
     case 'viewShow': await saveNow(); return (location.hash = `#/p/${insp.id}/v`);
-    case 'home': await saveNow(); if (protoFrom) return (location.hash = protoFrom); return (location.hash = insp?.visitId ? `#/t/${insp.visitId}` : insp?.fromVisit ? `#/t/${insp.fromVisit}` : insp?.nachgetragen && insp.gateId ? `#/d/${insp.gateId}` : '#/');
+    case 'home': await saveNow(); if (protoFrom) return (location.hash = protoFrom); return (location.hash = ctxVid() ? `#/t/${ctxVid()}` : insp?.gateId ? `#/d/${insp.gateId}` : '#/');
     case 'jump': return openJump();
     case 'goto': closeJump(); return go(+b.dataset.step);
     case 'prev': return go(stepBy(-1));
@@ -4251,6 +4500,7 @@ document.addEventListener('click', async (e) => {
     case 'pvFindPick': return findPick(+b.dataset.i);
     case 'pvCardX': closeCard(); return drawPins();
     case 'pvOpenItem': { const i = await db.get('inspections', b.dataset.id); return i && openItem(i); }
+    case 'pvRowOpen': { const v = planCtx.vid && ensurePairs(await db.get('visits', planCtx.vid)); return v && rowOpen(b.dataset.id, v); }
     case 'pvAddToVisit': return planAddToVisit(b.dataset.id);
     case 'pvMove': PS.armed = b.dataset.id; closeCard(); drawPins(); return setPlaceHint();
     case 'pvUnpin': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g) return; await savePos(g, null); closeCard(); drawPins(); return snack(`${gateUnit(g).noun} ${gateUnit(g).nr || ''} vom Plan genommen.`); }
@@ -4358,7 +4608,17 @@ document.addEventListener('click', async (e) => {
     case 'useSig': insp.sig.an.img = settings.get('techSig', null); saveNow(); return renderFinish();
     case 'finish': return finish();
     case 'copyAll': return copyAllFromLast();
-    case 'newVisit': return newVisit();
+    case 'newVisit': { const v = await newVisit(); return (location.hash = `#/t/${v.id}/edit`); }
+    case 'rowOpen': return rowOpen(b.dataset.id);
+    case 'todoTick': { await todoTick(b.dataset.id); if (/^#\/t\//.test(location.hash)) return rerenderVisitKeep(); return; }
+    case 'pinTick': return todoSetDone(b.dataset.id, true, b.dataset.gid);
+    case 'todoEdit': { closeJump(); const t = await db.get('aufgaben', b.dataset.id); return t && todoSheet(t.visitId, { id: t.id }); }
+    case 'vTodoNew': { closeJump(); if (visit) await saveVisit(); return todoSheet(b.dataset.id || visit?.id); }
+    case 'vAddTodo': closeJump(); return visit && todoSheet(visit.id, { gid: b.dataset.id });
+    case 'tsSave': return tsSave(b);
+    case 'vAddWartung': { closeJump(); const g = await db.get('gates', b.dataset.id); if (!g || !visit) return; await addTodo(visit, { typ: 'wartung', gateId: g.id, pairId: pairForTodo(visit, { pairId: null }, g)?.id }); return rerenderVisitKeep(); }
+    case 'vNewProto': { closeJump(); if (!visit) return; await saveVisit(); const rec = await newProtoFor(b.dataset.id, visit); return (location.hash = `#/p/${rec.id}/1`); }
+    case 'dupInVisit': { closeJump(); if (visit) setCtx(b.dataset.id, visit.id); return duplicateItem(b.dataset.id); }
     case 'openVisit': if (visit) await saveVisit(); return (location.hash = `#/t/${b.dataset.id}`);
     case 'editVisit': return (location.hash = `#/t/${visit.id}/edit`);
     case 'toHome': return (location.hash = '#/');
@@ -4382,7 +4642,7 @@ document.addEventListener('click', async (e) => {
     case 'lang': { const y = scrollY; if (insp) await saveNow(); setLang(LANG === 'en' ? 'de' : 'en'); await route(); return window.scrollTo(0, y); }
     case 'menuGo': { closeJump(); return (location.hash = b.dataset.href); }
     case 'askDel': {
-      if (b.dataset.quick) { const p = await deletePlan('inspection', b.dataset.id); await runDelete(p); return rerenderAfterDelete(p); }
+      if (b.dataset.quick) { const p = await deletePlan(b.dataset.kind || 'inspection', b.dataset.id); await runDelete(p); const y = scrollY; await rerenderAfterDelete(p); return window.scrollTo(0, y); }
       return askDelete(b.dataset.kind, b.dataset.id);
     }
     case 'confirmDel': { closeJump(); const p = pendingDelete; pendingDelete = null; await runDelete(p); buzz([20, 40, 20]); await rerenderAfterDelete(p); return setTimeout(() => snack('Gelöscht.'), 250); }
@@ -4426,13 +4686,9 @@ document.addEventListener('click', async (e) => {
       await renderVisitEdit(); document.querySelector('input[data-vh="objekt.name"]')?.focus(); return;
     }
     case 'addNewGateIn': { closeJump(); const p = pairById(visit, b.dataset.pair); visit.lastPair = p.id; await saveVisit(); const r = await addGateToVisit(null, b.dataset.kind || 'tor', p); return (location.hash = `#/p/${r.id}/0`); }
-    case 'movePairAsk': return movePairAsk(b.dataset.id);
-    case 'movePair': closeJump(); return movePair(b.dataset.id, b.dataset.pair);
     case 'addAllKnown': {
       await saveVisit();
-      const items = await visitItems(visit);
-      const P = editPair(visit);
-      for (const g of (await db.all('gates')).filter(g => g.siteId === P.siteId && (!g.customerId || g.customerId === P.customerId) && !items.some(i => i.gateId === g.id)).sort(byNr)) await addGateToVisit(g.id);
+      await addDoorsOfPair(visit, editPair(visit));
       buzz(); return renderVisitEdit();
     }
     case 'addNewGate': {
@@ -4453,12 +4709,12 @@ document.addEventListener('click', async (e) => {
       await db.put('sites', st); return renderObjekt(st.id);
     }
     case 'openDoor': closeJump(); return (location.hash = `#/d/${b.dataset.id}`);
+    case 'siteVisit': return siteVisitAsk(b.dataset.id);
+    case 'siteVisitGo': closeJump(); return siteVisitGo(b.dataset.site, b.dataset.id);
     case 'newDoorAsk': return newDoorAsk(b.dataset.kind);
     case 'newDoorGo': return newDoorGo(b.dataset.kind);
     case 'editSite': return editSite(b.dataset.id);
     case 'fltReset': setDF({ ...DF0, group: getDF().group }); selDoors = new Set(); return rerenderDL();
-    case 'oldProtoFor': if (visit && !insp) await saveVisit(); if (insp) await saveNow(); closeJump(); return oldProtoFor(b.dataset.id);
-    case 'oldProtoOut': if (visit && !insp) await saveVisit(); if (insp) await saveNow(); closeJump(); return oldProtoOut(b.dataset.id);
     case 'visitForGate': await flushReg(); return newVisitForGate(b.dataset.id);
     case 'signAllAsk': if (visit) await saveVisit(); return signAllAsk(b.dataset.id);
     case 'signAll': return signAll(b.dataset.id);
@@ -4528,7 +4784,11 @@ document.addEventListener('input', (e) => {
   }
   if (t.dataset.note) { (insp.answers[t.dataset.note] ||= {}).note = t.value; return saveSoon(); }
   if (t.dataset.x) { (insp.answers[t.dataset.x] ||= {}).x = t.value; return saveSoon(); }
-  if (t.dataset.f) { insp[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; return saveSoon(); }
+  if (t.dataset.f) {
+    insp[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value;
+    if (t.dataset.f === 'datum') document.querySelectorAll('input[data-f="datum"]').forEach(x => { if (x !== t) x.value = t.value; }); // Datum steht oben und im Abschluss
+    return saveSoon();
+  }
   if (t.dataset.sigName) { insp.sig[t.dataset.sigName].name = t.value; return saveSoon(); }
   if ('sigAbsent' in t.dataset) { insp.sig.ag.absent = t.checked; saveNow(); return renderFinish(); }
   if ('sigPaper' in t.dataset) {
@@ -4695,15 +4955,13 @@ async function renderNav() {
     const u = unitOf(insp);
     if (viewMode) { nav.innerHTML = `<button class="dn-back" data-act="menuGo" data-href="${esc(viewBack)}">‹ Zurück</button><div class="dn-title"><span class="dn-h">${unitHead(u)}</span><span>${esc(u.noun)} · ${esc(inspTitle(insp))}</span></div><button class="tb-btn primary dn-edit" data-act="viewEdit">✎ Bearbeiten <kbd>E</kbd></button><div class="dn-foot"><a class="tb-btn sm" href="#/handbuch">📖 Handbuch</a><button class="tb-btn sm" data-act="lang">${LANG === 'en' ? 'DE' : 'EN'}</button></div>`; return; }
     nav.innerHTML = `
-      <button class="dn-back" data-act="home">‹ ${/^#\/plan\//.test(protoFrom) ? 'Zum Plan' : /^#\/t\//.test(protoFrom) || (!protoFrom && insp.visitId) ? 'Zum Termin' : protoFrom || insp.nachgetragen ? 'Zurück' : 'Übersicht'}</button>
+      <button class="dn-back" data-act="home">‹ ${/^#\/plan\//.test(protoFrom) ? 'Zum Plan' : /^#\/t\//.test(protoFrom) || (!protoFrom && ctxVid()) ? 'Zum Termin' : protoFrom || insp.gateId ? 'Zurück' : 'Übersicht'}</button>
       <div class="dn-title"><span class="dn-h">${unitHead(u)}</span><span>${esc(u.noun)} · ${esc(inspTitle(insp))}</span></div>
       ${sideSteps()}
       <div class="dn-foot"><a class="tb-btn sm" href="#/handbuch" title="Feldhandbuch">📖 Handbuch</a><button class="tb-btn sm" data-act="lang" title="Sprache">${LANG === 'en' ? 'DE' : 'EN'}</button></div>`;
     return;
   }
-  const visits = await db.all('visits');
-  const allI = await db.all('inspections');
-  const info = visits.map(v => { const its = allI.filter(i => i.visitId === v.id); return { v, n: its.length, d: its.filter(i => i.status === 'done').length }; });
+  const { infos: info } = await visitInfos();
   const isDone = (x) => x.n && x.d === x.n;
   const open = info.filter(x => !isDone(x)).sort((a, b) => dateKey(a.v.datum).localeCompare(dateKey(b.v.datum)));
   const done = info.filter(isDone).sort((a, b) => dateKey(b.v.datum).localeCompare(dateKey(a.v.datum))).slice(0, 12);
@@ -4733,17 +4991,15 @@ async function renderNav() {
 
 function renderHomeDesk({ open, done, single, resume, all, visits }) {
   const sr = homeQuery.trim() ? searchResults(all, visits, homeQuery) : null;
-  const vtr = ({ v, items }) => {
-    const d = items.filter(i => i.status === 'done').length;
-    const m = items.filter(i => i.status === 'done' && hasDefects(i)).length;
+  const vtr = ({ v, n, d, def: m, tore, tueren }) => {
     const today = dateKey(v.datum) === dateKey(todayDE());
     return `<tr class="dt-click" data-act="openVisit" data-id="${v.id}">
       <td class="nw">${today ? '<b class="today">Heute</b>' : esc(v.datum || '–')}</td>
       <td><b>${esc(visitTitle(v))}</b></td>
       <td>${esc(visitKunden(v))}</td>
-      <td class="num">${items.filter(i => TEMPLATES[i.templateId]?.kind === 'tor').length || ''}</td>
-      <td class="num">${items.filter(i => TEMPLATES[i.templateId]?.kind === 'tuer').length || ''}</td>
-      <td class="nw">${progBar(d, items.length)} <span class="muted">${d}/${items.length}</span></td>
+      <td class="num">${tore || ''}</td>
+      <td class="num">${tueren || ''}</td>
+      <td class="nw">${progBar(d, n)} <span class="muted">${d}/${n}</span></td>
       <td class="num">${m ? `<b class="red">${m}</b>` : ''}</td>
       <td class="acts"><button class="ib" data-act="sendVisit" data-id="${v.id}" title="Termin senden">📤</button><button class="ib" data-act="menu" data-for="visit" data-id="${v.id}" title="Mehr">⋯</button></td></tr>`;
   };
@@ -4781,34 +5037,34 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
 }
 
 async function renderVisitDesk() {
-  const v = ensurePairs(visit), all = await visitItems(v);
-  const colW = settings.get('colW', {}) || {};
-  const multi = v.pairs.length > 1;
-  const showAll = multi && v.filter === 'all';
-  const items = showAll || !multi ? all : all.filter(i => pairOfItem(v, i).id === v.filter);
-  const done = items.filter(i => i.status === 'done').length;
-  const withDef = items.filter(i => i.status === 'done' && hasDefects(i)).length;
-  const one = !multi ? v.pairs[0] : (showAll ? null : pairById(v, v.filter));
-  const dups = dupSet(all), q = visitQuery.trim(), tN = await todoCounts(), C = await groupCtx();
+  const v = ensurePairs(visit), V = await visitView(v), { doors, loose, one, multi, showAll } = V;
+  const colW = settings.get('colW2', {}) || {};
+  const dups = dupSet(V.R.doors), q = visitQuery.trim(), C = await groupCtx();
   const sorted = (list) => { const r = sortItems(q ? list.filter(i => matchScore(i, q) > 0) : list, v); return q ? r.sort((a, b) => matchScore(b[0], q) - matchScore(a[0], q)) : r; };
-  const tr = (i, n) => {
-    const [cls, label] = itemState(i);
-    const u = unitOf(i), h = i.header || {}, g = h.tor || h.grund || {};
-    const m = defectCount(i);
-    return `<tr class="dt-click st-${cls}" data-act="openItem" data-id="${i.id}">
-      <td class="cb"><input type="checkbox" class="sel-in" data-seli="${i.id}" ${selItems.has(i.id) ? 'checked' : ''} aria-label="Auswählen"></td>
+  const tr = (r, n) => {
+    const [cls] = rowState(r), [pc, pl] = protoLabel(r.proto), w = r.wartung;
+    const u = unitOf(r), h = r.header || {}, g = h.tor || h.grund || {};
+    const m = r.proto?.status === 'done' ? defectCount(r.proto) : 0;
+    const pins = (r.gate.todos || []).filter(t => !t.done);
+    const subs = [...r.others.map(todoLine), ...pins.map(t => pinLine(r.id, t))].join('');
+    return `<tr class="dt-click st-${cls}" data-act="rowOpen" data-id="${r.id}">
+      <td class="cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></td>
       <td class="num muted">${n}</td>
-      <td><span class="kind-tag ${TEMPLATES[i.templateId]?.kind}">${esc(u.noun)}</span></td>
-      <td><b>${esc(u.standort || '–')}</b>${dups.has(i.id) ? ' ' + dupPill : ''}${i.status !== 'done' && tN.get(i.gateId) ? ' ' + todoPill(tN.get(i.gateId)) : ''}</td>
+      <td class="wcb">${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, `Wartung ${u.standort || u.noun} erledigt`) : ''}</td>
+      <td><span class="kind-tag ${TEMPLATES[r.templateId]?.kind}">${esc(u.noun)}</span></td>
+      <td><b>${esc(u.standort || '–')}</b>${dups.has(r.id) ? ' ' + dupPill : ''}</td>
       <td>${esc(u.nr || '')}</td>
       <td>${esc(u.typ || '')}</td>
       <td>${esc(g.hersteller || '')}</td>
       <td class="num">${esc(g.bj || '')}</td>
-      ${showAll ? `<td class="muted">${esc(pairLabel(pairOfItem(v, i)))}</td>` : ''}
-      <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></td>
+      ${showAll ? `<td class="muted">${esc(pairLabel(pairById(v, r.pairId) || {}))}</td>` : ''}
+      <td>${w ? `<span class="pill ${pc}">${esc(pl)}</span>` : '<span class="muted">–</span>'}</td>
       <td class="num">${m ? `<b class="red">${m}</b>` : ''}</td>
-      <td class="acts">${onPlan(C.gById.get(i.gateId), C.sById.get(i.siteId)) ? pinBtnRow(i.gateId) : ''}<button class="ib" data-act="menuGo" data-href="#/druck/${i.id}" title="Drucken / PDF">🖨</button><button class="ib" data-act="duplicate" data-id="${i.id}" title="Kopie anlegen (gleiche Häkchen)">⧉</button><button class="ib" data-act="menu" data-for="item" data-id="${i.id}" title="Mehr">⋯</button></td></tr>`;
+      <td class="vt-subs">${subs}</td>
+      <td class="acts">${onPlan(r.gate, C.sById.get(r.siteId)) ? pinBtnRow(r.id) : ''}${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}<button class="ib" data-act="vAddTodo" data-id="${r.id}" title="Reparatur oder andere Aufgabe für diese ${esc(u.noun)}">＋</button><button class="ib" data-act="menu" data-for="vdoor" data-id="${r.id}" title="Mehr">⋯</button></td></tr>`;
   };
+  const cols = [['nr0', '#', 'num'], ['wartung', '✓', 'wcb'], ['kind', 'Tor / Tür'], ['standort', 'Standort / Lage'], ['nr', 'Nr.'], ['typ', 'Typ'], ['hersteller', 'Hersteller'], ['bj', 'Bj.', 'num'], ...(showAll ? [['pair', 'Kunde · Objekt']] : []), ['status', 'Wartung · Protokoll'], ['maengel', 'Mängel', 'num'], ['weitere', 'Weitere Aufgaben · 📌']];
+  const nC = cols.length + 2;
   $app.innerHTML = `
     <header class="bar dk-tb">
       <button class="tb-btn icon" data-act="toHome" title="Übersicht">‹</button>
@@ -4817,28 +5073,30 @@ async function renderVisitDesk() {
       <span class="tb-sep"></span>
       <button class="tb-btn primary" data-act="addNewGate" data-kind="tor">＋ Tor</button>
       <button class="tb-btn primary" data-act="addNewGate" data-kind="tuer">＋ Tür</button>
+      <button class="tb-btn" data-act="vTodoNew" data-id="${v.id}">＋ Aufgabe</button>
       <span class="tb-sep"></span>
       ${await visitHasPlan(v) ? '<button class="tb-btn" data-act="planOpenVisit">🗺 Plan</button>' : ''}
       <button class="tb-btn" data-act="sendVisit" data-id="${v.id}">📤 Senden</button>
-      ${items.length ? `<button class="tb-btn" data-act="printVisit">🖨 ${items.length === 1 ? 'Drucken' : `Alle ${items.length} drucken`}</button>` : ''}
+      ${V.protos ? `<button class="tb-btn" data-act="printVisit">🖨 ${V.protos === 1 ? 'Drucken' : `${V.protos} Protokolle drucken`}</button>` : ''}
       <button class="tb-btn icon" data-act="menu" data-for="visit" data-id="${v.id}" title="Mehr">⋯</button>
     </header>
     <main class="dk-page">
       ${noteSection('visits', v.id, v.intNote)}
-      ${multi ? pairChips(v, all) : ''}
+      ${multi ? pairChips(v, V.R.doors) : ''}
       <div class="dk-sum">
         ${one ? `<span>${esc([one.kunde?.name, [one.objekt?.name, one.objekt?.strasse, one.objekt?.plzOrt].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span>` : `<span>${v.pairs.length} Paare aus Kunde und Objekt</span>`}
-        ${items.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …  ( / )') : ''}
-        ${items.length > 1 ? `<label class="vg-lbl muted">Gruppieren ${vGroupSel('field sm')}</label>` : ''}
-        <span class="dk-sum-r">${progBar(done, items.length)} <b>${done} von ${items.length} fertig</b>${withDef ? ` · <b class="red">${withDef} mit Mängeln</b>` : ''}</span>
+        ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …  ( / )') : ''}
+        ${doors.length > 1 ? `<label class="vg-lbl muted">Gruppieren ${vGroupSel('field sm')}</label>` : ''}
+        <span class="dk-sum-r">${progBar(V.done, V.todos.length)} <b>${V.done} von ${V.todos.length} erledigt</b>${V.def ? ` · <b class="red">${V.def} mit Mängeln</b>` : ''}</span>
       </div>
       <section class="dk-panel">
-        ${items.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${Object.values(colW).reduce((a, b) => a + b, 0)}px"` : ''}>
-          <thead><tr><th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${[['nr0', '#', 'num'], ['kind', 'Tor / Tür'], ['standort', 'Standort / Lage'], ['nr', 'Nr.'], ['typ', 'Typ'], ['hersteller', 'Hersteller'], ['bj', 'Bj.', 'num'], ...(showAll ? [['pair', 'Kunde · Objekt']] : []), ['status', 'Status'], ['maengel', 'Mängel', 'num']].map(([k, t, c]) => { const s = getSort(); const on = s.k === k; return `<th class="sortable ${c || ''} ${on ? 'on' : ''}" data-act="sortBy" data-k="${k}" ${colW[k] ? `style="width:${colW[k]}px"` : ''} title="Nach ${t === '#' ? 'Reihenfolge' : t} sortieren" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}">${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th data-k="acts" ${colW.acts ? `style="width:${colW.acts}px"` : ''}></th></tr></thead>
-          <tbody>${q ? (sorted(items).map(([i, n]) => tr(i, n)).join('') || `<tr><td colspan="12" class="muted">Keine Tür und kein Tor passt zur Suche.</td></tr>`)
-            : groupVisit(sorted(items), getVGroup(), C).map(g => (g.h ? `<tr class="dt-group vg-h lvl${g.lvl}"><td colspan="12"><b>${esc(g.h)}</b> <span class="muted">${g.n}</span></td></tr>` : '') + g.rows.map(([i, n]) => tr(i, n)).join('')).join('')}</tbody></table>`
-          : '<p class="dk-empty">Noch keine Tore oder Türen. Oben mit „＋ Tor“ oder „＋ Tür“ hinzufügen.</p>'}
+        ${doors.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${Object.values(colW).reduce((a, b) => a + b, 0)}px"` : ''}>
+          <thead><tr><th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${cols.map(([k, t, c]) => { const s = getSort(); const on = s.k === k, can = SORTS.some(([x]) => x === k); return `<th class="${can ? 'sortable' : ''} ${c || ''} ${on ? 'on' : ''}" data-k="${k}" ${can ? 'data-act="sortBy"' : ''} ${colW[k] ? `style="width:${colW[k]}px"` : ''} ${can ? `title="Nach ${t === '#' ? 'Reihenfolge' : t} sortieren" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}"` : ''}>${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th data-k="acts" ${colW.acts ? `style="width:${colW.acts}px"` : ''}></th></tr></thead>
+          <tbody>${q ? (sorted(doors).map(([r, n]) => tr(r, n)).join('') || `<tr><td colspan="${nC}" class="muted">Keine Tür und kein Tor passt zur Suche.</td></tr>`)
+            : groupVisit(sorted(doors), getVGroup(), C).map(g => (g.h ? `<tr class="dt-group vg-h lvl${g.lvl}"><td colspan="${nC}"><b>${esc(g.h)}</b> <span class="muted">${g.n}</span></td></tr>` : '') + g.rows.map(([r, n]) => tr(r, n)).join('')).join('')}</tbody></table>`
+          : (loose.length ? '' : '<p class="dk-empty">Noch keine Aufgaben. Oben mit „＋ Tor“ oder „＋ Tür“ hinzufügen, oder unter „✎ Termin bearbeiten“ Kunde und Objekt wählen: dann kommen alle bekannten Türen als Wartung dazu.</p>')}
       </section>
+      ${loose.length && !q ? `<section class="dk-panel"><h3 class="dk-h">Allgemein <span class="muted">${loose.length}</span></h3><div class="vt-item loose">${loose.map(todoLine).join('')}</div></section>` : ''}
     </main>
     ${selBar()}`;
 }
@@ -4952,7 +5210,7 @@ async function confirmRestore() {
     const mm = await mergeMemory();
     const r = await restoreAll(data);
     await reconcileMerges(mm);
-    await migrateSigned();
+    await migrateSigned(); await migrateTodos();
     insp = null; tpl = null; visit = null;
     buzz([20, 40, 20]);
     if (location.hash === '#/' || !location.hash) await route(); else location.hash = '#/';
@@ -4985,7 +5243,7 @@ async function receiveFile(file) {
     const mm = await mergeMemory();
     const r = await importFile(file);
     await reconcileMerges(mm);
-    await migrateSigned();
+    await migrateSigned(); await migrateTodos();
     insp = null; tpl = null;
     const parts = [];
     if (r.isNew) parts.push('Neuer Termin übernommen.');
@@ -5022,7 +5280,7 @@ if ('launchQueue' in window) {
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
-  try { await migrateSigned(); } catch (e) { console.warn('Umstellung', e); }
+  try { await migrateSigned(); await migrateTodos(); } catch (e) { console.warn('Umstellung', e); }
   // Nach Unterbrechung direkt dort weitermachen, wo man war (innerhalb von 12 Stunden)
   const last = settings.get('last', null);
   if ((!location.hash || location.hash === '#/') && last && Date.now() - last.at < 12 * 3600e3) {
@@ -5046,11 +5304,11 @@ document.addEventListener('pointerdown', (e) => {
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
     document.body.classList.remove('col-resizing');
     const w = {}; ths.forEach(t => { if (t.dataset.k) w[t.dataset.k] = Math.round(t.getBoundingClientRect().width); });
-    settings.set('colW', w);
+    settings.set('colW2', w);
   };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
 });
 document.addEventListener('dblclick', (e) => {
   if (!e.target.closest('.dt-items .col-rs')) return;
-  settings.set('colW', {}); renderVisit();
+  settings.set('colW2', {}); renderVisit();
 });

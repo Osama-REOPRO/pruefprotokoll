@@ -743,3 +743,23 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .ch-btn b { font-size: 1.25em; line-height: 1; }
 .ch-btn.s-ok b { color: var(--ok); } .ch-btn.s-b b { color: var(--bad); } .ch-btn.s-nv b { color: var(--na); }
 .ch-btn.on { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Termin als Aufgabenliste: Häkchen je Aufgabe, darunter weitere Aufgaben und offene 📌 der Tür */
+.vt-item { margin-bottom: 8px; }
+.vt-item .gate-row { margin-bottom: 0; }
+.vt-item.loose { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; }
+.vt-line { align-items: stretch; }
+.vt-line .dup-btn { margin-bottom: 0; }
+.vt-cb { flex: 0 0 44px; width: 44px; min-height: 44px; align-self: center; border: 2px solid var(--brand); border-radius: 12px; background: var(--card);
+  color: #fff; font-size: 1.4em; font-weight: 800; display: flex; align-items: center; justify-content: center; padding: 0; }
+.vt-cb.on { background: var(--ok); border-color: var(--ok); }
+.vt-cb.none { border: 0; background: none; }
+.vt-proto { display: inline-block; margin-top: 4px; }
+.vt-sub { display: flex; gap: 8px; align-items: center; padding: 6px 0 0 52px; }
+.vt-item.loose .vt-sub { padding: 6px 0; }
+.vt-sub .vt-cb { flex-basis: 34px; width: 34px; min-height: 34px; font-size: 1.1em; border-radius: 9px; }
+.vt-sub.pin .vt-cb { border-color: var(--amber); }
+.vt-txt { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; }
+.vt-txt.done { text-decoration: line-through; color: var(--muted, #667085); }
+.vt-sub .dup-btn { flex-basis: 40px; min-height: 34px; margin-bottom: 0; font-size: 1.1em; }
+.door-visits { margin: 0 0 8px; }
