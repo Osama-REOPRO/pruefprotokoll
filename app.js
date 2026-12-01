@@ -1067,11 +1067,12 @@ function renderSection(sec) {
 function colHead(sec) {
   const items = sec.items.filter(isCheck);
   if (items.length < 2) return '';
-  const i = tpl.sections.indexOf(sec) + 1;
-  const btns = (tpl.states || ['ok', 'b']).map(v => { const [cls, icon, txt] = STATE_BTN[v];
+  const i = tpl.sections.indexOf(sec) + 1, states = tpl.states || ['ok', 'b'];
+  // Bewusst kein Kästchen wie bei den Prüfpunkten: nur ein kleiner Pfeil über der Spalte
+  const btns = states.map(v => { const [cls, , txt] = STATE_BTN[v];
     const on = items.every(it => insp.answers[it.id]?.s === v);
-    return `<button class="${cls} ${on ? 'on' : ''}" data-act="colSet" data-step="${i}" data-v="${v}" aria-pressed="${on}" title="${on ? `Alle wieder leeren` : `Alle Punkte dieses Abschnitts auf ${txt}`}"><b>${icon}</b> ${DESK ? '' : 'alle '}${txt}</button>`; }).join('');
-  return `<div class="col-head" id="ch-${sec.id}"><span class="ch-lbl">${DESK ? 'Ganze Spalte' : 'Ganzen Abschnitt setzen'}</span><div class="ch-st seg2 n${(tpl.states || ['ok', 'b']).length}" role="group">${btns}</div><span></span></div>`;
+    return `<button class="ch-btn ${cls} ${on ? 'on' : ''}" data-act="colSet" data-step="${i}" data-v="${v}" aria-pressed="${on}" aria-label="${on ? `Alle ${txt} wieder leeren` : `Ganze Spalte ${txt}`}" title="${on ? `Alle ${txt} wieder leeren` : `Alle Punkte dieses Abschnitts auf ${txt}`}">${on ? '<b>↺</b> leeren' : '<b>↓</b> alle'}</button>`; }).join('');
+  return `<div class="col-head" id="ch-${sec.id}"><span></span><div class="ch-st n${states.length}" role="group">${btns}</div><span></span></div>`;
 }
 function refreshColHead(id) {
   const sec = tpl.sections.find(x => x.items.some(it => it.id === id));
