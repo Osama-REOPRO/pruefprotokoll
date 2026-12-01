@@ -319,7 +319,7 @@ async function routeInner() {
     insp = null; tpl = null;
     releaseAwake();
     settings.set('last', null);
-    if (visit?.id !== parts[1]) visitQuery = ''; // Suche gilt nur für diesen Termin
+    if (visit?.id !== parts[1]) { visitQuery = ''; selItems = new Set(); selMode = false; } // Suche und Auswahl gelten nur für diesen Termin
     visit = await db.get('visits', parts[1]);
     if (!visit) { location.hash = '#/'; return; }
     const migrate = !Array.isArray(visit.pairs);
@@ -1646,7 +1646,7 @@ function sortBarHTML() {
 function itemRow(i, dup = false, todoN = 0, pin = false) {
   const [cls, label] = itemState(i);
   const t = unitOf(i);
-  return `<div class="gate-line"><button class="gate-row st-${cls}" data-act="openItem" data-id="${i.id}">
+  return `<div class="gate-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${i.id}" ${selItems.has(i.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}<button class="gate-row st-${cls}" data-act="openItem" data-id="${i.id}">
     <span class="gate-ico">${{ fertig: '✓', maengel: '✗', arbeit: '…', offen: '' }[cls]}</span>
     <span class="gate-txt"><b>${esc(t.standort || `${t.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(t.noun)}</span> ${esc(unitSub(t))}</span></span>
     ${dup ? dupPill : ''}${i.status !== 'done' ? todoPill(todoN) : ''}<span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${label}</span></button>
@@ -1687,6 +1687,7 @@ async function renderVisit() {
       </section>
       ${items.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
       ${items.length > 1 && !q ? sortBarHTML() : ''}
+      ${items.length ? `<div class="sel-mode"><button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen und gemeinsam ändern'}</button></div>` : ''}
       ${list}
       <div class="two">
         <button class="big-btn" data-act="addNewGate" data-kind="tor">＋ Tor</button>
@@ -1694,7 +1695,9 @@ async function renderVisit() {
       </div>
       <button class="big-btn" data-act="sendVisit" data-id="${v.id}">📤 Termin senden (an Handy / Laptop)</button>
       ${items.length ? `<button class="big-btn" data-act="printVisit">🖨 ${items.length === 1 ? 'Protokoll' : `Alle ${items.length} Protokolle`} drucken / PDF</button>` : ''}
-    </main>`;
+      ${selMode ? '<div class="sel-space"></div>' : ''}
+    </main>
+    ${selBar()}`;
 }
 
 // Welches Paar bekommt eine neue Tür / ein neues Tor? Gefiltertes Paar, sonst das zuletzt gewählte, sonst fragen.
@@ -2047,7 +2050,7 @@ async function paperForItem(inspId) {
 }
 
 // ----- Seiten -----
-let regQuery = '', curSite = null, curDoor = null, doorBase = null, selDoors = new Set(), selSite = null, focusNr = false;
+let regQuery = '', curSite = null, curDoor = null, doorBase = null, selDoors = new Set(), selItems = new Set(), selMode = false, selSite = null, focusNr = false;
 let doorTimer = null, siteTimer = null, kp = null;
 async function flushReg() {
   if (doorTimer) { clearTimeout(doorTimer); doorTimer = null; if (curDoor) await saveGate(curDoor); }
@@ -2093,7 +2096,7 @@ function doorRow(g, R, { site = false, kunde = false, sel = false, dup = false }
     <span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc([floorName(s, g.etageId), u.typ, site && sname(s), kunde && c?.name].filter(Boolean).join(' · '))}</span></span>
     ${lastPill(g)}</button>${onPlan(g, s) ? pinBtnRow(g.id) : ''}</div>`;
 }
-const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th></th></tr></thead>`;
+const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th></th></tr></thead>`;
 const doorTable = (rows, opts) => DESK ? `<table class="dt">${doorHead(opts)}<tbody>${rows}</tbody></table>` : rows;
 const regBar = (back, title, sub, right = '') => DESK
   ? `<header class="bar dk-tb">${back ? `<button class="tb-btn icon" data-act="menuGo" data-href="${back}" title="Zurück">‹</button>` : ''}<div class="bar-title"><span class="t">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${right}</header>`
@@ -2155,8 +2158,11 @@ function doorList(R, F, q) {
   return { filters, info, title, count, body };
 }
 const addDoorBtns = (cls) => `<button class="${cls}" data-act="newDoorAsk" data-kind="tuer">＋ Tür</button><button class="${cls}" data-act="newDoorAsk" data-kind="tor">＋ Tor</button>`;
-const selBar = () => `<div class="sel-bar ${selDoors.size ? '' : 'hidden'}" id="selBar"><span id="selN">${selDoors.size} ausgewählt</span>
-      <button class="sel-b primary" data-act="moveDoorsAsk">Kunde ändern ›</button><button class="sel-b" data-act="selClear">Aufheben</button></div>`;
+// Auswahl: in Türenlisten Türen (selDoors), im Termin Prüfungen (selItems)
+const inTermin = () => !!visit && /^#\/t\//.test(location.hash);
+const selSet = () => inTermin() ? selItems : selDoors;
+const selBar = () => `<div class="sel-bar ${selSet().size ? '' : 'hidden'}" id="selBar"><span id="selN">${selSet().size} ausgewählt</span>
+      <button class="sel-b" data-act="selAll" title="Alle in der Liste auswählen">Alle</button><button class="sel-b primary" data-act="bulkOpen">✎ Ändern</button><button class="sel-b" data-act="selClear" title="Auswahl aufheben" aria-label="Auswahl aufheben">✕</button></div>`;
 async function renderDoors() {
   doorScope = null;
   const R = await regData(), D = doorList(R, getDF(), regQuery.trim());
@@ -2348,10 +2354,159 @@ async function editSite(sid) {
   </div>`;
   sheet.classList.add('show');
 }
+// Alle Zeilen der Liste an- oder abwählen
+function selAllToggle(on) {
+  const S = selSet();
+  document.querySelectorAll('input[data-sel], input[data-seli]').forEach(x => { x.checked = on; const id = x.dataset.sel || x.dataset.seli; on ? S.add(id) : S.delete(id); });
+  updSelBar();
+}
+
+// ---------- Mehrere Türen gemeinsam ändern ----------
+// Jede Eigenschaft der Tür (alle Felder der Stammdaten, Etage, Kunde) für alle ausgewählten auf einmal.
+// Im Termin werden auch die offenen Protokolle angepasst; fertige Protokolle behalten die Angaben von damals.
+let BE = null;
+async function bulkOpen() {
+  const termin = inTermin();
+  let items = [], gids;
+  if (termin) {
+    items = (await Promise.all([...selItems].map(id => db.get('inspections', id)))).filter(Boolean);
+    gids = uniq(items.map(i => i.gateId).filter(Boolean));
+  } else gids = [...selDoors];
+  const gates = (await Promise.all(gids.map(id => db.get('gates', id)))).filter(Boolean);
+  const open = items.filter(i => i.status !== 'done');
+  if (!gates.length && !open.length) return snack('Nichts ausgewählt.');
+  BE = { termin, gids: gates.map(g => g.id), items, open, sites: uniq(gates.map(g => g.siteId)) };
+  bulkDraw();
+}
+// Die Datensätze, die eine Änderung bekommen: Türen und (im Termin) offene Protokolle ohne Tür
+const beUnits = async () => {
+  const gates = (await Promise.all(BE.gids.map(id => db.get('gates', id)))).filter(Boolean);
+  const open = (await Promise.all(BE.open.map(i => db.get('inspections', i.id)))).filter(i => i && i.status !== 'done');
+  return { gates, open };
+};
+// Felder aller vorkommenden Formulare (Tür und Tor haben verschiedene)
+function beFields(units) {
+  const kinds = new Map();
+  for (const u of units) { const t = TEMPLATES[u.templateId] || TEMPLATE_TORE; if (!kinds.has(t.id)) kinds.set(t.id, t); }
+  const out = [];
+  for (const t of kinds.values()) for (const gr of t.header.filter(x => x.scope === 'gate')) for (const f of gr.fields.filter(f => !f.perInspection))
+    out.push({ k: `${t.id}|${gr.id}|${f.key}`, t, gr, f });
+  return out;
+}
+// Aktueller Wert eines Felds: im Termin aus dem offenen Protokoll, sonst aus der Tür
+function beValues(fd, gates, open) {
+  const byGate = new Map(open.filter(i => i.gateId).map(i => [i.gateId, i]));
+  const vals = [];
+  for (const g of gates.filter(g => (g.templateId || TEMPLATE_TORE.id) === fd.t.id)) { const i = byGate.get(g.id); vals.push((i ? i.header?.[fd.gr.id]?.[fd.f.key] : g.data?.[fd.gr.id]?.[fd.f.key]) ?? ''); }
+  for (const i of open.filter(i => !i.gateId && i.templateId === fd.t.id)) vals.push(i.header?.[fd.gr.id]?.[fd.f.key] ?? '');
+  return vals;
+}
+const beSummary = (vals) => {
+  const set = [...new Set(vals.map(v => String(v).trim()))];
+  if (set.length === 1) return set[0] ? esc(set[0]) : '<span class="muted">leer</span>';
+  return `<span class="muted">${set.length} verschiedene</span>`;
+};
+async function bulkDraw() {
+  if (!BE) return;
+  const { gates, open } = await beUnits(), units = [...gates, ...open.filter(i => !i.gateId)];
+  const n = units.length, mixed = new Set(units.map(u => gateKind(u))).size > 1;
+  const noun = mixed ? 'Türen und Tore' : gateKind(units[0] || {}) === 'tuer' ? (n === 1 ? 'Tür' : 'Türen') : (n === 1 ? 'Tor' : 'Tore');
+  const fields = beFields(units);
+  const row = (k, label, sum, extra = '') => `<button class="be-row" data-act="beField" data-k="${esc(k)}"${extra}><span class="be-l">${esc(label)}</span><span class="be-v">${sum}</span><span class="chev">›</span></button>`;
+  let html = '';
+  // Etage: nur wenn alle am selben Objekt sind
+  if (gates.length) {
+    if (BE.sites.length === 1) { const st = await db.get('sites', BE.sites[0]); const names = gates.map(g => floorName(st, g.etageId)); html += row('etage', 'Etage', beSummary(names)); }
+    if (!BE.termin) { const cs = await Promise.all([...new Set(gates.map(g => g.customerId || ''))].map(id => id && db.get('customers', id))); html += `<button class="be-row" data-act="beKunde"><span class="be-l">Kunde</span><span class="be-v">${cs.length === 1 ? esc(cs[0]?.name || '–') : `<span class="muted">${cs.length} verschiedene</span>`}</span><span class="chev">›</span></button>`; }
+  }
+  let lastHead = '';
+  for (const fd of fields) {
+    const head = (mixed ? (fd.t.kind === 'tuer' ? 'Nur Türen · ' : 'Nur Tore · ') : '') + fd.gr.title;
+    if (head !== lastHead) { html += `<h3 class="be-h">${esc(head)}</h3>`; lastHead = head; }
+    html += row(fd.k, fd.f.label, beSummary(beValues(fd, gates, open)));
+  }
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner be"><div class="sheet-grab"></div>
+    <h2 class="sheet-h">${n} ${noun} gemeinsam ändern</h2>
+    <p class="muted small">Eigenschaft wählen. ${BE.termin ? 'Geändert werden die Türen und die offenen Protokolle dieses Termins; fertige Protokolle bleiben, wie sie sind.' : 'Jede Änderung steht im Änderungsprotokoll der Tür.'}</p>
+    <div class="be-list">${html}</div>
+    <button class="big-btn" data-act="cancelDel">Fertig</button></div>`;
+  sheet.classList.add('show');
+}
+async function bulkField(k) {
+  if (!BE) return;
+  const { gates, open } = await beUnits(), units = [...gates, ...open.filter(i => !i.gateId)];
+  BE.k = k;
+  const sheet = document.getElementById('sheet');
+  const back = '<button class="big-btn" data-act="beBack">‹ Andere Eigenschaft</button>';
+  if (k === 'etage') {
+    const st = await db.get('sites', BE.sites[0]), cur = [...new Set(gates.map(g => g.etageId || ''))];
+    sheet.innerHTML = `<div class="sheet-inner be"><div class="sheet-grab"></div><h2 class="sheet-h">Etage für ${gates.length} ${gates.length === 1 ? 'Tür' : 'Türen / Tore'}</h2>
+      <div class="be-opts">${floorsOf(st).slice().reverse().map(f => `<button class="chip be-opt ${cur.length === 1 && cur[0] === f.id ? 'on' : ''}" data-act="bePick" data-v="${f.id}">${esc(f.name)}</button>`).join('')}</div>
+      ${floorsOf(st).length ? '' : '<p class="muted small">Dieses Objekt hat noch keine Etagen.</p>'}
+      <button class="big-btn primary" data-act="beApply">Übernehmen</button>${cur.some(Boolean) ? '<button class="big-btn" data-act="beClear">Etage entfernen</button>' : ''}${back}</div>`;
+    return;
+  }
+  const fd = beFields(units).find(x => x.k === k); if (!fd) return bulkDraw();
+  const vals = beValues(fd, gates, open), cnt = new Map();
+  vals.forEach(v => { v = String(v).trim(); cnt.set(v, (cnt.get(v) || 0) + 1); });
+  const same = cnt.size === 1 ? [...cnt.keys()][0] : '';
+  const n = vals.length, noun = fd.t.kind === 'tuer' ? (n === 1 ? 'Tür' : 'Türen') : (n === 1 ? 'Tor' : 'Tore');
+  const now = [...cnt].sort((a, b) => b[1] - a[1]).map(([v, c]) => `<span class="pill">${v ? esc(v) : 'leer'} · ${c}</span>`).join(' ');
+  let input;
+  if (fd.f.type === 'choice') input = `<div class="be-opts">${fd.f.options.map(o => `<button class="chip be-opt ${same === o ? 'on' : ''}" data-act="bePick" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
+  else {
+    // Vorschläge: Werte dieses Felds an allen Türen
+    const all = new Map(); (await db.all('gates')).forEach(g => { const v = String(g.data?.[fd.gr.id]?.[fd.f.key] ?? '').trim(); if (v) all.set(v, (all.get(v) || 0) + 1); });
+    const sugg = [...all].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([v]) => v);
+    input = `<label class="fld"><span class="lbl">Neuer Wert</span><span class="inwrap"><input class="field" id="beVal" value="${esc(same)}" ${fd.f.inputmode ? `inputmode="${fd.f.inputmode}"` : ''} placeholder="${cnt.size > 1 ? 'verschiedene Werte' : esc(fd.f.hint || '')}" autocomplete="off">${fd.f.unit ? `<span class="unit">${esc(fd.f.unit)}</span>` : ''}</span></label>
+      ${sugg.length ? `<div class="be-opts">${sugg.map(v => `<button class="chip be-opt" data-act="bePick" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''}`;
+  }
+  sheet.innerHTML = `<div class="sheet-inner be"><div class="sheet-grab"></div>
+    <h2 class="sheet-h">${esc(fd.f.label)} für ${n} ${noun}</h2>
+    <p class="small be-now"><span class="muted">Jetzt:</span> ${now}</p>
+    ${input}
+    <button class="big-btn primary" data-act="beApply">Für alle ${n} übernehmen</button>
+    ${vals.some(v => !blank(v)) ? `<button class="big-btn" data-act="beClear">Bei allen leeren</button>` : ''}
+    ${back}</div>`;
+  setTimeout(() => { const x = document.getElementById('beVal'); if (x && FINE.matches) { x.focus(); x.select(); } }, 60);
+}
+async function bulkApply(val) {
+  if (!BE || val == null) return snack('Bitte einen Wert wählen.');
+  const k = BE.k, { gates, open } = await beUnits();
+  let n = 0;
+  if (k === 'etage') {
+    for (const g of gates) if ((g.etageId || '') !== (val || '')) { await setDoorEtage(g.id, val || null); n++; }
+  } else {
+    const fd = beFields([...gates, ...open]).find(x => x.k === k); if (!fd) return;
+    const nv = String(val).trim(), src = `von Hand geändert (${gates.length} gemeinsam)`;
+    const byGate = new Map(open.filter(i => i.gateId).map(i => [i.gateId, i]));
+    for (const g of gates.filter(g => (g.templateId || TEMPLATE_TORE.id) === fd.t.id)) {
+      const ov = g.data?.[fd.gr.id]?.[fd.f.key] ?? '', i = byGate.get(g.id);
+      let ch = false;
+      if (ov !== nv) {
+        if (!blank(ov) || nv) logDoor(g, [{ field: fd.f.label, from: blank(ov) ? '(leer)' : ov, to: nv || '(leer)' }], src);
+        ((g.data ||= {})[fd.gr.id] ||= {})[fd.f.key] = nv; await saveGate(g); ch = true;
+      }
+      if (i && (i.header?.[fd.gr.id]?.[fd.f.key] ?? '') !== nv) { ((i.header ||= {})[fd.gr.id] ||= {})[fd.f.key] = nv; await db.put('inspections', i); ch = true; }
+      if (ch) n++;
+    }
+    for (const i of open.filter(i => !i.gateId && i.templateId === fd.t.id)) {
+      if ((i.header?.[fd.gr.id]?.[fd.f.key] ?? '') === nv) continue;
+      ((i.header ||= {})[fd.gr.id] ||= {})[fd.f.key] = nv; await db.put('inspections', i); n++;
+    }
+  }
+  if (BE.termin && visit) visit = await db.get('visits', visit.id) || visit;
+  await route();
+  await bulkDraw();
+  snack(n ? `${n === 1 ? '1 geändert' : `${n} geändert`}.` : 'Nichts geändert, alle hatten schon diesen Wert.');
+}
 function updSelBar() {
   const bar = document.getElementById('selBar'); if (!bar) return;
-  bar.classList.toggle('hidden', !selDoors.size);
-  document.getElementById('selN').textContent = `${selDoors.size} ausgewählt`;
+  const S = selSet(); bar.classList.toggle('hidden', !S.size);
+  document.getElementById('selN').textContent = `${S.size} ausgewählt`;
+  const boxes = [...document.querySelectorAll('input[data-sel], input[data-seli]')], all = document.querySelector('input[data-selall]');
+  if (all) { const n = boxes.filter(x => x.checked).length; all.checked = !!boxes.length && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
 }
 
 async function renderDoor(id) {
@@ -3718,7 +3873,16 @@ document.addEventListener('click', async (e) => {
     case 'paperNew': await flushReg(); return newPaperProto(b.dataset.id, location.hash);
     case 'paperFor': if (visit && !insp) await saveVisit(); if (insp) await saveNow(); return paperForItem(b.dataset.id);
     case 'moveDoorsAsk': await flushReg(); return openKundePicker('doors', b.dataset.id ? [b.dataset.id] : [...selDoors]);
-    case 'selClear': selDoors = new Set(); document.querySelectorAll('input[data-sel]').forEach(x => { x.checked = false; }); return updSelBar();
+    case 'selClear': selSet().clear(); document.querySelectorAll('input[data-sel], input[data-seli]').forEach(x => { x.checked = false; }); return updSelBar();
+    case 'selAll': return selAllToggle(true);
+    case 'selMode': selMode = !selMode; if (!selMode) selItems = new Set(); return renderVisit();
+    case 'bulkOpen': await flushReg(); return bulkOpen();
+    case 'beField': return bulkField(b.dataset.k);
+    case 'beBack': return bulkDraw();
+    case 'bePick': { const x = document.getElementById('beVal'); if (x) { x.value = b.dataset.v; x.focus(); } document.querySelectorAll('.be-opt').forEach(c => c.classList.toggle('on', c === b)); return; }
+    case 'beApply': return bulkApply(document.getElementById('beVal')?.value ?? document.querySelector('.be-opt.on')?.dataset.v ?? null);
+    case 'beClear': return bulkApply('');
+    case 'beKunde': { const ids = BE.gids; closeJump(); return openKundePicker('doors', ids); }
     case 'kpPick': return kpApply(b.dataset.id);
     case 'kpNew': { const name = document.getElementById('kpSearch')?.value.trim(); if (!name) return; const c = { id: uid(), name }; await db.put('customers', c); return kpApply(c.id); }
     case 'editKunde': return editKunde(b.dataset.id);
@@ -3749,6 +3913,8 @@ document.addEventListener('input', (e) => {
   if (t.dataset.inote) return saveINote(t.dataset.inote, t.value);
   if (t.dataset.flname) { const [sid, fid] = t.dataset.flname.split(':'), val = t.value; flChain = flChain.then(async () => { const st = await db.get('sites', sid); const f = st?.etagen?.find(x => x.id === fid); if (f && val.trim()) { f.name = val.trim(); await db.put('sites', st); } }); return; }
   if (t.dataset.sel) { t.checked ? selDoors.add(t.dataset.sel) : selDoors.delete(t.dataset.sel); return updSelBar(); }
+  if (t.dataset.seli) { t.checked ? selItems.add(t.dataset.seli) : selItems.delete(t.dataset.seli); return updSelBar(); }
+  if (t.dataset.selall) return selAllToggle(t.checked);
   if ((t.dataset.os === 'name' || t.dataset.os === 'strasse' || t.dataset.ck === 'name') && document.getElementById('scrT')) { const f = t.closest('.grid'); const v = t.dataset.ck ? t.value : (f.querySelector('[data-os="name"]')?.value || f.querySelector('[data-os="strasse"]')?.value); document.getElementById('scrT').textContent = v || (t.dataset.ck ? 'Neuer Kunde' : 'Neues Objekt'); }
   if (t.dataset.os) { const id = t.dataset.sid, k = t.dataset.os, val = t.value; ckChain = ckChain.then(async () => { const x = await db.get('sites', id); if (x) { x[k] = val; await db.put('sites', x); } }); return; }
   if (t.id === 'ndSite') document.getElementById('ndSiteNew').classList.toggle('hidden', !!t.value);
@@ -4029,6 +4195,7 @@ async function renderVisitDesk() {
     const u = unitOf(i), h = i.header || {}, g = h.tor || h.grund || {};
     const m = defectCount(i);
     return `<tr class="dt-click st-${cls}" data-act="openItem" data-id="${i.id}">
+      <td class="cb"><input type="checkbox" class="sel-in" data-seli="${i.id}" ${selItems.has(i.id) ? 'checked' : ''} aria-label="Auswählen"></td>
       <td class="num muted">${n}</td>
       <td><span class="kind-tag ${TEMPLATES[i.templateId]?.kind}">${esc(u.noun)}</span></td>
       <td><b>${esc(u.standort || '–')}</b>${dups.has(i.id) ? ' ' + dupPill : ''}${i.status !== 'done' && tN.get(i.gateId) ? ' ' + todoPill(tN.get(i.gateId)) : ''}</td>
@@ -4066,12 +4233,13 @@ async function renderVisitDesk() {
       </div>
       <section class="dk-panel">
         ${items.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${Object.values(colW).reduce((a, b) => a + b, 0)}px"` : ''}>
-          <thead><tr>${[['nr0', '#', 'num'], ['kind', 'Tor / Tür'], ['standort', 'Standort / Lage'], ['nr', 'Nr.'], ['typ', 'Typ'], ['hersteller', 'Hersteller'], ['bj', 'Bj.', 'num'], ...(showAll ? [['pair', 'Kunde · Objekt']] : []), ['status', 'Status'], ['maengel', 'Mängel', 'num']].map(([k, t, c]) => { const s = getSort(); const on = s.k === k; return `<th class="sortable ${c || ''} ${on ? 'on' : ''}" data-act="sortBy" data-k="${k}" ${colW[k] ? `style="width:${colW[k]}px"` : ''} title="Nach ${t === '#' ? 'Reihenfolge' : t} sortieren" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}">${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th data-k="acts" ${colW.acts ? `style="width:${colW.acts}px"` : ''}></th></tr></thead>
-          <tbody>${q ? (sorted(items).map(([i, n]) => tr(i, n)).join('') || `<tr><td colspan="11" class="muted">Keine Tür und kein Tor passt zur Suche.</td></tr>`)
-            : groupVisit(sorted(items), getVGroup(), C).map(g => (g.h ? `<tr class="dt-group vg-h lvl${g.lvl}"><td colspan="11"><b>${esc(g.h)}</b> <span class="muted">${g.n}</span></td></tr>` : '') + g.rows.map(([i, n]) => tr(i, n)).join('')).join('')}</tbody></table>`
+          <thead><tr><th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${[['nr0', '#', 'num'], ['kind', 'Tor / Tür'], ['standort', 'Standort / Lage'], ['nr', 'Nr.'], ['typ', 'Typ'], ['hersteller', 'Hersteller'], ['bj', 'Bj.', 'num'], ...(showAll ? [['pair', 'Kunde · Objekt']] : []), ['status', 'Status'], ['maengel', 'Mängel', 'num']].map(([k, t, c]) => { const s = getSort(); const on = s.k === k; return `<th class="sortable ${c || ''} ${on ? 'on' : ''}" data-act="sortBy" data-k="${k}" ${colW[k] ? `style="width:${colW[k]}px"` : ''} title="Nach ${t === '#' ? 'Reihenfolge' : t} sortieren" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}">${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th data-k="acts" ${colW.acts ? `style="width:${colW.acts}px"` : ''}></th></tr></thead>
+          <tbody>${q ? (sorted(items).map(([i, n]) => tr(i, n)).join('') || `<tr><td colspan="12" class="muted">Keine Tür und kein Tor passt zur Suche.</td></tr>`)
+            : groupVisit(sorted(items), getVGroup(), C).map(g => (g.h ? `<tr class="dt-group vg-h lvl${g.lvl}"><td colspan="12"><b>${esc(g.h)}</b> <span class="muted">${g.n}</span></td></tr>` : '') + g.rows.map(([i, n]) => tr(i, n)).join('')).join('')}</tbody></table>`
           : '<p class="dk-empty">Noch keine Tore oder Türen. Oben mit „＋ Tor“ oder „＋ Tür“ hinzufügen.</p>'}
       </section>
-    </main>`;
+    </main>
+    ${selBar()}`;
 }
 
 // Prüfzeile als Tabellenzeile: Text | o.B. B. n.v. | Notiz. Bei B. klappt darunter die Mangelbeschreibung auf.

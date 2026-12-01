@@ -680,3 +680,18 @@ html:not(.desk) .vw-page { padding-bottom: calc(96px + env(safe-area-inset-botto
 .pdf-lb { display: flex; flex-direction: column; gap: 3px; }
 .pdf-lb select { width: 100%; }
 .pdf-act { display: flex; flex-direction: column; gap: 0; }
+
+/* Mehrere Türen gemeinsam ändern */
+.sel-mode { display: flex; justify-content: flex-end; margin: 4px 0 6px; }
+.sel-space { height: 70px; }
+th.cb, td.cb { width: 34px; text-align: center; }
+.be-list { display: flex; flex-direction: column; margin: 6px 0 12px; }
+.be-h { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.be-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 4px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.be-row:hover { background: rgba(0,0,0,.03); }
+.be-l { flex: 1; font-weight: 600; }
+.be-v { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.be-opts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.be-opt.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.be-now { margin: 4px 0 10px; line-height: 1.9; }
+.sel-b { white-space: nowrap; }
