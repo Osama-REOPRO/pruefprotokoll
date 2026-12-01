@@ -507,6 +507,24 @@ async function renderHome() {
     </main>`;
 }
 // "17.11.2026" -> "2026-11-17" zum Sortieren
+// Kurzeingabe im Datumsfeld: 140923 -> 14.09.2023, 14092023 -> 14.09.2023, 1409 -> 14.09.<dieses Jahr>.
+// Auch 14.9.23, 14.9., 14/9 oder 14-9-2023. Was kein gültiges Datum ergibt, bleibt wie getippt.
+function normDate(raw = '') {
+  const s = String(raw).trim(); if (!s) return s;
+  let d, m, y;
+  if (/^\d+$/.test(s)) {
+    if (s.length === 4) [d, m] = [s.slice(0, 2), s.slice(2)];
+    else if (s.length === 6 || s.length === 8) [d, m, y] = [s.slice(0, 2), s.slice(2, 4), s.slice(4)];
+    else return s;
+  } else {
+    const x = s.match(/^(\d{1,2})[.\/\-, ](\d{1,2})(?:[.\/\-, ]+(\d{2}|\d{4})?)?\.?$/); if (!x) return s;
+    [, d, m, y] = x;
+  }
+  y = !y ? new Date().getFullYear() : y.length === 2 ? 2000 + +y : +y;
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== +d) return s;
+  return `${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
+}
 function dateKey(d = '') { const m = String(d).match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/); return m ? `${m[3].padStart(4, '20')}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '0000'; }
 function visitRow({ v, items }) {
   const done = items.filter(i => i.status === 'done').length;
@@ -1147,7 +1165,7 @@ function renderFinish() {
       <section class="card">
         <div class="grid">
           <label class="fld half"><span class="lbl">Ort</span><input class="field" data-f="ort" value="${esc(insp.ort)}"></label>
-          <label class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><input class="field" data-f="datum" value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
+          <label class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
         </div>
         <p class="muted small">${insp.prevDatum ? `Letztes Mal: unterschriebenes Protokoll vom ${esc(insp.prevDatum)}.` : 'Kein früheres unterschriebenes Protokoll vor diesem Datum.'}</p>
       </section>
@@ -1229,6 +1247,7 @@ async function recheckSigned() {
 }
 
 async function finish() {
+  insp.datum = normDate(insp.datum);
   if (dateKey(insp.datum) === '0000') {
     snack('Bitte zuerst das Datum der Prüfung eintragen (TT.MM.JJJJ).');
     const f = document.querySelector('input[data-f="datum"]'); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); }
@@ -1786,7 +1805,7 @@ async function renderVisitEdit() {
     <main class="step">
       ${noteSection('visits', v.id, v.intNote)}
       <section class="card"><label class="fld"><span class="lbl">Datum</span>
-        <input class="field" data-vf="datum" value="${esc(v.datum)}" inputmode="numeric"></label></section>
+        <input class="field" data-vf="datum" data-date value="${esc(v.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label></section>
       ${v.pairs.length > 1 ? '' : '<p class="muted small pair-tip">Mehrere Kunden oder Objekte in diesem Termin? Mit „＋ Paar“ ein weiteres Paar aus Kunde und Objekt anlegen.</p>'}
       ${pairChips(v, allItems, { edit: true })}
       ${groupHTML('objekt')}
@@ -2856,6 +2875,10 @@ function learnPick(btn) {
   buzz();
 }
 document.addEventListener('focusin', (e) => { if (e.target.matches?.('input[data-learn]')) learnShow(e.target); });
+// Datumsfelder: Kurzeingabe beim Verlassen des Felds (oder mit Enter) in TT.MM.JJJJ umwandeln und speichern
+function dateFix(inp) { const v = normDate(inp.value); if (v !== inp.value) { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); } }
+document.addEventListener('focusout', (e) => { if (e.target.matches?.('input[data-date]')) dateFix(e.target); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('input[data-date]')) dateFix(e.target); });
 document.addEventListener('focusout', (e) => { if (e.target.matches?.('input[data-learn]')) setTimeout(() => e.target.parentElement?.querySelector('.learn-sg')?.remove(), 150); });
 document.addEventListener('input', (e) => { if (e.target.matches?.('input[data-learn]')) learnShow(e.target); });
 document.addEventListener('keydown', (e) => {
@@ -4058,6 +4081,8 @@ document.addEventListener('input', (e) => {
 let ckChain = Promise.resolve();
 document.addEventListener('change', (e) => {
   if (e.target.dataset?.gd) logDoorEdit(e.target.dataset.gd);
+  // Kurzschreibweise (z. B. 010324) erst ausschreiben, dann „letztes Mal“ und Termin-Datum nachziehen
+  if (e.target.matches?.('input[data-date]')) dateFix(e.target);
   if (!insp && visit && e.target.dataset?.vf === 'datum') saveVisit().then(syncVisitDatum);
   if (insp && e.target.dataset?.f === 'datum') onInspDatum();
   if (e.target.dataset?.etage) {
