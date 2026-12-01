@@ -706,12 +706,6 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .restore-tbl th { font-weight: 600; font-size: .8em; color: var(--muted); }
 .restore-tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
 
-/* Knöpfe über den Spalten: ganzen Abschnitt auf einmal setzen */
-.col-head { margin: 0 0 10px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: var(--radius); }
-.col-head .ch-lbl { display: block; font-size: .8em; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
-.col-head .seg2 button { min-height: 44px; font-size: .9em; flex-direction: row; gap: 4px; }
-.col-head .seg2 button b { font-size: 1.1em; }
-
 /* Unterschrift des Kunden: erst damit ist ein Protokoll erledigt */
 .sig-card .sig-state { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--amber-bg); color: var(--amber); }
 .sig-card.signed .sig-state { background: var(--ok-bg); color: var(--ok); }
@@ -739,3 +733,13 @@ th.cb, td.cb { width: 34px; text-align: center; }
 /* Beim Kopieren einer Tür mitgenommene alte Daten */
 .pill.kopie { background: var(--amber-bg); color: var(--amber); font-weight: 600; }
 .kopie-hint { margin: 8px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--amber-bg); color: var(--amber); font-size: .85rem; }
+
+/* Kleine Pfeile über den Spalten: ganzen Abschnitt auf einmal setzen. Absichtlich anders als die Prüf-Knöpfe. */
+.col-head { margin: -4px 0 4px; padding: 0 13px 0 18px; }
+.col-head > span { display: none; }
+.ch-st { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ch-st.n3 { grid-template-columns: 1fr 1fr .8fr; }
+.ch-btn { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--muted); font-size: .8em; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 3px; border-radius: 8px; }
+.ch-btn b { font-size: 1.25em; line-height: 1; }
+.ch-btn.s-ok b { color: var(--ok); } .ch-btn.s-b b { color: var(--bad); } .ch-btn.s-nv b { color: var(--na); }
+.ch-btn.on { text-decoration: underline; text-underline-offset: 3px; }
