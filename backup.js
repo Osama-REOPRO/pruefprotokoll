@@ -1,5 +1,5 @@
 // Datensicherung: alles, was in der App gespeichert ist, in eine Datei.
-// Kunden, Objekte, Türen und Tore, Termine, Protokolle (auch Papierprotokolle), Fotos, Etagenpläne (Bild und PDF)
+// Kunden, Objekte, Türen und Tore, Termine, Protokolle, Fotos, Etagenpläne (Bild und PDF)
 // und die eigenen Einstellungen (Name und Unterschrift des Prüfers, Darstellung).
 // Die Datei wird Stück für Stück gebaut (Blob aus Teilen), damit auch viele Fotos nicht als ein riesiger Text
 // im Speicher liegen müssen.

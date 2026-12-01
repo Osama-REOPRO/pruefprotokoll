@@ -78,6 +78,7 @@
 .psigval img { max-height: 15mm; max-width: 100%; position: absolute; bottom: -.5mm; filter: hue-rotate(0); }
 .psigval .signame { position: absolute; left: 0; top: 0; font-size: .9em; opacity: .9; }
 .psig > div:first-child .psigval { justify-content: flex-start; }
+.psigval .sigpaper { font-style: italic; font-size: .85em; padding-bottom: .8mm; }
 .psiglab { text-align: center; margin-top: 1.5mm; font-size: 10pt; }
 
 .pphotos h2 { font-size: 13pt; margin: 0 0 1mm; }

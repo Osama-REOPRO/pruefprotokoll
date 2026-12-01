@@ -15,7 +15,7 @@ const SIG_AND_HEAD = {
   sig: (insp) => `
     <footer class="psig">
       <div><div class="psigval">${ink([insp.ort, insp.datum].filter(Boolean).join(' '))}</div><div class="psiglab">Ort, Datum</div></div>
-      <div><div class="psigval">${insp.sig?.ag?.img ? `<img src="${insp.sig.ag.img}" alt="">` : ''}${insp.sig?.ag?.name ? `<span class="ink signame">${esc(insp.sig.ag.name)}</span>` : ''}</div><div class="psiglab">Unterschrift Auftraggeber</div></div>
+      <div><div class="psigval">${insp.sig?.ag?.img ? `<img src="${insp.sig.ag.img}" alt="">` : insp.sig?.ag?.paper ? '<span class="ink sigpaper">Unterschrift liegt auf Papier vor</span>' : ''}${insp.sig?.ag?.name ? `<span class="ink signame">${esc(insp.sig.ag.name)}</span>` : ''}</div><div class="psiglab">Unterschrift Auftraggeber</div></div>
       <div><div class="psigval">${insp.sig?.an?.img ? `<img src="${insp.sig.an.img}" alt="">` : ''}${insp.sig?.an?.name ? `<span class="ink signame">${esc(insp.sig.an.name)}</span>` : ''}</div><div class="psiglab">Unterschrift Auftragnehmer</div></div>
     </footer>`,
 };
