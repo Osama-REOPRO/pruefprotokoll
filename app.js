@@ -3310,6 +3310,15 @@ function learnPick(btn) {
   inp.dispatchEvent(new Event('change', { bubbles: true }));
   buzz();
 }
+// Im Feld-Label steht der 📌-Knopf vor dem Eingabefeld, darum ist er für den Browser das Ziel des Labels:
+// ein Klick irgendwo ins Label (Feldname, Vorschlag, der dabei verschwindet) würde „Vor Ort prüfen“ öffnen.
+// Das verhindern; ein Klick auf den Feldnamen setzt stattdessen den Cursor ins Feld.
+document.addEventListener('click', (e) => {
+  const lb = e.target.closest?.('label'); if (!lb || !lb.querySelector('.pin-btn')) return;
+  if (e.target.closest('.pin-btn, input, textarea, select')) return;
+  e.preventDefault();
+  if (!e.target.closest('button, a')) lb.querySelector('input, textarea, select')?.focus();
+}, true);
 document.addEventListener('focusin', (e) => { if (e.target.matches?.('input[data-learn]')) learnShow(e.target); });
 // Datumsfelder: Kurzeingabe beim Verlassen des Felds (oder mit Enter) in TT.MM.JJJJ umwandeln und speichern
 function dateFix(inp) { const v = normDate(inp.value); if (v !== inp.value) { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); } }
