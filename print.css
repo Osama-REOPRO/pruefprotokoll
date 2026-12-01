@@ -131,6 +131,8 @@
 .ptuer .popts { margin: .8mm 0 .5mm; }
 .ptuer .pgrund .pline { height: 4.8mm; }
 .pnote { float: right; max-width: 58%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: 2mm; font-size: .92em; }
+/* Eingetragene Werte und Notizen in den Prüfzeilen kleiner als die Formularschrift, damit sie sich vom Vordruck abheben */
+.pchk .ink { font-size: .8em; }
 .pline .plab.pul { text-decoration: underline; text-underline-offset: .6mm; }
 .ptuer .paddr { margin-bottom: 1.2mm; }
 .popt.psonst { display: flex; align-items: flex-end; gap: 1mm; }
