@@ -939,7 +939,8 @@ function rowHTML(it) {
     extra = `<input class="field sm" data-x="${it.id}" value="${esc(a.x)}" placeholder="${esc(ex.placeholder || '')}" enterkeyhint="done" autocomplete="off">`;
   }
   // Mangel vom letzten Mal sichtbar machen, damit man prüft, ob er behoben ist
-  const prevDefect = p.s === 'b' ? `<div class="prev-defect"><b>Letztes Mal B.${insp.prevDatum ? ` (${esc(insp.prevDatum)})` : ''}${p.note ? ':' : ''}</b> ${esc(p.note || '')}
+  const takeNote = p.note && !a.note ? `<button class="chip note-prev" data-act="notePrev" data-id="${it.id}" title="Notiz vom letzten Mal übernehmen">↺ übernehmen</button>` : '';
+  const prevDefect = p.s === 'b' ? `<div class="prev-defect"><b>Letztes Mal B.${insp.prevDatum ? ` (${esc(insp.prevDatum)})` : ''}${p.note ? ':' : ''}</b> ${esc(p.note || '')} ${takeNote}
       ${thumbsHTML(p.photos)}</div>` : '';
   const dOpen = s === 'b' && openDefects.has(it.id);
   const note = dOpen ? `
@@ -954,7 +955,7 @@ function rowHTML(it) {
   const dBtn = s === 'b' && !dOpen ? `<button class="note-btn" data-act="defectOpen" data-id="${it.id}">📷 Foto / Vorschläge${a.photos?.length ? ` (${a.photos.length})` : ''}</button>` : '';
   const shortNote = dOpen ? '' : (s === 'b' && !a.note && !openNotes.has(it.id) ? '<div class="note-line">' : '') + ((a.note || openNotes.has(it.id))
     ? `<div class="row-note"><input class="field sm" data-note="${it.id}" value="${esc(a.note)}" placeholder="${p.note ? 'letztes Mal: ' + esc(p.note) : 'Notiz zu dieser Zeile'}" enterkeyhint="done" autocomplete="off"></div>`
-    : `<button class="note-btn" data-act="noteOpen" data-id="${it.id}">✎ Notiz${p.note ? ` <span class="muted">(letztes Mal: ${esc(p.note)})</span>` : ''}</button>`) + (s === 'b' ? dBtn + (!a.note && !openNotes.has(it.id) ? '</div>' : '') : '');
+    : `<button class="note-btn" data-act="noteOpen" data-id="${it.id}">✎ Notiz${p.note ? ` <span class="muted">(letztes Mal: ${esc(p.note)})</span>` : ''}</button>${p.s !== 'b' ? takeNote : ''}`) + (s === 'b' ? dBtn + (!a.note && !openNotes.has(it.id) ? '</div>' : '') : '');
   const ghost = (v) => !s && p.s === v ? 'ghost' : '';
   return `<div class="row ${s || ''} ${!s && p.s ? 'has-prev' : ''} ${p.s === 'b' ? 'was-b' : ''}" id="r-${it.id}">
     <div class="row-lbl">${esc(it.label)}${guideLink(it)}${pinBtn('i:' + it.id, it.label)}</div>
@@ -1202,6 +1203,7 @@ function renderFinish() {
           return `<li><button class="link" data-act="goto" data-step="${sIdx}"><b>${esc(it.label)}</b>${a.note ? `: ${esc(a.note)}` : ''}${a.photos?.length ? ` <span class="pill">📷 ${a.photos.length}</span>` : ''}</button>
             <button class="chip sugg-add ${added ? 'on' : ''}" data-act="addRemark" data-v="${esc(txt)}" ${added ? 'disabled' : ''}>${added ? '✓ übernommen' : '＋ übernehmen'}</button></li>`;
         }).join('')}</ol>` : ''}
+        ${prevTakeHTML()}
         <label class="toggle"><input type="checkbox" data-f="angebot" ${insp.angebot ? 'checked' : ''}><span>Kunde bittet um Angebot</span></label>
       </section>
 
@@ -1287,6 +1289,28 @@ async function recheckSigned() {
   const g = insp.gateId && await db.get('gates', insp.gateId);
   if (g) await saveGate(g, { last: true });
   snack('Ohne Unterschrift des Kunden: wartet wieder auf Unterschrift.');
+}
+
+// Bemerkungen und Notizen vom letzten Mal: einzeln oder alle auf einmal übernehmen (nur leere Notizen werden gefüllt)
+const prevNotesOpen = () => allItems().filter(it => insp.prev?.[it.id]?.note && !insp.answers[it.id]?.note);
+function prevTakeHTML() {
+  if (!insp.prev) return '';
+  const rem = (insp.prevRemarks || '').trim(), has = rem && (insp.remarks || '').includes(rem), n = prevNotesOpen().length;
+  if (!rem && !n) return '';
+  return `<div class="prev-take">
+    <p class="muted small sugg-h">Vom letzten Mal${insp.prevDatum ? ` (${esc(insp.prevDatum)})` : ''}:</p>
+    ${rem ? `<div class="prev-rem">${esc(rem).replace(/\n/g, '<br>')}</div>
+    <button class="chip sugg-add ${has ? 'on' : ''}" data-act="takePrevRemarks" ${has ? 'disabled' : ''}>${has ? '✓ übernommen' : '＋ Bemerkungen übernehmen'}</button>` : ''}
+    ${n ? `<button class="chip sugg-add" data-act="takePrevNotes">＋ ${n} ${n === 1 ? 'Notiz' : 'Notizen'} an den Prüfpunkten übernehmen</button>` : ''}
+  </div>`;
+}
+function takePrevNotes(ids) {
+  let n = 0;
+  for (const it of ids ? allItems().filter(x => ids.includes(x.id)) : prevNotesOpen()) {
+    const pn = insp.prev?.[it.id]?.note; if (!pn || insp.answers[it.id]?.note) continue;
+    (insp.answers[it.id] ||= {}).note = pn; n++;
+  }
+  return n;
 }
 
 async function finish() {
@@ -3947,6 +3971,9 @@ document.addEventListener('click', async (e) => {
       buzz(); return saveNow();
     }
     case 'remark': insp.remarks = b.dataset.v; saveNow(); return renderFinish();
+    case 'takePrevRemarks': insp.remarks = (insp.remarks?.trimEnd() ? insp.remarks.trimEnd() + '\n' : '') + (insp.prevRemarks || '').trim(); saveNow(); return renderFinish();
+    case 'takePrevNotes': { const n = takePrevNotes(); saveNow(); renderFinish(); return snack(`${n} ${n === 1 ? 'Notiz' : 'Notizen'} vom letzten Mal übernommen.`); }
+    case 'notePrev': { takePrevNotes([b.dataset.id]); buzz(15); saveNow(); return renderStepKeepScroll(); }
     case 'addRemark': insp.remarks = (insp.remarks?.trimEnd() ? insp.remarks.trimEnd() + '\n' : '') + b.dataset.v; saveNow(); return renderFinish();
     case 'sigClear': {
       insp.sig[b.dataset.who].img = null; await saveNow(); await recheckSigned(); return renderFinish();
@@ -4461,7 +4488,7 @@ function rowDesk(it) {
     <div class="dc-lbl">${esc(it.label)}${guideLink(it)}${pinBtn('i:' + it.id, it.label)}${extra ? ` ${extra}` : ''}
       ${p.s === 'b' ? `<div class="dc-prev">Letztes Mal B.${insp.prevDatum ? ` (${esc(insp.prevDatum)})` : ''}${p.note ? ': ' + esc(p.note) : ''}</div>` : ''}${todoBox('i:' + it.id)}</div>
     <div class="dc-st seg2 n${(tpl.states || ['ok', 'b']).length}" role="group">${states}</div>
-    <div class="dc-note">${dOpen ? '<span class="muted small">siehe unten</span>' : `<input class="field xs" data-note="${it.id}" value="${esc(a.note)}" placeholder="${s === 'b' ? 'Mangel beschreiben' : p.note ? 'letztes Mal: ' + esc(p.note) : 'Notiz'}" autocomplete="off">${s === 'b' ? `<button class="tb-btn sm dc-more" data-act="defectOpen" data-id="${it.id}" title="Vorschläge und Foto">📷${a.photos?.length ? ' ' + a.photos.length : ''} ▾</button>` : ''}`}</div>
+    <div class="dc-note">${dOpen ? '<span class="muted small">siehe unten</span>' : `<input class="field xs" data-note="${it.id}" value="${esc(a.note)}" placeholder="${s === 'b' ? 'Mangel beschreiben' : p.note ? 'letztes Mal: ' + esc(p.note) : 'Notiz'}" autocomplete="off">${p.note && !a.note ? `<button class="tb-btn sm" data-act="notePrev" data-id="${it.id}" title="Notiz vom letzten Mal übernehmen: ${esc(p.note)}">↺</button>` : ''}${s === 'b' ? `<button class="tb-btn sm dc-more" data-act="defectOpen" data-id="${it.id}" title="Vorschläge und Foto">📷${a.photos?.length ? ' ' + a.photos.length : ''} ▾</button>` : ''}`}</div>
     ${defect}
   </div>`;
 }
