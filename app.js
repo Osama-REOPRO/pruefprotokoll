@@ -363,7 +363,7 @@ async function routeInner() {
     if (parts[2] === 'v' || (parts[2] == null && insp.status === 'done')) {
       if (parts[2] == null) { const hv = `#/p/${insp.id}/v`; history.replaceState(null, '', hv); lastHash = hv; }
       viewBack = protoFrom || '';
-      if (!viewBack) viewBack = insp.visitId ? `#/t/${insp.visitId}` : insp.nachgetragen && insp.gateId ? `#/d/${insp.gateId}` : '#/';
+      if (!viewBack) viewBack = insp.visitId ? `#/t/${insp.visitId}` : insp.fromVisit ? `#/t/${insp.fromVisit}` : insp.nachgetragen && insp.gateId ? `#/d/${insp.gateId}` : '#/';
       viewMode = true; releaseAwake();
       return renderView();
     }
@@ -827,7 +827,11 @@ function renderHeader() {
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
           ${kopieHint()}
         </section>
-        <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate ? '<p class="hint">Daten vom letzten Mal übernommen. Nur prüfen, was sich geändert hat.</p>' : '')}
+        <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && !insp.nachgetragen && insp.status !== 'done' && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">Daten der ${esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.</p>` : '')}
+      ${insp.nachgetragen && insp.status !== 'done' ? `<section class="card old-card"><h2>📄 Früheres Protokoll nachtragen</h2>
+        <p class="muted small">So eintragen, wie es auf dem alten Protokoll steht. Es gehört zu keinem Termin und erscheint danach als „letztes Mal“.</p>
+        <div class="grid"><label class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
+        <label class="fld half"><span class="lbl">Prüfer</span><input class="field" data-sig-name="an" value="${esc(insp.sig.an.name)}" autocomplete="off"></label></div></section>` : ''}
       ${todoListCard()}
       <div id="dupWarn" class="dup-warn"></div>
       ${insp.visitId ? `<button class="hint pair-line" data-act="movePairAsk" data-id="${insp.id}"><span>Kunde und Objekt kommen vom Termin:</span> <b>${esc(pairLabel({ objekt: insp.header.objekt, kunde: insp.header.kunde }))}</b> <span class="link-ish">ändern ›</span></button>` : ''}
@@ -1340,6 +1344,15 @@ async function finish() {
   }
   await saveNow();
   buzz([20, 60, 20]);
+  // Früheres Protokoll aus einem Termin nachgetragen: zurück in den Termin, dort zählt es jetzt als „letztes Mal“
+  if (signed && insp.fromVisit) {
+    const vid = insp.fromVisit, d = insp.datum, gid = insp.gateId;
+    insp = null; tpl = null;
+    await refreshVisitPrev(vid, gid);
+    location.hash = `#/t/${vid}`;
+    setTimeout(() => snack(`Früheres Protokoll vom ${d} gespeichert. Es ist jetzt „letztes Mal“, wo es passt.`), 250);
+    return;
+  }
   renderFinish();
   const ch = insp.doorChanges?.length ? ` ${tpl.kind === 'tuer' ? 'An der Tür' : 'Am Tor'} geändert: ${changeText(insp.doorChanges)}.` : '';
   snack((!signed ? 'Gespeichert. Wartet auf die Unterschrift des Kunden, erst dann ist es erledigt.' : unsigned.length ? 'Abgeschlossen. Ohne Unterschrift Prüfer, kann später ergänzt werden.' : 'Prüfung abgeschlossen und gespeichert.') + ch);
@@ -1580,7 +1593,7 @@ async function deletePlan(kind, id) {
 async function runDelete(p) {
   if (!p) return;
   const I = new Set(p.inspections);
-  if (insp && I.has(insp.id)) { p.backTo = insp.visitId && !p.visits.includes(insp.visitId) ? `#/t/${insp.visitId}` : '#/'; clearTimeout(saveTimer); insp = null; tpl = null; }
+  if (insp && I.has(insp.id)) { p.backTo = insp.visitId && !p.visits.includes(insp.visitId) ? `#/t/${insp.visitId}` : insp.fromVisit ? `#/t/${insp.fromVisit}` : '#/'; clearTimeout(saveTimer); insp = null; tpl = null; }
   if (p.kind === 'gate' && curDoor?.id === p.id) { p.backTo = listBack && !/^#\/d\//.test(listBack) ? listBack : `#/o/${curDoor.siteId}`; curDoor = null; }
   const S = new Set(p.sites || []);
   const photos = (await db.all('photos')).filter(ph => I.has(ph.inspectionId) || S.has(ph.planSite));
@@ -1910,6 +1923,8 @@ async function openMenu(forWhat, id) {
       ...(forWhat === 'item' ? [go(`#/p/${i.id}/0`, '✎ Daten bearbeiten')] : [go(`#/p/${i.id}/0`, '✎ Stammdaten')]),
       ...(gate ? [go(`#/d/${gate.id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
+      ...(i.visitId && i.status === 'draft' ? [btn('oldProtoFor', i.id, '📄 Früheres Protokoll nachtragen')] : []),
+      ...(i.visitId && i.status !== 'draft' && i.gateId && dateKey((await db.get('visits', i.visitId))?.datum) > dateKey(i.datum) && dateKey(i.datum) !== '0000' ? [btn('oldProtoOut', i.id, '📄 Als früheres Protokoll aus dem Termin nehmen')] : []),
       btn('duplicate', i.id, `⧉ Kopie anlegen (gleiche Häkchen)`),
       ...(i.visitId ? [btn('movePairAsk', i.id, '⇄ Kunde / Objekt ändern')] : []),
       go(`#/druck/${i.id}`, '🖨 Drucken / PDF'),
@@ -2324,6 +2339,54 @@ async function addGateToVisit(gateId, kind = 'tor', pair = null) {
   const pre = gateId ? await prefillFromGate(gateId, { datum }) : { header: {}, kind, datum };
   return newInspection({ ...pre, visitId: v.id, customerId: p.customerId, siteId: p.siteId, agName: v.agName, pairId: p.id,
     header: { ...pre.header, kunde: structuredClone(p.kunde), objekt: structuredClone(p.objekt) } }, { open: false, step: 1 });
+}
+// ----- Früheres Protokoll zu einer Tür im Termin nachtragen -----
+// Ein Termin hat je Tür genau ein Protokoll. Ein älteres Protokoll derselben Tür wird deshalb getrennt gespeichert
+// (ohne Termin, „nachgetragen“); das Protokoll im Termin nimmt es danach als „letztes Mal“.
+async function ensureGateFor(i) {
+  if (i.gateId && await db.get('gates', i.gateId)) return i.gateId;
+  if (!i.siteId) return null;
+  const g = { id: uid(), siteId: i.siteId, customerId: i.customerId, templateId: i.templateId, data: doorData(i), createdFrom: i.id, secOn: { ...(i.secOn || {}) } };
+  await saveGate(g); i.gateId = g.id; i.freshGate = true; await db.put('inspections', i);
+  return g.id;
+}
+async function oldProtoFor(itemId) {
+  const i = await db.get('inspections', itemId); if (!i) return;
+  const gid = await ensureGateFor(i);
+  if (!gid) { snack('Erst Kunde und Objekt im Termin eintragen.'); return; }
+  // Angaben der Tür: was im Termin schon eingetragen ist, ist der neueste Stand
+  if (i.freshGate) await syncFreshGate(i);
+  const pre = await prefillFromGate(gid, { datum: '' });
+  const rec = await newInspection({ ...pre, datum: '', prev: null, prevDatum: null, prevRemarks: '', prevId: null }, { open: false });
+  Object.assign(rec, { nachgetragen: true, fromVisit: i.visitId });
+  rec.sig.ag = { ...rec.sig.ag, paper: true }; rec.sig.an.name = '';
+  await db.put('inspections', rec);
+  insp = rec; tpl = TEMPLATES[rec.templateId]; location.hash = `#/p/${rec.id}/0`;
+  setTimeout(() => snack('Früheres Protokoll: zuerst das Datum eintragen.'), 250);
+}
+// Ein Protokoll im Termin, das eigentlich ein früheres ist (älteres Datum): aus dem Termin nehmen
+// und für dieselbe Tür ein neues Protokoll in den Termin legen, das es als „letztes Mal“ hat.
+async function oldProtoOut(itemId) {
+  const i = await db.get('inspections', itemId); if (!i?.visitId || !i.gateId) return;
+  const v = ensurePairs(await db.get('visits', i.visitId)); if (!v) return;
+  const pair = pairOfItem(v, i), order = i.order;
+  Object.assign(i, { nachgetragen: true, fromVisit: v.id, visitId: null, pairId: null });
+  await db.put('inspections', i);
+  if (insp?.id === i.id) { insp = null; tpl = null; }
+  visit = v;
+  const g = await db.get('gates', i.gateId);
+  const rec = await addGateToVisit(i.gateId, gateKind(g || {}), pair);
+  rec.order = order; await db.put('inspections', rec);
+  buzz();
+  if (location.hash === `#/t/${v.id}`) renderVisit(); else location.hash = `#/t/${v.id}`;
+  setTimeout(() => snack(rec.prevDatum ? `Protokoll vom ${i.datum} ist jetzt „letztes Mal“. Neues Protokoll für heute liegt im Termin.` : 'Neues Protokoll für diese Tür liegt im Termin.'), 250);
+}
+// Nach dem Nachtragen: offene Protokolle dieser Tür im Termin bekommen das neue „letzte Mal“ gleich
+async function refreshVisitPrev(vid, gid) {
+  for (const i of await db.all('inspections')) {
+    if (i.visitId !== vid || i.gateId !== gid || i.status === 'done') continue;
+    if (await refreshPrev(i)) await db.put('inspections', i);
+  }
 }
 // Termin für eine Tür anlegen, mit ihrem Kunden und Objekt. Auch zum Nachtragen alter Protokolle: Datum vom Papier eintragen.
 async function newVisitForGate(gid) {
@@ -4152,7 +4215,7 @@ document.addEventListener('click', async (e) => {
     case 'size': { settings.set('size', settings.get('size', 'normal') === 'normal' ? 'gross' : 'normal'); return applyLook(); }
     case 'viewEdit': return (location.hash = `#/p/${insp.id}/0`);
     case 'viewShow': await saveNow(); return (location.hash = `#/p/${insp.id}/v`);
-    case 'home': await saveNow(); if (protoFrom) return (location.hash = protoFrom); return (location.hash = insp?.visitId ? `#/t/${insp.visitId}` : insp?.nachgetragen && insp.gateId ? `#/d/${insp.gateId}` : '#/');
+    case 'home': await saveNow(); if (protoFrom) return (location.hash = protoFrom); return (location.hash = insp?.visitId ? `#/t/${insp.visitId}` : insp?.fromVisit ? `#/t/${insp.fromVisit}` : insp?.nachgetragen && insp.gateId ? `#/d/${insp.gateId}` : '#/');
     case 'jump': return openJump();
     case 'goto': closeJump(); return go(+b.dataset.step);
     case 'prev': return go(stepBy(-1));
@@ -4385,6 +4448,8 @@ document.addEventListener('click', async (e) => {
     case 'newDoorGo': return newDoorGo(b.dataset.kind);
     case 'editSite': return editSite(b.dataset.id);
     case 'fltReset': setDF({ ...DF0, group: getDF().group }); selDoors = new Set(); return rerenderDL();
+    case 'oldProtoFor': if (visit && !insp) await saveVisit(); if (insp) await saveNow(); closeJump(); return oldProtoFor(b.dataset.id);
+    case 'oldProtoOut': if (visit && !insp) await saveVisit(); if (insp) await saveNow(); closeJump(); return oldProtoOut(b.dataset.id);
     case 'visitForGate': await flushReg(); return newVisitForGate(b.dataset.id);
     case 'signAllAsk': if (visit) await saveVisit(); return signAllAsk(b.dataset.id);
     case 'signAll': return signAll(b.dataset.id);
