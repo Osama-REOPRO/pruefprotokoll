@@ -755,7 +755,8 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .vt-cb.on { background: var(--ok); border-color: var(--ok); }
 .vt-cb.none { border: 0; background: none; }
 .vt-proto { display: inline-block; margin-top: 4px; }
-.vt-sub { display: flex; gap: 8px; align-items: center; padding: 6px 0 0 52px; }
+.vt-sub { display: flex; gap: 8px; align-items: center; padding: 6px 0 0 18px; }
+.vt-gap { flex: 0 0 40px; }
 .vt-item.loose .vt-sub { padding: 6px 0; }
 .vt-sub .vt-cb { flex-basis: 34px; width: 34px; min-height: 34px; font-size: 1.1em; border-radius: 9px; }
 .vt-sub.pin .vt-cb { border-color: var(--amber); }

@@ -2243,18 +2243,19 @@ function sortBarHTML() {
 
 // Häkchen einer Aufgabe (oder eines 📌-Punkts): ein Knopf, damit es mit den übrigen Knöpfen der Liste geht
 const cbBtn = (on, act, attrs, label) => `<button class="vt-cb ${on ? 'on' : ''}" data-act="${act}" ${attrs} role="checkbox" aria-checked="${on}" aria-label="${esc(label)}" title="${on ? 'Abgehakt' : 'Abhaken'}">${on ? '✓' : ''}</button>`;
-const todoLine = (t) => `<div class="vt-sub">${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, `${TYPEN[t.typ]} erledigt`)}<button class="vt-txt ${t.done ? 'done' : ''}" data-act="todoEdit" data-id="${t.id}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}</button><button class="dup-btn" data-act="menu" data-for="todo" data-id="${t.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`;
-const pinLine = (gid, t) => `<div class="vt-sub pin">${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}<span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span></div>`;
+// Häkchen rechts, damit es nicht mit dem Auswahlkästchen (links) verwechselt wird
+const todoLine = (t) => `<div class="vt-sub"><button class="vt-txt ${t.done ? 'done' : ''}" data-act="todoEdit" data-id="${t.id}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}</button>${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, `${TYPEN[t.typ]} erledigt`)}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${t.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`;
+const pinLine = (gid, t) => `<div class="vt-sub pin"><span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span>${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}<span class="vt-gap"></span></div>`;
 // Eine Tür im Termin: Häkchen der Wartung, Stand ihres neuesten Protokolls, darunter weitere Aufgaben und offene 📌
 function vDoorRow(r, dup = false, pin = false) {
   const [cls] = rowState(r), u = unitOf(r), w = r.wartung, [pc, pl] = protoLabel(r.proto);
   const pins = (r.gate.todos || []).filter(t => !t.done);
   return `<div class="vt-item"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
-    ${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, `Wartung ${u.standort || u.noun} erledigt`) : '<span class="vt-cb none"></span>'}
     <button class="gate-row vt-main st-${cls}" data-act="rowOpen" data-id="${r.id}">
     <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>
     ${w ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="Neuestes Protokoll dieser ${esc(u.noun)}">${esc(pl)}</span></span>` : ''}</span>
     ${dup ? dupPill : ''}</button>
+    ${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, `Wartung ${u.standort || u.noun} erledigt`) : '<span class="vt-cb none"></span>'}
     ${pin ? pinBtnRow(r.id) : ''}<button class="dup-btn" data-act="menu" data-for="vdoor" data-id="${r.id}" aria-label="Mehr zu ${esc(u.noun)}">⋯</button></div>
     ${r.others.map(todoLine).join('')}${pins.map(t => pinLine(r.id, t)).join('')}</div>`;
 }
@@ -5050,7 +5051,6 @@ async function renderVisitDesk() {
     return `<tr class="dt-click st-${cls}" data-act="rowOpen" data-id="${r.id}">
       <td class="cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></td>
       <td class="num muted">${n}</td>
-      <td class="wcb">${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, `Wartung ${u.standort || u.noun} erledigt`) : ''}</td>
       <td><span class="kind-tag ${TEMPLATES[r.templateId]?.kind}">${esc(u.noun)}</span></td>
       <td><b>${esc(u.standort || '–')}</b>${dups.has(r.id) ? ' ' + dupPill : ''}</td>
       <td>${esc(u.nr || '')}</td>
@@ -5059,11 +5059,12 @@ async function renderVisitDesk() {
       <td class="num">${esc(g.bj || '')}</td>
       ${showAll ? `<td class="muted">${esc(pairLabel(pairById(v, r.pairId) || {}))}</td>` : ''}
       <td>${w ? `<span class="pill ${pc}">${esc(pl)}</span>` : '<span class="muted">–</span>'}</td>
+      <td class="wcb">${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, `Wartung ${u.standort || u.noun} erledigt`) : ''}</td>
       <td class="num">${m ? `<b class="red">${m}</b>` : ''}</td>
       <td class="vt-subs">${subs}</td>
       <td class="acts">${onPlan(r.gate, C.sById.get(r.siteId)) ? pinBtnRow(r.id) : ''}${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}<button class="ib" data-act="vAddTodo" data-id="${r.id}" title="Reparatur oder andere Aufgabe für diese ${esc(u.noun)}">＋</button><button class="ib" data-act="menu" data-for="vdoor" data-id="${r.id}" title="Mehr">⋯</button></td></tr>`;
   };
-  const cols = [['nr0', '#', 'num'], ['wartung', '✓', 'wcb'], ['kind', 'Tor / Tür'], ['standort', 'Standort / Lage'], ['nr', 'Nr.'], ['typ', 'Typ'], ['hersteller', 'Hersteller'], ['bj', 'Bj.', 'num'], ...(showAll ? [['pair', 'Kunde · Objekt']] : []), ['status', 'Wartung · Protokoll'], ['maengel', 'Mängel', 'num'], ['weitere', 'Weitere Aufgaben · 📌']];
+  const cols = [['nr0', '#', 'num'], ['kind', 'Tor / Tür'], ['standort', 'Standort / Lage'], ['nr', 'Nr.'], ['typ', 'Typ'], ['hersteller', 'Hersteller'], ['bj', 'Bj.', 'num'], ...(showAll ? [['pair', 'Kunde · Objekt']] : []), ['status', 'Wartung · Protokoll'], ['wartung', '✓', 'wcb'], ['maengel', 'Mängel', 'num'], ['weitere', 'Weitere Aufgaben · 📌']];
   const nC = cols.length + 2;
   $app.innerHTML = `
     <header class="bar dk-tb">
