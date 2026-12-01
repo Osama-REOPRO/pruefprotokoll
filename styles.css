@@ -695,3 +695,13 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .be-opt.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
 .be-now { margin: 4px 0 10px; line-height: 1.9; }
 .sel-b { white-space: nowrap; }
+
+/* Datensicherung */
+.backup-card.due { border: 1.5px solid var(--bad); }
+.backup-card h2 { margin-bottom: 4px; }
+.backup-card p { margin: 4px 0; }
+.backup-btns { display: grid; gap: 8px; margin-top: 10px; }
+.restore-tbl { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.restore-tbl th, .restore-tbl td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+.restore-tbl th { font-weight: 600; font-size: .8em; color: var(--muted); }
+.restore-tbl .num { text-align: right; font-variant-numeric: tabular-nums; }

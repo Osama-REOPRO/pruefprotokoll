@@ -45,7 +45,7 @@ export function fileName(title, datum) {
 
 // Teilen-Menü (Handy) oder Download (Laptop)
 export async function sendFile(data, name) {
-  const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+  const file = new File([data instanceof Blob ? data : JSON.stringify(data)], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file], title: name }); return 'shared'; }
     catch (e) { if (e.name === 'AbortError') return 'cancelled'; }
