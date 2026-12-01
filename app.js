@@ -391,6 +391,39 @@ function stepBy(d) { let n = step + d; while (stepOff(n)) n += d; return Math.ma
 // Nummern vergleichen ohne Leerzeichen, Punkte, Striche: „1.UG 14“ = „1ug14“
 const normNr = (s) => String(s || '').toLowerCase().replace(/[\s.\-_/]+/g, '');
 const normTxt = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
+// Unscharfe Suche für Vorschläge: die getippten Zeichen müssen in dieser Reihenfolge vorkommen, aber nicht direkt
+// hintereinander („t2h3“ findet „T30-2 H3-2“). Leerzeichen in der Eingabe zählen nicht. Ergebnis: Punkte, -1 = kein Treffer.
+// Ganz gleich > Anfang > zusammenhängend > verstreut; Treffer an Wortanfängen und am Stück zählen mehr.
+function fuzzyScore(q, text) {
+  q = normTxt(q).replace(/\s+/g, ''); if (!q) return 0;
+  const t = normTxt(text), n = t.length, m = q.length;
+  if (m > n) return -1;
+  if (t === q) return 10000;
+  if (t.startsWith(q)) return 5000 - n;
+  const al = (c) => /[a-z0-9]/.test(c), dg = (c) => /[0-9]/.test(c);
+  const start = (i) => i === 0 || !al(t[i - 1]) || dg(t[i]) !== dg(t[i - 1]);
+  const at = t.indexOf(q);
+  if (at >= 0) return 3000 + (start(at) ? 500 : 0) - at - n;
+  // beste Zuordnung: prev[i] = Punkte, wenn das bisher letzte Zeichen von q auf t[i] liegt
+  let prev = new Array(n).fill(-Infinity);
+  for (let j = 0; j < m; j++) {
+    const cur = new Array(n).fill(-Infinity); let best = j === 0 ? 0 : -Infinity;
+    for (let i = 0; i < n; i++) {
+      if (t[i] === q[j]) {
+        const run = i > 0 && prev[i - 1] > -Infinity ? prev[i - 1] + 3 : -Infinity; // direkt hinter dem vorigen Treffer
+        const jump = best > -Infinity ? best + (start(i) ? 2 : 0) : -Infinity;
+        if (run > -Infinity || jump > -Infinity) cur[i] = Math.max(run, jump) + 1;
+      }
+      if (j > 0 && prev[i] > best) best = prev[i]; // erst danach: der nächste Treffer muss weiter hinten liegen
+    }
+    prev = cur;
+  }
+  const sc = Math.max(...prev);
+  return sc === -Infinity ? -1 : 1000 + sc * 10 - n;
+}
+// Liste nach Treffer-Güte sortieren (bei Gleichstand bleibt die bisherige Reihenfolge, z. B. Häufigkeit)
+const fuzzyFilter = (list, q, txt = (x) => x) => list.map((x, i) => ({ x, i, s: fuzzyScore(q, txt(x)) })).filter(o => o.s >= 0)
+  .sort((a, b) => b.s - a.s || a.i - b.i).map(o => o.x);
 // Treffer-Punkte: Nummer zählt am meisten, dann Standort usw.; 0 = kein Treffer
 function matchScore(i, q) {
   const nq = normNr(q), toks = normTxt(q).split(/\s+/).filter(Boolean);
@@ -1817,12 +1850,12 @@ async function setupSuggest(sites) {
     q = norm(q).trim();
     if (gid === 'kunde') {
       if (!q) return [];
-      return custs.filter(c => c.id !== v.customerId && c.name && norm([c.name, c.zusatz, c.strasse, c.plzOrt].join(' ')).includes(q)).slice(0, 6)
+      return fuzzyFilter(custs.filter(c => c.id !== v.customerId && c.name), q, c => [c.name, c.zusatz, c.strasse, c.plzOrt].join(' ')).slice(0, 6)
         .map(c => ({ act: 'pickCustomer', id: c.id, main: c.name, sub: [c.strasse, c.plzOrt].filter(Boolean).join(', ') }));
     }
-    const list = sites.filter(st => st.id !== v.siteId && (st.name || st.strasse) &&
-      (q ? norm([st.name, st.strasse, st.plzOrt, byId[st.customerId]?.name].join(' ')).includes(q) : st.customerId === v.customerId));
+    let list = sites.filter(st => st.id !== v.siteId && (st.name || st.strasse) && (q || st.customerId === v.customerId));
     list.sort((a, b) => (b.customerId === v.customerId) - (a.customerId === v.customerId));
+    if (q) list = fuzzyFilter(list, q, st => [st.name, st.strasse, st.plzOrt, byId[st.customerId]?.name].join(' '));
     return list.slice(0, 6).map(st => ({ act: 'pickSite', id: st.id, main: [st.name, st.strasse].filter(Boolean).join(', '), sub: [st.plzOrt, byId[st.customerId]?.name].filter(Boolean).join(' · ') }));
   };
   for (const input of document.querySelectorAll('input[data-suggest]')) {
@@ -2460,9 +2493,10 @@ async function bulkField(k) {
   else {
     // Vorschläge: Werte dieses Felds an allen Türen
     const all = new Map(); (await db.all('gates')).forEach(g => { const v = String(g.data?.[fd.gr.id]?.[fd.f.key] ?? '').trim(); if (v) all.set(v, (all.get(v) || 0) + 1); });
-    const sugg = [...all].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([v]) => v);
+    BE.sugg = [...all].sort((a, b) => b[1] - a[1]).map(([v]) => v); BE.same = same;
+    const sugg = BE.sugg.slice(0, 10);
     input = `<label class="fld"><span class="lbl">Neuer Wert</span><span class="inwrap"><input class="field" id="beVal" value="${esc(same)}" ${fd.f.inputmode ? `inputmode="${fd.f.inputmode}"` : ''} placeholder="${cnt.size > 1 ? 'verschiedene Werte' : esc(fd.f.hint || '')}" autocomplete="off">${fd.f.unit ? `<span class="unit">${esc(fd.f.unit)}</span>` : ''}</span></label>
-      ${sugg.length ? `<div class="be-opts">${sugg.map(v => `<button class="chip be-opt" data-act="bePick" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>` : ''}`;
+      ${sugg.length ? `<div class="be-opts" id="beSugg">${beChips(sugg)}</div>` : ''}`;
   }
   sheet.innerHTML = `<div class="sheet-inner be"><div class="sheet-grab"></div>
     <h2 class="sheet-h">${esc(fd.f.label)} für ${n} ${noun}</h2>
@@ -2473,6 +2507,14 @@ async function bulkField(k) {
     ${back}</div>`;
   setTimeout(() => { const x = document.getElementById('beVal'); if (x && FINE.matches) { x.focus(); x.select(); } }, 60);
 }
+const beChips = (list) => list.map(v => `<button class="chip be-opt" data-act="bePick" data-v="${esc(v)}">${esc(v)}</button>`).join('');
+// Beim Tippen ins Feld „Neuer Wert“ die Vorschläge unscharf filtern, beste Treffer zuerst
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'beVal' || !BE?.sugg) return;
+  const box = document.getElementById('beSugg'); if (!box) return;
+  const q = e.target.value.trim();
+  box.innerHTML = beChips(!q || q === BE.same ? BE.sugg.slice(0, 10) : fuzzyFilter(BE.sugg.filter(v => normTxt(v) !== normTxt(q)), q).slice(0, 10));
+});
 async function bulkApply(val) {
   if (!BE || val == null) return snack('Bitte einen Wert wählen.');
   const k = BE.k, { gates, open } = await beUnits();
@@ -2735,8 +2777,7 @@ let learnIdx = -1;
 function learnShow(inp) {
   const q = normTxt(inp.value.trim());
   const all = learnVals.get(`${learnKind()}|${inp.dataset.learn}`) || [];
-  const hits = all.filter(v => normTxt(v) !== q && (!q || normTxt(v).includes(q)))
-    .sort((a, b) => (q ? normTxt(b).startsWith(q) - normTxt(a).startsWith(q) : 0)).slice(0, 8);
+  const hits = fuzzyFilter(all.filter(v => normTxt(v) !== q), q).slice(0, 8);
   let box = inp.parentElement.querySelector('.learn-sg');
   if (!hits.length) { box?.remove(); return; }
   if (!box) { box = document.createElement('div'); box.className = 'suggest learn-sg'; box.setAttribute('role', 'listbox'); inp.after(box); box.addEventListener('pointerdown', (e) => e.preventDefault()); }
