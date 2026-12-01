@@ -691,8 +691,6 @@ function refreshChrome() {
   document.querySelectorAll('.sec-check').forEach(el => { el.outerHTML = checkBtn(+el.querySelector('[data-step]').dataset.step); });
   const tools = (i, root) => {
     const untouched = tpl.sections[i - 1].items.filter(isCheck).filter(it => !insp.answers[it.id]?.s);
-    const ok = root.querySelector('[data-act="allOk"]');
-    if (ok) ok.disabled = !untouched.length;
     const clr = root.querySelector('[data-act="clearSec"]');
     if (clr) clr.disabled = !secHasData(i);
     const last = root.querySelector('[data-act="asLast"]');
@@ -1048,7 +1046,6 @@ function renderSection(sec) {
       ${secSwitch(step)}
       <div class="sec-tools">
         ${insp.prev ? `<button class="tool prev" data-act="asLast" data-step="${step}" ${prevAvail ? '' : 'disabled'}>↺ Wie letztes Mal</button>` : ''}
-        <button class="tool ok" data-act="allOk" data-step="${step}" ${untouched.length ? '' : 'disabled'}>✓ Rest o.B.</button>
         <button class="tool clr" data-act="clearSec" data-step="${step}" ${secHasData(step) ? '' : 'disabled'} title="Alle Häkchen, Notizen und Fotos dieses Abschnitts entfernen">⌫ Leeren</button>
       </div>
       </div>
@@ -3910,7 +3907,6 @@ document.addEventListener('click', async (e) => {
     case 'sortDir': { const s = getSort(); settings.set('visitSort', { k: s.k, d: -s.d }); return renderVisit(); }
     case 'clearSec': if (b.dataset.step) step = +b.dataset.step; return clearSection(step);
     case 'colSet': if (b.dataset.step) step = +b.dataset.step; return colSet(step, b.dataset.v);
-    case 'allOk': if (b.dataset.step) step = +b.dataset.step; return bulk(tpl.sections[step - 1], 'ok');
     case 'asLast': if (b.dataset.step) step = +b.dataset.step; return bulk(tpl.sections[step - 1], 'last');
     case 'delPhoto': {
       const a = insp.answers[b.dataset.id];
@@ -4176,7 +4172,7 @@ const KEYS = [
   ['1 / O', 'o.B.'], ['2 / B', 'B. (Befund), danach direkt Notiz tippen'], ['3 / V', 'n.v. (Türen)'],
   ['↓ / J', 'nächste Zeile'], ['↑ / K', 'vorige Zeile'], ['N', 'Notiz zur Zeile'],
   ['→', 'nächster Abschnitt'], ['←', 'voriger Abschnitt'],
-  ['A', 'Rest o.B.'], ['G', 'Abschnitt als geprüft markieren'], ['L', 'Wie letztes Mal'], ['P', 'Drucken / PDF'],
+  ['A', 'Ganze Spalte o.B. (nochmal: leeren)'], ['G', 'Abschnitt als geprüft markieren'], ['L', 'Wie letztes Mal'], ['P', 'Drucken / PDF'],
   ['H', 'Feldhandbuch'], ['Esc', 'Feld verlassen / Fenster schließen'], ['?', 'diese Hilfe'],
 ];
 function openKeys() {
@@ -4232,7 +4228,7 @@ document.addEventListener('keydown', (e) => {
     if (k === 'ArrowRight') { e.preventDefault(); return go(stepBy(1)); }
     if (k === 'ArrowLeft') { e.preventDefault(); return go(stepBy(-1)); }
     const sec = kbRows()[kbIdx]?.closest('.dk-sec') || document.getElementById(`sec-${step}`);
-    if (k === 'a' || k === 'l') { e.preventDefault(); const b = sec?.querySelector(`[data-act=${k === 'a' ? 'allOk' : 'asLast'}]`); if (b && !b.disabled) b.click(); return; }
+    if (k === 'a' || k === 'l') { e.preventDefault(); const b = sec?.querySelector(k === 'a' ? '[data-act=colSet][data-v=ok]' : '[data-act=asLast]'); if (b && !b.disabled) b.click(); return; }
   }
   if (k === 'ArrowRight') { e.preventDefault(); return click('.bottom [data-act=next], .bottom [data-act=finish], .bottom [data-act=nextInVisit], .bottom [data-act=nextGate]'); }
   if (k === 'ArrowLeft') { e.preventDefault(); return click('.bottom [data-act=prev]'); }
@@ -4245,7 +4241,7 @@ document.addEventListener('keydown', (e) => {
   if (!inSection) return;
   if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); return kbSelect(kbIdx + 1); }
   if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); return kbSelect(kbIdx - 1); }
-  if (k === 'a') { e.preventDefault(); return click('[data-act=allOk]'); }
+  if (k === 'a') { e.preventDefault(); return click('[data-act=colSet][data-v=ok]'); }
   if (k === 'l') { e.preventDefault(); return click('[data-act=asLast]'); }
   if (kbIdx < 0) kbSelect(0, false);
   const id = kbCurId();

@@ -186,6 +186,8 @@ const EN = {
   'Mehrere Kunden oder Objekte in diesem Termin? Mit „＋ Paar“ ein weiteres Paar aus Kunde und Objekt anlegen.': 'Several customers or sites in this appointment? Use "＋ Pair" to add another customer + site pair.',
   'Paar (weiterer Kunde / weiteres Objekt)': 'Pair (another customer / site)', 'Kunde / Objekt ändern': 'Change customer / site',
   'Kunde und Objekt bleiben gespeichert.': 'Customer and site stay saved.', 'Paar löschen?': 'Remove pair?',
+  'Ganze Spalte': 'Whole column', 'Ganzen Abschnitt setzen': 'Set whole section', 'alle o.B.': 'all OK', 'alle B.': 'all defect', 'alle n.v.': 'all N/A',
+  'Alle wieder leeren': 'Clear all again', 'Ganze Spalte o.B. (nochmal: leeren)': 'Whole column OK (again: clear)',
   'Oder weitertippen: neuer Kunde': 'Or keep typing: new customer', 'Oder weitertippen: neues Objekt': 'Or keep typing: new site',
 };
 
