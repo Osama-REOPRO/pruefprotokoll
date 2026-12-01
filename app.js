@@ -1556,9 +1556,15 @@ async function addTodo(v, { typ = 'wartung', gateId = null, pairId = null, text 
   await db.put('aufgaben', t);
   return t;
 }
-async function todoTick(id) {
+// Abhaken: der neue Stand kommt vom Häkchen, wie man es sieht (done = true/false), nicht vom Umschalten in der Datenbank.
+// So zählt ein zweites schnelles Tippen richtig, auch wenn der Bildschirm noch nicht neu gezeichnet ist.
+let tickChain = Promise.resolve();
+function todoTick(id, done = null) { return (tickChain = tickChain.then(() => todoTick1(id, done)).catch(e => console.warn('Abhaken', e))); }
+async function todoTick1(id, done) {
   const t = await db.get('aufgaben', id); if (!t) return;
-  t.done = !t.done; t.doneAt = t.done ? new Date().toISOString() : null;
+  const want = done == null ? !t.done : done;
+  if (want === !!t.done) return;
+  t.done = want; t.doneAt = t.done ? new Date().toISOString() : null;
   await db.put('aufgaben', t);
   buzz(15);
   if (t.done && t.gateId) {
@@ -2270,8 +2276,11 @@ async function visitView(v) {
   return { R, multi, showAll, one, doors, loose, todos, done: todos.filter(t => t.done).length,
     def: doors.filter(r => r.wartung?.done && r.proto?.status === 'done' && hasDefects(r.proto)).length, protos: doors.filter(r => r.wartung && r.proto).length };
 }
+// Nur die zuletzt begonnene Zeichnung des Termins kommt auf den Bildschirm (schnell hintereinander abgehakt)
+let visitSeq = 0;
 async function renderVisit() {
   if (DESK) return renderVisitDesk();
+  const seq = ++visitSeq;
   const v = ensurePairs(visit), V = await visitView(v), { doors, loose, one, multi } = V;
   const dups = dupSet(V.R.doors);
   const q = visitQuery.trim();
@@ -2280,7 +2289,7 @@ async function renderVisit() {
   const list = q ? (() => { const hits = sortItems(doors.filter(r => matchScore(r, q) > 0), v).sort((a, b) => matchScore(b[0], q) - matchScore(a[0], q)); return hits.map(([r]) => rowM(r)).join('') || '<p class="empty">Keine Tür und kein Tor passt zur Suche.</p>'; })()
     : !doors.length ? (loose.length ? '' : '<p class="empty">Noch keine Aufgaben in diesem Termin. Unten Tor oder Tür hinzufügen, oder unter ✎ Kunde und Objekt wählen: dann kommen alle bekannten Türen als Wartung dazu.</p>')
     : groupVisit(sortItems(doors, v), getVGroup(), C).map(g => (g.h ? `<h3 class="pair-h vg-h lvl${g.lvl}">${esc(g.h)} <span class="muted small">${g.n}</span></h3>` : '') + g.rows.map(([r]) => rowM(r)).join('')).join('');
-  $app.innerHTML = `
+  const html = `
     <header class="bar">
       <button class="icon-btn" data-act="toHome" aria-label="Übersicht">‹</button>
       <div class="bar-title"><span class="small muted block">${esc(v.datum || '')} · ${esc(visitKunden(v))}</span>${esc(visitTitle(v))}</div>
@@ -2311,6 +2320,8 @@ async function renderVisit() {
       ${selMode ? '<div class="sel-space"></div>' : ''}
     </main>
     ${selBar()}`;
+  if (seq !== visitSeq) return; // inzwischen neu gezeichnet: nicht mit älterem Stand überschreiben
+  $app.innerHTML = html;
 }
 // Tür im Termin antippen: mit Wartung zum Protokoll, sonst zur Tür
 async function rowOpen(gid, v = visit) {
@@ -4461,7 +4472,8 @@ document.addEventListener('click', async (e) => {
   const zimg = e.target.closest('.gdoc img[data-zoom]');
   if (zimg) return openZoom(zimg);
   if (e.target.closest('.col-rs')) return; // Ziehgriff am Spaltenrand sortiert nicht
-  if (e.target.closest('.sel-in, .sel-cb, td.cb')) { if (e.target.matches('td.cb, .sel-cb')) { const i = e.target.querySelector('input'); if (i) { i.checked = !i.checked; i.dispatchEvent(new Event('input', { bubbles: true })); } } return; }
+  // Auswahlkästchen: ein Label schaltet sein Kästchen selbst um (nicht zusätzlich von Hand, sonst hebt es sich auf)
+  if (e.target.closest('.sel-in, .sel-cb, td.cb')) { if (e.target.matches('td.cb')) { const i = e.target.querySelector('input'); if (i) { i.checked = !i.checked; i.dispatchEvent(new Event('input', { bubbles: true })); } } return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
@@ -4611,8 +4623,14 @@ document.addEventListener('click', async (e) => {
     case 'copyAll': return copyAllFromLast();
     case 'newVisit': { const v = await newVisit(); return (location.hash = `#/t/${v.id}/edit`); }
     case 'rowOpen': return rowOpen(b.dataset.id);
-    case 'todoTick': { await todoTick(b.dataset.id); if (/^#\/t\//.test(location.hash)) return rerenderVisitKeep(); return; }
-    case 'pinTick': return todoSetDone(b.dataset.id, true, b.dataset.gid);
+    case 'todoTick': {
+      // Sofort zeigen, dann speichern und neu zeichnen
+      const on = !b.classList.contains('on');
+      document.querySelectorAll(`.vt-cb[data-act="todoTick"][data-id="${b.dataset.id}"]`).forEach(x => { x.classList.toggle('on', on); x.setAttribute('aria-checked', on); x.textContent = on ? '✓' : ''; });
+      b.closest('.vt-sub')?.querySelector('.vt-txt')?.classList.toggle('done', on);
+      await todoTick(b.dataset.id, on); if (/^#\/t\//.test(location.hash)) return rerenderVisitKeep(); return;
+    }
+    case 'pinTick': { if (b.classList.contains('on')) return; b.classList.add('on'); b.textContent = '✓'; return todoSetDone(b.dataset.id, true, b.dataset.gid); }
     case 'todoEdit': { closeJump(); const t = await db.get('aufgaben', b.dataset.id); return t && todoSheet(t.visitId, { id: t.id }); }
     case 'vTodoNew': { closeJump(); if (visit) await saveVisit(); return todoSheet(b.dataset.id || visit?.id); }
     case 'vAddTodo': closeJump(); return visit && todoSheet(visit.id, { gid: b.dataset.id });
@@ -5038,6 +5056,7 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
 }
 
 async function renderVisitDesk() {
+  const seq = ++visitSeq;
   const v = ensurePairs(visit), V = await visitView(v), { doors, loose, one, multi, showAll } = V;
   const colW = settings.get('colW2', {}) || {};
   const dups = dupSet(V.R.doors), q = visitQuery.trim(), C = await groupCtx();
@@ -5066,7 +5085,7 @@ async function renderVisitDesk() {
   };
   const cols = [['nr0', '#', 'num'], ['kind', 'Tor / Tür'], ['standort', 'Standort / Lage'], ['nr', 'Nr.'], ['typ', 'Typ'], ['hersteller', 'Hersteller'], ['bj', 'Bj.', 'num'], ...(showAll ? [['pair', 'Kunde · Objekt']] : []), ['status', 'Wartung · Protokoll'], ['wartung', '✓', 'wcb'], ['maengel', 'Mängel', 'num'], ['weitere', 'Weitere Aufgaben · 📌']];
   const nC = cols.length + 2;
-  $app.innerHTML = `
+  const html = `
     <header class="bar dk-tb">
       <button class="tb-btn icon" data-act="toHome" title="Übersicht">‹</button>
       <div class="bar-title"><span class="t">${esc(visitTitle(v))}</span><span class="sub">${esc(v.datum || '')}${visitKunden(v) ? ' · ' + esc(visitKunden(v)) : ''}</span></div>
@@ -5100,6 +5119,8 @@ async function renderVisitDesk() {
       ${loose.length && !q ? `<section class="dk-panel"><h3 class="dk-h">Allgemein <span class="muted">${loose.length}</span></h3><div class="vt-item loose">${loose.map(todoLine).join('')}</div></section>` : ''}
     </main>
     ${selBar()}`;
+  if (seq !== visitSeq) return; // inzwischen neu gezeichnet: nicht mit älterem Stand überschreiben
+  $app.innerHTML = html;
 }
 
 // Prüfzeile als Tabellenzeile: Text | o.B. B. n.v. | Notiz. Bei B. klappt darunter die Mangelbeschreibung auf.
