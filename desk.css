@@ -8,7 +8,8 @@ html.desk {
   --nav-w: 236px;
 }
 html.desk[data-size="gross"] { --fs: 15px; --tap: 34px; }
-html.desk[data-theme="dunkel"] { --bg: #0e1117; --card: #161b22; --line: #2b323c; --muted: #9aa4b2; --nav: #11151b; --hover: #1d2430; }
+@media screen { html.desk[data-theme="dunkel"] { --bg: #0e1117; --card: #161b22; --line: #2b323c; --muted: #9aa4b2; --nav: #11151b; --hover: #1d2430; } }
+@media screen and (prefers-color-scheme: dark) { html.desk[data-theme="auto"] { --bg: #0e1117; --card: #161b22; --line: #2b323c; --muted: #9aa4b2; --nav: #11151b; --hover: #1d2430; } }
 html.desk[data-theme="sonne"] { --bg: #fff; --nav: #fff; --hover: #eee; }
 html.desk body { font: var(--fs)/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-left: var(--nav-w); }
 

@@ -45,9 +45,9 @@ const settings = {
 };
 
 // ---------- Darstellung (Hell / Dunkel / Sonne) & Schriftgröße ----------
-const THEMES = ['hell', 'sonne', 'dunkel'];
+const THEMES = ['auto', 'hell', 'sonne', 'dunkel']; // auto = hell oder dunkel wie im System eingestellt
 function applyLook() {
-  document.documentElement.dataset.theme = settings.get('theme', 'hell');
+  document.documentElement.dataset.theme = settings.get('theme', 'auto');
   document.documentElement.dataset.size = settings.get('size', 'normal');
 }
 applyLook();
@@ -480,7 +480,7 @@ async function renderHome() {
       <a class="icon-btn as-a" href="#/handbuch" aria-label="Handbuch öffnen" title="Feldhandbuch">📖</a>
       <button class="icon-btn" data-act="size" aria-label="Schriftgröße">A<small>A</small></button>
       <button class="icon-btn lang-btn" data-act="lang" aria-label="Sprache">${LANG === 'en' ? 'DE' : 'EN'}</button>
-      <button class="icon-btn" data-act="theme" aria-label="Darstellung">${{ hell: '☀︎', sonne: '◐', dunkel: '☾' }[settings.get('theme', 'hell')]}</button>
+      <button class="icon-btn" data-act="theme" aria-label="Darstellung">${{ auto: '<small>Auto</small>', hell: '☀︎', sonne: '◐', dunkel: '☾' }[settings.get('theme', 'auto')]}</button>
     </header>
     <main class="home">
       ${resume ? `
@@ -4470,7 +4470,7 @@ document.addEventListener('click', async (e) => {
     case 'newKind': closeJump(); return newInspection();
     case 'open': return (location.hash = `#/p/${b.dataset.id}`);
     case 'fromGate': return fromGate(b.dataset.id);
-    case 'theme': { const t = settings.get('theme', 'hell'); settings.set('theme', THEMES[(THEMES.indexOf(t) + 1) % THEMES.length]); applyLook(); return route(); }
+    case 'theme': { const t = settings.get('theme', 'auto'); settings.set('theme', THEMES[(THEMES.indexOf(t) + 1) % THEMES.length]); applyLook(); return route(); }
     case 'size': { settings.set('size', settings.get('size', 'normal') === 'normal' ? 'gross' : 'normal'); return applyLook(); }
     case 'viewEdit': return (location.hash = `#/p/${insp.id}/0`);
     case 'viewShow': await saveNow(); return (location.hash = `#/p/${insp.id}/v`);
@@ -4984,7 +4984,7 @@ async function renderNav() {
     <div class="dn-foot">
       <a class="tb-btn sm ${isGuide(h) ? 'on' : ''}" href="#/handbuch" title="Feldhandbuch">📖 Handbuch</a>
       <button class="tb-btn sm" data-act="lang" title="Sprache">${LANG === 'en' ? 'DE' : 'EN'}</button>
-      <button class="tb-btn sm" data-act="theme" title="Darstellung">${{ hell: '☀︎', sonne: '◐', dunkel: '☾' }[settings.get('theme', 'hell')]}</button>
+      <button class="tb-btn sm" data-act="theme" title="Darstellung">${{ auto: '<small>Auto</small>', hell: '☀︎', sonne: '◐', dunkel: '☾' }[settings.get('theme', 'auto')]}</button>
       <button class="tb-btn sm" data-act="size" title="Schriftgröße">A<small>A</small></button>
       <button class="tb-btn sm" data-act="keys" title="Tastenkürzel">?</button>
     </div>`;
