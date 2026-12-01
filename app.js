@@ -1381,7 +1381,7 @@ async function upsertMasterData() {
   await saveGate(g, { last: true });
 }
 
-const strip = ({ id, createdAt, updatedAt, customerId, kundenIds, intNote, ...rest }) => rest;
+const strip = ({ id, createdAt, updatedAt, customerId, kundenIds, intNote, mergedFrom, etageAlias, ...rest }) => rest;
 async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
   const g = await db.get('gates', gateId);
   const site = await db.get('sites', g.siteId) || {};
@@ -1629,6 +1629,246 @@ async function askDelete(kind, id) {
   sheet.classList.add('show');
 }
 
+// ---------- Zusammenführen ----------
+// Zwei Objekte (oder zwei Kunden) sind in Wirklichkeit dasselbe: alles, was am aufgelösten Eintrag hängt, wechselt zum
+// bleibenden. Objekt: Türen/Tore, Termine, Protokolle, Etagen und Pläne. Kunde: Objekte, Türen/Tore, Termine, Protokolle.
+// Unterschriebene Protokolle behalten ihre Kopfdaten (so wie sie unterschrieben wurden), offene bekommen die neuen.
+// Der bleibende Eintrag merkt sich die alte id (mergedFrom). Kommt sie über „Termin empfangen“ oder eine Sicherung
+// wieder herein, wird sie gleich wieder umgehängt (reconcileMerges).
+const MERGE_META = new Set(['id', 'createdAt', 'updatedAt', 'customerId', 'kundenIds', 'etagen', 'intNote', 'log', 'mergedFrom', 'etageAlias']);
+const MERGE_EXTRA = { ansprech: 'Ansprechpartner', tel: 'Telefon', email: 'E-Mail' };
+const mergeLabel = (kind, r) => kind === 'site' ? sname(r) : (r?.name || 'Kunde ohne Namen');
+const canonStr = (o) => JSON.stringify(Object.entries(o || {}).filter(([, v]) => v != null && v !== '').sort());
+const mergeSnap = (r) => Object.fromEntries(Object.entries(r || {}).filter(([k]) => !MERGE_META.has(k)));
+// Felder, die im Fenster zur Wahl stehen (beide Seiten gefüllt und verschieden)
+function mergeDiffs(kind, a, b) {
+  const tf = TEMPLATE_TORE.header.find(x => x.id === (kind === 'site' ? 'objekt' : 'kunde')).fields;
+  const keys = uniq([...tf.map(f => f.key), ...Object.keys(MERGE_EXTRA)]);
+  return keys.map(k => ({ key: k, label: tf.find(f => f.key === k)?.label || MERGE_EXTRA[k], a: String(a[k] ?? '').trim(), b: String(b[k] ?? '').trim() }))
+    .filter(f => f.a && f.b && normTxt(f.a) !== normTxt(f.b));
+}
+// Etagen von D zu K: gleichnamige Etagen werden eine (der Plan kommt mit, wenn K dort noch keinen hat).
+// Haben beide einen Plan, bleiben es zwei Etagen, die von D heißt dann „EG (Objektname)“.
+function mergeFloors(K, D) {
+  const norm = (n) => normTxt(n).replace(/[\s.]/g, '');
+  const fl = floorsOf(K), alias = {};
+  for (const f of floorsOf(D)) {
+    const same = fl.find(x => norm(x.name) === norm(f.name));
+    if (same && !(same.map && f.map)) { alias[f.id] = same.id; if (!same.map && f.map) same.map = f.map; continue; }
+    const nf = { ...f, name: same ? `${f.name} (${sname(D)})` : f.name }, r = floorRank(f.name);
+    const at = r == null ? -1 : fl.findIndex(x => (floorRank(x.name) ?? Infinity) > r);
+    at < 0 ? fl.push(nf) : fl.splice(at, 0, nf);
+  }
+  fl.forEach((x, k) => { x.order = k; });
+  K.etagen = fl;
+  return alias;
+}
+// Was wechselt beim Zusammenführen? (für die Zusammenfassung vor dem Bestätigen)
+function mergeCount(kind, id, R) {
+  const key = kind === 'site' ? 'siteId' : 'customerId', st = R.sById.get(id);
+  return {
+    sites: kind === 'customer' ? R.sites.filter(s => s.customerId === id || (s.kundenIds || []).includes(id)).length : 0,
+    gates: R.gates.filter(g => g[key] === id).length,
+    visits: R.visits.filter(v => pairsOf(v).some(p => p[key] === id) || v[key] === id).length,
+    inspections: R.inspections.filter(i => i[key] === id).length,
+    floors: kind === 'site' ? floorsOf(st).length : 0,
+    plans: kind === 'site' ? floorsOf(st).filter(f => f.map).length : 0,
+  };
+}
+const countText = (c) => [
+  c.sites && `${c.sites} ${c.sites === 1 ? 'Objekt' : 'Objekte'}`, c.gates && nDoors(c.gates),
+  c.visits && `${c.visits} ${c.visits === 1 ? 'Termin' : 'Termine'}`, c.inspections && `${c.inspections} ${c.inspections === 1 ? 'Protokoll' : 'Protokolle'}`,
+  c.floors && `${c.floors} ${c.floors === 1 ? 'Etage' : 'Etagen'}`, c.plans && `${c.plans} ${c.plans === 1 ? 'Plan' : 'Pläne'}`].filter(Boolean).join(', ');
+
+// Das eigentliche Umhängen. picks: gewählte Feldwerte für den bleibenden Eintrag (oder null).
+// Läuft auch ohne D (D schon gelöscht, nur noch Verweise darauf übrig).
+async function mergeRecords(kind, keepId, dropId, picks = null) {
+  if (!keepId || !dropId || keepId === dropId) return;
+  const isSite = kind === 'site', store = isSite ? 'sites' : 'customers', key = isSite ? 'siteId' : 'customerId', head = isSite ? 'objekt' : 'kunde';
+  const K = await db.get(store, keepId); if (!K) return;
+  const D = await db.get(store, dropId);
+  const fromName = D ? mergeLabel(kind, D) : 'früherer Eintrag';
+  if (D) {
+    for (const [k, v] of Object.entries(D)) if (!MERGE_META.has(k) && (K[k] == null || K[k] === '')) K[k] = v;
+    if (picks) Object.assign(K, picks);
+    if (D.intNote && D.intNote !== K.intNote) K.intNote = [K.intNote, D.intNote].filter(Boolean).join('\n\n');
+    if (isSite) {
+      K.customerId ||= D.customerId;
+      K.kundenIds = uniq([...(K.kundenIds || []), ...(D.kundenIds || []), D.customerId]);
+      const alias = mergeFloors(K, D), ea = { ...(K.etageAlias || {}), ...alias };
+      for (const [o, n] of Object.entries(D.etageAlias || {})) ea[o] = alias[n] || n;
+      if (Object.keys(ea).length) K.etageAlias = ea;
+    }
+  }
+  K.mergedFrom = uniq([...(K.mergedFrom || []), dropId, ...(D?.mergedFrom || [])]).filter(x => x !== keepId);
+  await db.put(store, K);
+  const toName = mergeLabel(kind, K), snap = mergeSnap(K);
+  const E = (id) => (isSite && id && K.etageAlias?.[id]) || id;
+  const src = isSite ? 'Objekte zusammengeführt' : 'Kunden zusammengeführt';
+
+  for (const g of await db.all('gates')) {
+    let ch = false;
+    if (g[key] === dropId) { logDoor(g, [{ field: isSite ? 'Objekt' : 'Kunde', from: fromName, to: toName }], src); g[key] = keepId; ch = true; }
+    if (isSite && g.siteId === keepId) {
+      if (g.etageId && E(g.etageId) !== g.etageId) { g.etageId = E(g.etageId); ch = true; }
+      if (g.pos?.etageId && E(g.pos.etageId) !== g.pos.etageId) { g.pos = { ...g.pos, etageId: E(g.pos.etageId) }; ch = true; }
+    }
+    if (ch) await db.put('gates', g);
+  }
+  if (!isSite) for (const s of await db.all('sites')) {
+    if (s.customerId !== dropId && !(s.kundenIds || []).includes(dropId)) continue;
+    if (s.customerId === dropId) s.customerId = keepId;
+    if (s.kundenIds) s.kundenIds = uniq(s.kundenIds.map(k => k === dropId ? keepId : k));
+    await db.put('sites', s);
+  }
+  const its = await db.all('inspections');
+  for (const i of its) {
+    let ch = false;
+    if (i[key] === dropId) { i[key] = keepId; ch = true; }
+    // Offene Protokolle zeigen die (evtl. ergänzten) Angaben des bleibenden Eintrags
+    if (i[key] === keepId && i.status !== 'done' && D && canonStr(i.header?.[head]) !== canonStr(snap)) { i.header ||= {}; i.header[head] = structuredClone(snap); ch = true; }
+    if (isSite && i.siteId === keepId && i.etageId && E(i.etageId) !== i.etageId) { i.etageId = E(i.etageId); ch = true; }
+    if (ch) await db.put('inspections', i);
+  }
+  for (const v of await db.all('visits')) {
+    if (!(v.pairs || []).some(p => p[key] === dropId || (D && p[key] === keepId && canonStr(p[head]) !== canonStr(snap))) && v[key] !== dropId) continue;
+    ensurePairs(v);
+    v.pairs.forEach(p => { if (p[key] === dropId) p[key] = keepId; if (p[key] === keepId) p[head] = structuredClone(snap); });
+    // Wurden dadurch zwei Paare gleich (gleicher Kunde, gleiches Objekt), werden sie eins
+    const seen = new Map(), repl = {};
+    v.pairs = v.pairs.filter(p => { const k = `${p.customerId}|${p.siteId}`; if (seen.has(k)) { repl[p.id] = seen.get(k); return false; } seen.set(k, p.id); return true; });
+    for (const i of its) if (i.visitId === v.id && repl[i.pairId]) { i.pairId = repl[i.pairId]; await db.put('inspections', i); }
+    ensurePairs(v);
+    Object.assign(v, { customerId: v.pairs[0].customerId, siteId: v.pairs[0].siteId, kunde: v.pairs[0].kunde, objekt: v.pairs[0].objekt });
+    await db.put('visits', v);
+  }
+  if (isSite) for (const ph of await db.all('photos')) {
+    if (ph.planSite !== dropId && !(ph.planSite === keepId && ph.planEtage && E(ph.planEtage) !== ph.planEtage)) continue;
+    ph.planSite = keepId; if (ph.planEtage) ph.planEtage = E(ph.planEtage);
+    await db.putRaw('photos', ph);
+  }
+  if (D) await db.del(store, dropId);
+}
+// Nach „Termin empfangen“ / „Sicherung einspielen“: alte, schon zusammengeführte Einträge wieder umhängen.
+// snap: die zusammengeführten Einträge von vor dem Einspielen (falls eine ältere Fassung darübergeschrieben wurde).
+async function mergeMemory() {
+  const out = [];
+  for (const store of ['customers', 'sites']) for (const r of await db.all(store)) if (r.mergedFrom?.length) out.push([store, r]);
+  return out;
+}
+async function reconcileMerges(snap = []) {
+  for (const [store, old] of snap) {
+    const cur = await db.get(store, old.id); if (!cur) continue;
+    if (old.mergedFrom.every(x => (cur.mergedFrom || []).includes(x))) continue;
+    cur.mergedFrom = uniq([...(cur.mergedFrom || []), ...old.mergedFrom]);
+    if (store === 'sites') {
+      if (old.etageAlias) cur.etageAlias = { ...old.etageAlias, ...(cur.etageAlias || {}) };
+      const have = new Set((cur.etagen || []).map(f => f.id));
+      cur.etagen = [...(cur.etagen || []), ...(old.etagen || []).filter(f => !have.has(f.id))];
+    }
+    await db.put(store, cur);
+  }
+  const R = await regData();
+  if (!R.sites.some(s => s.mergedFrom?.length) && !R.custs.some(c => c.mergedFrom?.length)) return;
+  const planSites = new Set((await db.all('photos')).map(ph => ph.planSite).filter(Boolean));
+  const used = (key, id) => R.gates.some(g => g[key] === id) || R.inspections.some(i => i[key] === id) || R.visits.some(v => v[key] === id || (v.pairs || []).some(p => p[key] === id))
+    || (key === 'customerId' ? R.sites.some(s => s.customerId === id || (s.kundenIds || []).includes(id)) : planSites.has(id));
+  for (const [kind, list, by, key] of [['site', R.sites, R.sById, 'siteId'], ['customer', R.custs, R.cById, 'customerId']])
+    for (const K of list) for (const old of K.mergedFrom || []) if (by.has(old) || used(key, old)) await mergeRecords(kind, K.id, old);
+}
+
+// Fenster: 1. den anderen Eintrag suchen, 2. wählen, was bleibt, 3. bestätigen
+let mg = null;
+async function openMerge(kind, id) {
+  await flushReg(); await ckChain;
+  const R = await regData();
+  const me = kind === 'site' ? R.sById.get(id) : R.cById.get(id); if (!me) return;
+  mg = { kind, a: id, b: null, R };
+  const noun = kind === 'site' ? 'Objekt' : 'Kunde';
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">${noun} zusammenführen</h2>
+    <p class="muted small">${kind === 'site' ? 'Welches andere Objekt ist dasselbe wie' : 'Welcher andere Kunde ist derselbe wie'} <b>${esc(mergeLabel(kind, me))}</b>? Im nächsten Schritt wählen Sie, welcher Eintrag bleibt.</p>
+    <input class="field" id="mgSearch" placeholder="${kind === 'site' ? 'Objekt suchen: Name, Straße, Ort …' : 'Kunde suchen: Name, Ort …'}" autocomplete="off">
+    <div id="mgList" class="kp-list"></div>
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+  drawMg('');
+  setTimeout(() => document.getElementById('mgSearch')?.focus(), 50);
+}
+function drawMg(q) {
+  const box = document.getElementById('mgList'); if (!box || !mg) return;
+  const { kind, R, a } = mg, me = kind === 'site' ? R.sById.get(a) : R.cById.get(a);
+  const parts = (r) => kind === 'site' ? [r.name, r.strasse, r.plzOrt, ...kundenAt(r, R.gates).map(k => R.cById.get(k)?.name)] : [r.name, r.zusatz, r.strasse, r.plzOrt];
+  const pool = (kind === 'site' ? R.sites.filter(s => hasName(s) || R.gates.some(g => g.siteId === s.id)) : R.custs.filter(c => c.name || R.gates.some(g => g.customerId === c.id))).filter(r => r.id !== a);
+  // Ohne Suchtext zuerst die, deren Name ähnlich klingt
+  const first = normTxt((me.name || me.strasse || '').split(/[\s,]+/)[0] || '');
+  const hits = (q.trim() ? pool.filter(r => txtHit(q, parts(r))) : pool)
+    .sort((x, y) => (q.trim() ? 0 : (normTxt(parts(y).join(' ')).includes(first) && first.length > 2) - (normTxt(parts(x).join(' ')).includes(first) && first.length > 2)) || mergeLabel(kind, x).localeCompare(mergeLabel(kind, y), 'de'))
+    .slice(0, 12);
+  box.innerHTML = hits.map(r => `<button class="list-row" data-act="mgPick" data-id="${r.id}"><span><strong>${esc(mergeLabel(kind, r))}</strong><br>
+      <span class="muted small">${esc([kind === 'site' ? r.plzOrt : [r.strasse, r.plzOrt].filter(Boolean).join(', '), countText(mergeCount(kind, r.id, R))].filter(Boolean).join(' · '))}</span></span><span class="chev">›</span></button>`).join('')
+    || `<p class="muted small">${q.trim() ? 'Nichts gefunden.' : 'Es gibt keinen anderen Eintrag.'}</p>`;
+}
+function mgPick(bid) {
+  const { kind, R, a } = mg, by = kind === 'site' ? R.sById : R.cById;
+  mg.b = bid; mg.keep = 'a'; mg.picks = {};
+  // Vorschlag: es bleibt der Eintrag, an dem mehr hängt
+  const ca = mergeCount(kind, a, R), cb = mergeCount(kind, bid, R), w = (c) => c.gates * 3 + c.inspections + c.visits + c.sites * 2 + c.floors;
+  if (w(cb) > w(ca)) mg.keep = 'b';
+  mg.diffs = mergeDiffs(kind, by.get(a), by.get(bid));
+  mg.diffs.forEach(f => { mg.picks[f.key] = mg.keep; });
+  drawMergeSheet();
+}
+function drawMergeSheet() {
+  const { kind, R, a, b, keep, picks, diffs } = mg, by = kind === 'site' ? R.sById : R.cById;
+  const A = by.get(a), B = by.get(b), noun = kind === 'site' ? 'Objekt' : 'Kunde';
+  const K = keep === 'a' ? A : B, D = keep === 'a' ? B : A, cD = mergeCount(kind, D.id, R);
+  const opt = (side, r) => { const c = mergeCount(kind, r.id, R); return `<button class="mg-opt ${keep === side ? 'on' : ''}" data-act="mgKeep" data-v="${side}">
+      <span class="mg-tag">${keep === side ? '✓ bleibt' : 'wird aufgelöst'}</span><strong>${esc(mergeLabel(kind, r))}</strong>
+      <span class="muted small">${esc([kind === 'site' ? r.plzOrt : [r.strasse, r.plzOrt].filter(Boolean).join(', '), countText(c) || 'nichts zugeordnet'].filter(Boolean).join(' · '))}</span></button>`; };
+  const fill = (kind === 'site' ? TEMPLATE_TORE.header.find(x => x.id === 'objekt') : TEMPLATE_TORE.header.find(x => x.id === 'kunde')).fields
+    .filter(f => !String(K[f.key] ?? '').trim() && String(D[f.key] ?? '').trim()).map(f => f.label);
+  const fRow = (f) => `<div class="mg-field"><span class="lbl">${esc(f.label)}</span><div class="mg-vals">
+      ${['a', 'b'].map(s => `<button class="chip ${picks[f.key] === s ? 'on' : ''}" data-act="mgField" data-k="${f.key}" data-v="${s}">${esc(f[s])}</button>`).join('')}</div></div>`;
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">${noun} zusammenführen</h2>
+    <p class="lbl">Welcher Eintrag bleibt?</p>
+    <div class="mg-opts">${opt('a', A)}${opt('b', B)}</div>
+    ${diffs.length ? `<p class="lbl">Wo die Angaben verschieden sind: welche gilt?</p>${diffs.map(fRow).join('')}` : ''}
+    ${fill.length ? `<p class="muted small">Beim bleibenden Eintrag leer, daher übernommen: ${esc(fill.join(', '))}.</p>` : ''}
+    <div class="mg-sum">
+      <p><b>„${esc(mergeLabel(kind, D))}“</b> wird aufgelöst.${countText(cD) ? ` Zu „${esc(mergeLabel(kind, K))}“ wechseln: ${esc(countText(cD))}.` : ''}</p>
+      ${kind === 'site' && cD.floors ? '<p class="muted small">Gleichnamige Etagen werden eine. Haben beide Objekte für dieselbe Etage einen Plan, bleiben beide Etagen erhalten.</p>' : ''}
+      <p class="muted small">Jede betroffene Tür und jedes Tor bekommt einen Eintrag im Änderungsprotokoll. Unterschriebene Protokolle bleiben, wie sie unterschrieben wurden.</p>
+    </div>
+    <p class="muted small">Das lässt sich nicht rückgängig machen.</p>
+    <button class="big-btn danger solid" data-act="mgGo">⇆ Jetzt zusammenführen</button>
+    <button class="big-btn" data-act="mgBack">‹ Anderen Eintrag wählen</button>
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+}
+async function mgGo() {
+  const { kind, a, b, keep, picks, diffs } = mg; mg = null;
+  closeJump();
+  const keepId = keep === 'a' ? a : b, dropId = keep === 'a' ? b : a;
+  const values = Object.fromEntries(diffs.map(f => [f.key, f[picks[f.key]]]));
+  if (insp) await saveNow();
+  if (visit) await saveVisit();
+  await mergeRecords(kind, keepId, dropId, values);
+  if (insp) insp = await db.get('inspections', insp.id) || null;
+  if (visit) visit = ensurePairs(await db.get('visits', visit.id)) || null;
+  curDoor = null;
+  buzz([20, 40, 20]);
+  const h = kind === 'site' ? `#/o/${keepId}` : `#/k/${keepId}`;
+  if (location.hash === h) await route(); else location.hash = h;
+  setTimeout(() => snack('Zusammengeführt.'), 250);
+}
+
 // ⋯-Menü: Aktionen direkt dort, wo Termin, Kunde, Objekt oder Tür/Tor angezeigt wird
 async function openMenu(forWhat, id) {
   const del = (kind, kid, label) => `<button class="big-btn danger-row" data-act="askDel" data-kind="${kind}" data-id="${kid}">🗑 ${esc(label)}</button>`;
@@ -1650,11 +1890,11 @@ async function openMenu(forWhat, id) {
     const st = await db.get('sites', id); if (!st) return;
     const c = st.customerId && await db.get('customers', st.customerId);
     title = [st.name, st.strasse].filter(Boolean).join(', ') || 'Objekt';
-    rows = [...(/^#\/o\//.test(location.hash) ? [] : [btn('openSite', st.id, '🏢 Objekt öffnen')]), del('site', st.id, 'Objekt löschen')];
+    rows = [...(/^#\/o\//.test(location.hash) ? [] : [btn('openSite', st.id, '🏢 Objekt öffnen')]), btn('mergeSite', st.id, '⇆ Mit anderem Objekt zusammenführen'), del('site', st.id, 'Objekt löschen')];
   } else if (forWhat === 'customer') {
     const c = await db.get('customers', id); if (!c) return;
     title = c.name || 'Kunde';
-    rows = [...(/^#\/k\//.test(location.hash) ? [] : [go(`#/k/${c.id}`, '👤 Kunde öffnen')]), btn('newSiteFor', c.id, '＋ Objekt für diesen Kunden'), del('customer', c.id, 'Kunde löschen')];
+    rows = [...(/^#\/k\//.test(location.hash) ? [] : [go(`#/k/${c.id}`, '👤 Kunde öffnen')]), btn('newSiteFor', c.id, '＋ Objekt für diesen Kunden'), btn('mergeCustomer', c.id, '⇆ Mit anderem Kunden zusammenführen'), del('customer', c.id, 'Kunde löschen')];
   } else if (forWhat === 'gate') {
     const g = await db.get('gates', id); if (!g) return;
     title = g.standort || g.label || 'Tür / Tor';
@@ -4074,7 +4314,14 @@ document.addEventListener('click', async (e) => {
       return askDelete(b.dataset.kind, b.dataset.id);
     }
     case 'confirmDel': { closeJump(); const p = pendingDelete; pendingDelete = null; await runDelete(p); buzz([20, 40, 20]); await rerenderAfterDelete(p); return setTimeout(() => snack('Gelöscht.'), 250); }
-    case 'cancelDel': pendingDelete = null; return closeJump();
+    case 'cancelDel': pendingDelete = null; mg = null; return closeJump();
+    case 'mergeSite': return openMerge('site', b.dataset.id);
+    case 'mergeCustomer': return openMerge('customer', b.dataset.id);
+    case 'mgPick': return mgPick(b.dataset.id);
+    case 'mgBack': return mg && openMerge(mg.kind, mg.a);
+    case 'mgKeep': { if (!mg) return; const was = mg.keep; mg.keep = b.dataset.v; mg.diffs.forEach(f => { if (mg.picks[f.key] === was) mg.picks[f.key] = mg.keep; }); return drawMergeSheet(); }
+    case 'mgField': if (!mg) return; mg.picks[b.dataset.k] = b.dataset.v; return drawMergeSheet();
+    case 'mgGo': return mg && mgGo();
     case 'pickSite': return pickSite(b.dataset.id);
     case 'pickCustomer': return pickCustomer(b.dataset.id);
     case 'addKnownGate': {
@@ -4178,6 +4425,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'kSearch') { kQuery = t.value; return rerenderKeepFocus(t.id, renderKunden); }
   if (t.id === 'oSearch') { oQuery = t.value; return rerenderKeepFocus(t.id, renderObjekte); }
   if (t.id === 'kpSearch') return drawKp(t.value);
+  if (t.id === 'mgSearch') return drawMg(t.value);
   if (t.id === 'pvFindIn' && PS) { PS.fq = t.value; PS.fIdx = 0; return drawFind(); }
   if (t.dataset.inote) return saveINote(t.dataset.inote, t.value);
   if (t.dataset.flname) { const [sid, fid] = t.dataset.flname.split(':'), val = t.value; flChain = flChain.then(async () => { const st = await db.get('sites', sid); const f = st?.etagen?.find(x => x.id === fid); if (f && val.trim()) { f.name = val.trim(); await db.put('sites', st); } }); return; }
@@ -4627,7 +4875,9 @@ async function confirmRestore() {
   closeJump();
   snack('Sicherung wird eingespielt …');
   try {
+    const mm = await mergeMemory();
     const r = await restoreAll(data);
+    await reconcileMerges(mm);
     await migrateSigned();
     insp = null; tpl = null; visit = null;
     buzz([20, 40, 20]);
@@ -4658,7 +4908,9 @@ async function receiveFile(file) {
       try { const head = await file.slice(0, 200).text(); if (head.includes('"hotz-pruefprotokoll-sicherung"')) data = JSON.parse(await file.text()); } catch { throw new Error('Die Sicherungsdatei ist beschädigt oder unvollständig.'); }
       if (data) { if (!isBackup(data)) throw new Error('Die Sicherungsdatei ist beschädigt oder unvollständig.'); return askRestore(data); }
     }
+    const mm = await mergeMemory();
     const r = await importFile(file);
+    await reconcileMerges(mm);
     await migrateSigned();
     insp = null; tpl = null;
     const parts = [];
