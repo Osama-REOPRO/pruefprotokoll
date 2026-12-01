@@ -334,3 +334,10 @@ html.desk .protocol-nav .dn-foot, html.desk #dknav .dn-foot { margin-top: auto; 
 html.desk .vg-lbl { display: inline-flex; align-items: center; gap: 6px; font-size: .85em; white-space: nowrap; }
 html.desk .vg-lbl select.field { min-height: 30px; padding: 2px 6px; width: auto; }
 html.desk tr.dt-group.vg-h.lvl2 td { padding-left: 28px; background: none; font-size: .92em; }
+
+/* Datensicherung */
+.tb-btn.due { border-color: var(--bad); color: var(--bad); }
+.dk-panel.backup-card { margin-top: 14px; }
+.dk-panel.backup-card p { padding: 0 14px; }
+.dk-panel.backup-card p:first-of-type { margin-top: 10px; }
+.dk-panel.backup-card .backup-btns { display: flex; gap: 8px; padding: 0 14px 12px; }

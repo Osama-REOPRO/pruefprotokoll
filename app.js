@@ -5,6 +5,7 @@ import { printTore } from './print-tore.js';
 import { printTuer } from './print-tuer.js';
 import { LANG, setLang, startI18n } from './i18n.js';
 import { exportVisit, sendFile, importFile, fileName } from './sync.js';
+import { exportAll, backupFileName, isBackup, previewRestore, restoreAll } from './backup.js';
 import { mountPlan, preparePlanImage } from './plan.js';
 import { PDF_U, isPdfFile, openPdf, closePdf, pageSize, renderThumb, guessFloor, mountPdfLayer } from './pdfplan.js';
 import { renderGuide, guideHref, guidePopHTML, openGuideToc, openZoom, closeZoom } from './guide-view.js';
@@ -467,6 +468,7 @@ async function renderHome() {
       ${open.length ? `<section class="card"><h2>Termine</h2>${open.map(visitRow).join('')}</section>` : ''}
       ${done.length ? `<section class="card"><h2>Erledigt</h2>${done.slice(0, 30).map(visitRow).join('')}</section>` : ''}
       ${single.length ? `<section class="card"><h2>Einzelne Prüfungen</h2>${single.slice(0, 30).map(listRow).join('')}</section>` : ''}
+      ${backupCard(all.length + visits.length > 0)}
       `}
       ${!all.length && !visits.length ? `<p class="empty">Noch keine Termine. Im Büro einen Termin anlegen: Kunde, Objekt und die Tore eintragen. Vor Ort dann nur noch die Checkliste.<br><br>Alles wird nur auf diesem Handy gespeichert und funktioniert auch ohne Netz.</p>` : ''}
     </main>`;
@@ -3790,6 +3792,9 @@ document.addEventListener('click', async (e) => {
     case 'menu': return openMenu(b.dataset.for, b.dataset.id);
     case 'keys': return openKeys();
     case 'sendVisit': return sendVisit(b.dataset.id);
+    case 'backupAll': return backupAll();
+    case 'confirmRestore': return confirmRestore();
+    case 'cancelRestore': pendingRestore = null; return closeJump();
     case 'guideClose': { const r = guideReturn; guideReturn = null; if (r && !isGuide(r.hash)) { pendingY = r.y; return (location.hash = r.hash || '#/'); } return (location.hash = '#/'); }
     case 'guideToc': return openGuideToc(sheet);
     case 'zoomClose': return closeZoom();
@@ -4154,6 +4159,7 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
       <div class="bar-title">Übersicht</div>
       <button class="tb-btn primary" data-act="newVisit">＋ Neuer Termin</button>
       <label class="tb-btn">⇅ Termin empfangen<input type="file" accept=".json,application/json" data-import hidden></label>
+      <button class="tb-btn${backupDue(all.length + visits.length > 0) ? ' due' : ''}" data-act="backupAll" title="${esc(backupLast())}">💾 Alles sichern</button>
       ${all.length ? searchBox('homeSearch', homeQuery, 'Tür suchen: Tür-Nr., Standort, Objekt …  ( / )') : ''}
     </header>
     <main class="dk-page">
@@ -4175,7 +4181,8 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
           <td class="nw">${esc(i.datum || '')}</td><td>${esc(u.noun)}</td><td><b>${esc(u.standort || '–')}</b></td><td>${esc(inspTitle(i))}</td>
           <td>${i.status === 'done' ? (m ? `<span class="pill red">${m} Mängel</span>` : '<span class="pill green">o.B.</span>') : '<span class="pill">offen</span>'}</td>
           <td class="acts"><button class="ib" data-act="menu" data-for="item" data-id="${i.id}" title="Mehr">⋯</button></td></tr>`; }).join('')}
-        </tbody></table></section>` : ''}`}
+        </tbody></table></section>` : ''}
+      ${backupCard(all.length + visits.length > 0)}`}
     </main>`;
 }
 
@@ -4279,6 +4286,83 @@ function rowDesk(it) {
   </div>`;
 }
 
+// ---------- Datensicherung: alles in eine Datei, und wieder einspielen ----------
+const BACKUP_DAYS = 7; // danach erinnert die Übersicht ans Sichern
+const fmtDay = (iso) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`; };
+const daysSince = (iso) => Math.floor((Date.now() - new Date(iso).getTime()) / 864e5);
+function backupLast() {
+  const last = settings.get('lastBackup', null);
+  if (!last) return 'Noch nie gesichert.';
+  const n = daysSince(last);
+  return `Letzte Sicherung: ${fmtDay(last)} (${n === 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`}).`;
+}
+const backupDue = (hasData) => { const last = settings.get('lastBackup', null); return hasData && (!last || daysSince(last) >= BACKUP_DAYS); };
+function backupCard(hasData) {
+  if (!hasData) return `<section class="${DESK ? 'dk-panel' : 'card'} backup-card">
+    <h2>💾 Datensicherung</h2>
+    <p class="muted small">Neues Gerät? Eine Sicherung von einem anderen Gerät hier einspielen, dann ist alles wieder da.</p>
+    <div class="backup-btns"><label class="${DESK ? 'tb-btn' : 'big-btn'}">↺ Sicherung einspielen<input type="file" accept=".json,application/json" data-import hidden></label></div>
+  </section>`;
+  const due = backupDue(true);
+  return `<section class="${DESK ? 'dk-panel' : 'card'} backup-card${due ? ' due' : ''}">
+    <h2>💾 Datensicherung</h2>
+    <p class="${due ? 'red' : 'muted'} small"><span>${esc(backupLast())}</span>${due ? ' <span>Bitte regelmäßig sichern: die Daten liegen nur auf diesem Gerät.</span>' : ''}</p>
+    <p class="muted small">Eine Datei mit allem: Kunden, Objekte, Türen und Tore, Termine, Protokolle, Fotos und Etagenpläne. Am besten in iCloud, Google Drive, OneDrive oder per Mail an sich selbst ablegen.</p>
+    <div class="backup-btns">
+      <button class="${DESK ? 'tb-btn primary' : 'big-btn primary'}" data-act="backupAll">💾 Alles sichern</button>
+      <label class="${DESK ? 'tb-btn' : 'big-btn'}">↺ Sicherung einspielen<input type="file" accept=".json,application/json" data-import hidden></label>
+    </div>
+  </section>`;
+}
+async function backupAll() {
+  closeJump();
+  if (insp) await saveNow();
+  if (visit) await saveVisit();
+  snack('Sicherung wird erstellt …');
+  try {
+    const { blob, counts } = await exportAll();
+    const r = await sendFile(blob, backupFileName());
+    if (r === 'cancelled') return snack('Sicherung abgebrochen, nichts gespeichert.');
+    settings.set('lastBackup', new Date().toISOString());
+    const mb = blob.size < 1048576 ? `${Math.max(1, Math.round(blob.size / 1024))} KB` : `${(blob.size / 1048576).toFixed(blob.size < 10485760 ? 1 : 0).replace('.', ',')} MB`;
+    snack(`Gesichert: ${counts.visits} Termine, ${counts.gates} Türen und Tore, ${counts.inspections} Protokolle, ${counts.photos} Fotos und Pläne (${mb}).`);
+    if (/^#\/?$/.test(location.hash) || !location.hash) route();
+  } catch (e) { snack('Sichern ging nicht: ' + e.message); }
+}
+let pendingRestore = null;
+async function askRestore(data) {
+  const pv = await previewRestore(data);
+  pendingRestore = data;
+  const rows = [['customers', 'Kunden'], ['sites', 'Objekte'], ['gates', 'Türen und Tore'], ['visits', 'Termine'], ['inspections', 'Protokolle'], ['photos', 'Fotos und Pläne']];
+  const changes = rows.reduce((n, [k]) => n + pv[k].add + pv[k].upd, 0);
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">Sicherung einspielen?</h2>
+    <p class="muted small">Sicherung vom ${esc(data.exportedAt ? fmtDay(data.exportedAt) : '?')}</p>
+    <table class="restore-tbl"><thead><tr><th></th><th class="num">in der Datei</th><th class="num">neu</th><th class="num">neuer</th></tr></thead><tbody>
+      ${rows.map(([k, label]) => `<tr><td>${label}</td><td class="num">${pv[k].total}</td><td class="num">${pv[k].add || ''}</td><td class="num">${pv[k].upd || ''}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="muted small">Es wird nichts gelöscht. Was auf diesem Gerät neuer ist, bleibt so, wie es ist.</p>
+    ${changes ? `<button class="big-btn primary" data-act="confirmRestore">↺ Einspielen (${changes} Datensätze)</button>` : '<p><b>Alles schon aktuell, nichts einzuspielen.</b></p>'}
+    <button class="big-btn" data-act="cancelRestore">${changes ? 'Abbrechen' : 'Schließen'}</button>
+  </div>`;
+  sheet.classList.add('show');
+}
+async function confirmRestore() {
+  const data = pendingRestore; pendingRestore = null;
+  if (!data) return closeJump();
+  closeJump();
+  snack('Sicherung wird eingespielt …');
+  try {
+    const r = await restoreAll(data);
+    insp = null; tpl = null; visit = null;
+    buzz([20, 40, 20]);
+    if (location.hash === '#/' || !location.hash) await route(); else location.hash = '#/';
+    setTimeout(() => snack(`Eingespielt: ${r.added} neu, ${r.updated} aktualisiert.${r.keptLocal ? ` ${r.keptLocal} × war hier neuer und bleibt.` : ''}`), 300);
+  } catch (e) { snack('Einspielen ging nicht: ' + e.message); }
+}
+
 // ---------- Termin senden / empfangen ----------
 async function sendVisit(id) {
   closeJump();
@@ -4295,6 +4379,12 @@ async function receiveFile(file) {
   try {
     if (insp) await saveNow();
     if (visit) await saveVisit();
+    // Vollständige Sicherung? Dann erst zeigen, was drinsteckt, und nachfragen
+    if (file.size > 0) {
+      let data = null;
+      try { const head = await file.slice(0, 200).text(); if (head.includes('"hotz-pruefprotokoll-sicherung"')) data = JSON.parse(await file.text()); } catch { throw new Error('Die Sicherungsdatei ist beschädigt oder unvollständig.'); }
+      if (data) { if (!isBackup(data)) throw new Error('Die Sicherungsdatei ist beschädigt oder unvollständig.'); return askRestore(data); }
+    }
     const r = await importFile(file);
     insp = null; tpl = null;
     const parts = [];
