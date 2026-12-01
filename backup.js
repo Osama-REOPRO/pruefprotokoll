@@ -1,5 +1,5 @@
 // Datensicherung: alles, was in der App gespeichert ist, in eine Datei.
-// Kunden, Objekte, Türen und Tore, Termine, Protokolle, Fotos, Etagenpläne (Bild und PDF)
+// Kunden, Objekte, Türen und Tore, Termine und ihre Aufgaben, Protokolle, Fotos, Etagenpläne (Bild und PDF)
 // und die eigenen Einstellungen (Name und Unterschrift des Prüfers, Darstellung).
 // Die Datei wird Stück für Stück gebaut (Blob aus Teilen), damit auch viele Fotos nicht als ein riesiger Text
 // im Speicher liegen müssen.
@@ -10,7 +10,7 @@ import { db } from './db.js';
 
 export const BACKUP_FORMAT = 'hotz-pruefprotokoll-sicherung';
 // Reihenfolge beim Einspielen: erst Stammdaten, dann Fotos, dann Protokolle und Termine
-const STORES = ['customers', 'sites', 'gates', 'photos', 'inspections', 'visits'];
+const STORES = ['customers', 'sites', 'gates', 'photos', 'inspections', 'visits', 'aufgaben'];
 // Einstellungen, die mitgesichert werden ('last' = zuletzt offene Stelle, gehört nur zu diesem Gerät)
 const SETTING_KEYS = ['techName', 'techSig', 'rememberSig', 'theme', 'size', 'lang', 'visitSort', 'visitGroup', 'doorFilter', 'colW', 'planList', 'planListOther'];
 
