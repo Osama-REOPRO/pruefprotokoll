@@ -1056,12 +1056,55 @@ function renderSection(sec) {
         <button class="tool clr" data-act="clearSec" data-step="${step}" ${secHasData(step) ? '' : 'disabled'} title="Alle Häkchen, Notizen und Fotos dieses Abschnitts entfernen">⌫ Leeren</button>
       </div>
       </div>
+      ${colHead(sec)}
       ${sec.items.map(rowHTML).join('')}
       ${checkBtn()}
     </main>
     ${bottomBar('Weiter ›')}`)) return;
   hydrateThumbs();
   kbIdx = -1;
+}
+
+// Knöpfe über den Spalten: ganzen Abschnitt auf o.B. / B. / n.v. setzen, nochmal = alle wieder leer
+function colHead(sec) {
+  const items = sec.items.filter(isCheck);
+  if (items.length < 2) return '';
+  const i = tpl.sections.indexOf(sec) + 1;
+  const btns = (tpl.states || ['ok', 'b']).map(v => { const [cls, icon, txt] = STATE_BTN[v];
+    const on = items.every(it => insp.answers[it.id]?.s === v);
+    return `<button class="${cls} ${on ? 'on' : ''}" data-act="colSet" data-step="${i}" data-v="${v}" aria-pressed="${on}" title="${on ? `Alle wieder leeren` : `Alle Punkte dieses Abschnitts auf ${txt}`}"><b>${icon}</b> ${DESK ? '' : 'alle '}${txt}</button>`; }).join('');
+  return `<div class="col-head" id="ch-${sec.id}"><span class="ch-lbl">${DESK ? 'Ganze Spalte' : 'Ganzen Abschnitt setzen'}</span><div class="ch-st seg2 n${(tpl.states || ['ok', 'b']).length}" role="group">${btns}</div><span></span></div>`;
+}
+function refreshColHead(id) {
+  const sec = tpl.sections.find(x => x.items.some(it => it.id === id));
+  const el = sec && document.getElementById('ch-' + sec.id);
+  if (el) el.outerHTML = colHead(sec);
+}
+function colSet(i, v) {
+  const sec = tpl.sections[i - 1]; if (!sec) return;
+  const items = sec.items.filter(isCheck);
+  const before = Object.fromEntries(items.map(it => [it.id, structuredClone(insp.answers[it.id])]));
+  const clear = items.every(it => insp.answers[it.id]?.s === v);
+  for (const it of items) {
+    const a = insp.answers[it.id] || (insp.answers[it.id] = {});
+    if (clear) a.s = undefined;
+    else {
+      a.s = v;
+      if (v === 'b' && !a.note && insp.prev?.[it.id]?.s === 'b') a.note = insp.prev[it.id].note || '';
+    }
+    if (!a.s && !a.note && !a.x && !a.photos?.length) delete insp.answers[it.id];
+  }
+  buzz(20); saveNow(); renderStepKeepScroll();
+  const txt = STATE_BTN[v][2];
+  // Nur Punkte zurücknehmen, die seitdem nicht von Hand geändert wurden
+  const now = Object.fromEntries(items.map(it => [it.id, insp.answers[it.id]?.s]));
+  undoInline(clear ? `${items.length} ${txt} entfernt` : `${items.length} auf ${txt} gesetzt`, () => {
+    for (const it of items) {
+      if (insp.answers[it.id]?.s !== now[it.id]) continue;
+      if (before[it.id]) insp.answers[it.id] = before[it.id]; else delete insp.answers[it.id];
+    }
+    saveNow(); renderStepKeepScroll();
+  });
 }
 
 function rerenderRow(id) {
@@ -1077,7 +1120,7 @@ function setAnswer(id, v) {
   if (a.s === 'b' && !a.note && insp.prev?.[id]?.s === 'b') a.note = insp.prev[id].note || '';
   if (!a.s && !a.note && !a.x && !a.photos?.length) delete insp.answers[id];
   buzz(v === 'b' ? [10, 40, 10] : 12);
-  rerenderRow(id);
+  rerenderRow(id); refreshColHead(id);
   saveNow(); refreshChrome();
 }
 
@@ -3780,6 +3823,7 @@ document.addEventListener('click', async (e) => {
     case 'sortBy': return setSort(b.dataset.k);
     case 'sortDir': { const s = getSort(); settings.set('visitSort', { k: s.k, d: -s.d }); return renderVisit(); }
     case 'clearSec': if (b.dataset.step) step = +b.dataset.step; return clearSection(step);
+    case 'colSet': if (b.dataset.step) step = +b.dataset.step; return colSet(step, b.dataset.v);
     case 'allOk': if (b.dataset.step) step = +b.dataset.step; return bulk(tpl.sections[step - 1], 'ok');
     case 'asLast': if (b.dataset.step) step = +b.dataset.step; return bulk(tpl.sections[step - 1], 'last');
     case 'delPhoto': {
