@@ -736,3 +736,6 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .mg-sum { border-left: 4px solid var(--bad); background: color-mix(in srgb, var(--bad-bg) 40%, var(--card)); border-radius: 8px; padding: 8px 12px; margin: 12px 0 6px; }
 .mg-sum p { margin: 4px 0; }
 @media (max-width: 420px) { .mg-opts { grid-template-columns: 1fr; } }
+/* Beim Kopieren einer Tür mitgenommene alte Daten */
+.pill.kopie { background: var(--amber-bg); color: var(--amber); font-weight: 600; }
+.kopie-hint { margin: 8px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--amber-bg); color: var(--amber); font-size: .85rem; }

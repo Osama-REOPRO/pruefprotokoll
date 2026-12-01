@@ -228,7 +228,7 @@ const RULES = [
   [/^Alle (\d+) Protokolle drucken \/ PDF$/, (m) => `Print all ${m[1]} reports / PDF`],
   [/^Dabei wird auch gelöscht: (.+)\.$/, (m) => `This also deletes: ${m[1].replace(/(\d+) Objekte?/, (x, n) => `${n} site${n === '1' ? '' : 's'}`).replace(/(\d+) Türen und Tore|(\d+) Tür \/ Tor/, (x, a, b) => `${a || b} door${(a || b) === '1' ? '' : 's'}/gate${(a || b) === '1' ? '' : 's'}`).replace(/(\d+) Termine?/, (x, n) => `${n} appointment${n === '1' ? '' : 's'}`).replace(/(\d+) Protokolle?/, (x, n) => `${n} report${n === '1' ? '' : 's'}`)}.`],
   [/^Gespeichert\. Ohne Unterschrift (.+), kann später ergänzt werden\.$/, (m) => `Saved. Without signature of ${m[1].replace('Auftraggeber', 'customer').replace('Prüfer', 'inspector').replace(' und ', ' and ')}; can be added later.`],
-  [/^Kopie angelegt\. Bitte Standort(?: und (.+))? eintragen\.$/, (m) => `Copy created. Please enter location${m[1] ? ' and ' + tr(m[1]) : ''}.`],
+  [/^Kopie angelegt\. Bitte Standort(?: und (.+))? eintragen\.(?: (\d+) alte Protokolle? als Kopie mitgenommen\.)?$/, (m) => `Copy created. Please enter location${m[1] ? ' and ' + tr(m[1]) : ''}.${m[2] ? ` ${m[2]} old report${m[2] === '1' ? '' : 's'} copied along.` : ''}`],
   [/^(Tür|Tor) · (.+)$/, (m) => `${tr(m[1])} · ${tr(m[2])}`],
   [/^(\d+) Protokolle\. (.*)$/, (m) => `${m[1]} reports. ${tr(m[2])}`],
   [/^Vorschau im Format A4\. .*$/, () => 'A4 preview. To save as PDF, choose "Save as PDF" or "Share" in the print menu. The form stays in German.'],
