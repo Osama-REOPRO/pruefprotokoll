@@ -691,8 +691,6 @@ function refreshChrome() {
   document.querySelectorAll('.sec-check').forEach(el => { el.outerHTML = checkBtn(+el.querySelector('[data-step]').dataset.step); });
   const tools = (i, root) => {
     const untouched = tpl.sections[i - 1].items.filter(isCheck).filter(it => !insp.answers[it.id]?.s);
-    const ok = root.querySelector('[data-act="allOk"]');
-    if (ok) ok.disabled = !untouched.length;
     const clr = root.querySelector('[data-act="clearSec"]');
     if (clr) clr.disabled = !secHasData(i);
     const last = root.querySelector('[data-act="asLast"]');
@@ -1053,7 +1051,6 @@ function renderSection(sec) {
       ${secSwitch(step)}
       <div class="sec-tools">
         ${insp.prev ? `<button class="tool prev" data-act="asLast" data-step="${step}" ${prevAvail ? '' : 'disabled'}>↺ Wie letztes Mal</button>` : ''}
-        <button class="tool ok" data-act="allOk" data-step="${step}" ${untouched.length ? '' : 'disabled'}>✓ Rest o.B.</button>
         <button class="tool clr" data-act="clearSec" data-step="${step}" ${secHasData(step) ? '' : 'disabled'} title="Alle Häkchen, Notizen und Fotos dieses Abschnitts entfernen">⌫ Leeren</button>
       </div>
       </div>
@@ -1070,11 +1067,12 @@ function renderSection(sec) {
 function colHead(sec) {
   const items = sec.items.filter(isCheck);
   if (items.length < 2) return '';
-  const i = tpl.sections.indexOf(sec) + 1;
-  const btns = (tpl.states || ['ok', 'b']).map(v => { const [cls, icon, txt] = STATE_BTN[v];
+  const i = tpl.sections.indexOf(sec) + 1, states = tpl.states || ['ok', 'b'];
+  // Bewusst kein Kästchen wie bei den Prüfpunkten: nur ein kleiner Pfeil über der Spalte
+  const btns = states.map(v => { const [cls, , txt] = STATE_BTN[v];
     const on = items.every(it => insp.answers[it.id]?.s === v);
-    return `<button class="${cls} ${on ? 'on' : ''}" data-act="colSet" data-step="${i}" data-v="${v}" aria-pressed="${on}" title="${on ? `Alle wieder leeren` : `Alle Punkte dieses Abschnitts auf ${txt}`}"><b>${icon}</b> ${DESK ? '' : 'alle '}${txt}</button>`; }).join('');
-  return `<div class="col-head" id="ch-${sec.id}"><span class="ch-lbl">${DESK ? 'Ganze Spalte' : 'Ganzen Abschnitt setzen'}</span><div class="ch-st seg2 n${(tpl.states || ['ok', 'b']).length}" role="group">${btns}</div><span></span></div>`;
+    return `<button class="ch-btn ${cls} ${on ? 'on' : ''}" data-act="colSet" data-step="${i}" data-v="${v}" aria-pressed="${on}" aria-label="${on ? `Alle ${txt} wieder leeren` : `Ganze Spalte ${txt}`}" title="${on ? `Alle ${txt} wieder leeren` : `Alle Punkte dieses Abschnitts auf ${txt}`}">${on ? '<b>↺</b> leeren' : '<b>↓</b> alle'}</button>`; }).join('');
+  return `<div class="col-head" id="ch-${sec.id}"><span></span><div class="ch-st n${states.length}" role="group">${btns}</div><span></span></div>`;
 }
 function refreshColHead(id) {
   const sec = tpl.sections.find(x => x.items.some(it => it.id === id));
@@ -3978,7 +3976,6 @@ document.addEventListener('click', async (e) => {
     case 'sortDir': { const s = getSort(); settings.set('visitSort', { k: s.k, d: -s.d }); return renderVisit(); }
     case 'clearSec': if (b.dataset.step) step = +b.dataset.step; return clearSection(step);
     case 'colSet': if (b.dataset.step) step = +b.dataset.step; return colSet(step, b.dataset.v);
-    case 'allOk': if (b.dataset.step) step = +b.dataset.step; return bulk(tpl.sections[step - 1], 'ok');
     case 'asLast': if (b.dataset.step) step = +b.dataset.step; return bulk(tpl.sections[step - 1], 'last');
     case 'delPhoto': {
       const a = insp.answers[b.dataset.id];
@@ -4244,7 +4241,7 @@ const KEYS = [
   ['1 / O', 'o.B.'], ['2 / B', 'B. (Befund), danach direkt Notiz tippen'], ['3 / V', 'n.v. (Türen)'],
   ['↓ / J', 'nächste Zeile'], ['↑ / K', 'vorige Zeile'], ['N', 'Notiz zur Zeile'],
   ['→', 'nächster Abschnitt'], ['←', 'voriger Abschnitt'],
-  ['A', 'Rest o.B.'], ['G', 'Abschnitt als geprüft markieren'], ['L', 'Wie letztes Mal'], ['P', 'Drucken / PDF'],
+  ['A', 'Ganze Spalte o.B. (nochmal: leeren)'], ['G', 'Abschnitt als geprüft markieren'], ['L', 'Wie letztes Mal'], ['P', 'Drucken / PDF'],
   ['H', 'Feldhandbuch'], ['Esc', 'Feld verlassen / Fenster schließen'], ['?', 'diese Hilfe'],
 ];
 function openKeys() {
@@ -4300,7 +4297,7 @@ document.addEventListener('keydown', (e) => {
     if (k === 'ArrowRight') { e.preventDefault(); return go(stepBy(1)); }
     if (k === 'ArrowLeft') { e.preventDefault(); return go(stepBy(-1)); }
     const sec = kbRows()[kbIdx]?.closest('.dk-sec') || document.getElementById(`sec-${step}`);
-    if (k === 'a' || k === 'l') { e.preventDefault(); const b = sec?.querySelector(`[data-act=${k === 'a' ? 'allOk' : 'asLast'}]`); if (b && !b.disabled) b.click(); return; }
+    if (k === 'a' || k === 'l') { e.preventDefault(); const b = sec?.querySelector(k === 'a' ? '[data-act=colSet][data-v=ok]' : '[data-act=asLast]'); if (b && !b.disabled) b.click(); return; }
   }
   if (k === 'ArrowRight') { e.preventDefault(); return click('.bottom [data-act=next], .bottom [data-act=finish], .bottom [data-act=nextInVisit], .bottom [data-act=nextGate]'); }
   if (k === 'ArrowLeft') { e.preventDefault(); return click('.bottom [data-act=prev]'); }
@@ -4313,7 +4310,7 @@ document.addEventListener('keydown', (e) => {
   if (!inSection) return;
   if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); return kbSelect(kbIdx + 1); }
   if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); return kbSelect(kbIdx - 1); }
-  if (k === 'a') { e.preventDefault(); return click('[data-act=allOk]'); }
+  if (k === 'a') { e.preventDefault(); return click('[data-act=colSet][data-v=ok]'); }
   if (k === 'l') { e.preventDefault(); return click('[data-act=asLast]'); }
   if (kbIdx < 0) kbSelect(0, false);
   const id = kbCurId();
