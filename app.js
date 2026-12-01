@@ -611,7 +611,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     header: { ...Object.fromEntries(tplNew.header.map(g => [g.id, {}])), ...structuredClone(prefill.header || {}) },
     customerId: prefill.customerId || null, siteId: prefill.siteId || null, gateId: prefill.gateId || null,
     visitId: prefill.visitId || null, pairId: prefill.pairId || null, order: prefill.order ?? Date.now(),
-    prev, prevDatum: prefill.prevDatum || null, prevRemarks: prefill.prevRemarks || '', prevId: prefill.prevId || null,
+    prev, prevDatum: prefill.prevDatum || null, prevRemarks: prefill.prevRemarks || '', prevId: prefill.prevId || null, prevKopie: prefill.prevKopie || null,
     gateBase: prefill.gateBase || null,
     secOn: structuredClone(prefill.secOn || defaultSecOn(tplNew)),
     answers, remarks: '', angebot: false, ort: '', datum: prefill.datum ?? todayDE(),
@@ -765,7 +765,7 @@ function renderView() {
           <span class="vw-t v-ok"><b>${st.ok}</b> o.B.</span><span class="vw-t v-b"><b>${st.b}</b> B.</span>
           ${tpl.states?.includes('nv') ? `<span class="vw-t v-nv"><b>${st.nv}</b> n.v.</span>` : ''}${st.open ? `<span class="vw-t"><b>${st.open}</b> leer</span>` : ''}
         </div>
-        <div class="vw-meta">${insp.status === 'done' ? '<span class="pill green">abgeschlossen</span>' : insp.status === 'wartet' ? '<span class="pill paper">wartet auf Unterschrift</span>' : '<span class="pill">in Arbeit</span>'}${insp.nachgetragen ? ' <span class="pill">nachgetragen</span>' : ''}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
+        <div class="vw-meta">${insp.status === 'done' ? '<span class="pill green">abgeschlossen</span>' : insp.status === 'wartet' ? '<span class="pill paper">wartet auf Unterschrift</span>' : '<span class="pill">in Arbeit</span>'}${insp.kopie ? ` <span class="pill kopie">⧉ ${esc(kopieOf(insp))}</span>` : insp.nachgetragen ? ' <span class="pill">nachgetragen</span>' : ''}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
           <span>${esc([insp.ort, insp.datum].filter(Boolean).join(', '))}</span>${planBtnInsp()}${insp.sig?.an?.name ? `<span class="muted">Prüfer: ${esc(insp.sig.an.name)}</span>` : ''}</div>
       </section>
       ${insp.remarks ? P('Bemerkungen / Festgestellte Mängel', `<p class="vw-rem">${esc(insp.remarks).replace(/\n/g, '<br>')}</p>`) : ''}
@@ -827,6 +827,7 @@ function renderHeader() {
       ${insp.prev ? `<section class="card copy-last">
           <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b><br>Alle Häkchen, Angaben und Mängelbeschreibungen übernehmen und direkt zum Abschluss.</p>
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
+          ${kopieHint()}
         </section>
         <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate ? '<p class="hint">Daten vom letzten Mal übernommen. Nur prüfen, was sich geändert hat.</p>' : '')}
       ${todoListCard()}
@@ -883,7 +884,11 @@ async function linkGate(gid) {
   const pre = await prefillFromGate(gid, { datum: insp.datum });
   // die eben erst mit diesem Protokoll angelegte Tür ist dann überflüssig
   const old = insp.gateId && insp.gateId !== gid ? await db.get('gates', insp.gateId) : null;
-  if (old?.createdFrom === insp.id && !(await db.all('inspections')).some(x => x.id !== insp.id && x.gateId === old.id)) await db.del('gates', old.id);
+  const allI = await db.all('inspections');
+  if (old?.createdFrom === insp.id && !allI.some(x => x.id !== insp.id && x.gateId === old.id && !x.kopie)) {
+    for (const x of kopienOf(old.id, allI)) await db.del('inspections', x.id);
+    await db.del('gates', old.id);
+  }
   insp.gateId = gid; insp.freshGate = false; insp.gateBase = pre.gateBase;
   await loadTodos();
   for (const [k, val] of Object.entries(pre.header)) {
@@ -1038,7 +1043,7 @@ function renderSection(sec) {
     </button>
     ${insp.prev && nothingYet ? `<section class="card copy-last">
       <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b></p>
-      <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button></section>` : ''}` : '';
+      <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>${kopieHint()}</section>` : ''}` : '';
   if (paint(`${topBar()}
     <main class="step">
       ${summary}
@@ -1212,7 +1217,7 @@ function renderFinish() {
           <label class="fld half"><span class="lbl">Ort</span><input class="field" data-f="ort" value="${esc(insp.ort)}"></label>
           <label class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
         </div>
-        <p class="muted small">${insp.prevDatum ? `Letztes Mal: unterschriebenes Protokoll vom ${esc(insp.prevDatum)}.` : 'Kein früheres unterschriebenes Protokoll vor diesem Datum.'}</p>
+        <p class="muted small">${insp.prevDatum ? `Letztes Mal: unterschriebenes Protokoll vom ${esc(insp.prevDatum)}${insp.prevKopie ? ` (⧉ kopiert von ${esc(insp.prevKopie)})` : ''}.` : 'Kein früheres unterschriebenes Protokoll vor diesem Datum.'}</p>
       </section>
 
       <section class="card sig-card ${isSigned(insp) ? 'signed' : ''}">
@@ -1348,10 +1353,13 @@ async function upsertMasterData() {
   const h = insp.header, all = await db.all('inspections');
   let g = insp.gateId ? await db.get('gates', insp.gateId) : null;
   // Neue Tür mit einer Nummer, die es an diesem Objekt schon gibt: mit der vorhandenen verknüpfen statt doppelt anlegen
-  const fresh = !g || (g.createdFrom === insp.id && !all.some(x => x.id !== insp.id && x.gateId === g.id && x.status === 'done'));
+  const fresh = !g || (g.createdFrom === insp.id && !all.some(x => x.id !== insp.id && x.gateId === g.id && x.status === 'done' && !x.kopie));
   if (fresh) {
     const known = await findKnownGate(insp, all);
-    if (known) { if (g) await db.del('gates', g.id); g = known; insp.gateId = known.id; }
+    if (known) {
+      if (g) { for (const x of kopienOf(g.id, all)) await db.del('inspections', x.id); await db.del('gates', g.id); }
+      g = known; insp.gateId = known.id;
+    }
   }
   insp.customerId ||= uid(); insp.siteId ||= uid();
   await db.put('customers', { ...(await db.get('customers', insp.customerId) || {}), id: insp.customerId, ...h.kunde });
@@ -1360,7 +1368,7 @@ async function upsertMasterData() {
   if (!g) { g = { id: insp.gateId ||= uid(), templateId: tpl.id, data: {} }; }
   const isNew = !g.siteId;
   // Gibt es schon ein jüngeres Protokoll dieser Tür? Dann nur Lücken füllen, nichts überschreiben.
-  const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && x.status === 'done' && dateKey(x.datum) > dateKey(insp.datum));
+  const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && x.status === 'done' && !x.kopie && dateKey(x.datum) > dateKey(insp.datum));
   const changes = applyDoorData(g, doorData(insp), { fillOnly: newer });
   if (!newer && g.customerId && insp.customerId && g.customerId !== insp.customerId) {
     changes.push({ field: 'Kunde', from: (await db.get('customers', g.customerId))?.name || '–', to: h.kunde?.name || '–' });
@@ -1385,7 +1393,7 @@ async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
   return { gateId, datum, siteId: g.siteId, customerId: g.customerId, templateId: g.templateId,
     header: { kunde: strip(cust), objekt: strip(site), ...structuredClone(g.data || {}) }, gateBase: structuredClone(g.data || {}),
     secOn: g.secOn ? structuredClone(g.secOn) : last ? secOnFrom(TEMPLATES[g.templateId], last.answers) : null,
-    prev: last ? structuredClone(last.answers) : null, prevDatum: last?.datum || null, prevRemarks: last?.remarks || '', prevId: last?.id || null };
+    prev: last ? structuredClone(last.answers) : null, prevDatum: last?.datum || null, prevRemarks: last?.remarks || '', prevId: last?.id || null, prevKopie: last?.kopie?.label || null };
 }
 async function fromGate(gateId) { await newInspection(await prefillFromGate(gateId)); }
 async function nextGateSameSite() {
@@ -1440,6 +1448,7 @@ function openItem(i) {
 
 // Tür/Tor duplizieren: gleiche Häkchen und Angaben, aber Standort und Nummer leer,
 // damit die Kopie nicht versehentlich als dasselbe Element durchgeht. Notizen und Fotos gehören zum Original.
+// Die alten Daten der Tür kommen mit, aber als Kopie gekennzeichnet (copyHistory).
 // Tür-Nr. weiterzählen: letzte Zahl um 1 erhöhen, führende Nullen bleiben (OG1-02 → OG1-03).
 // Ist die Nummer am Objekt schon vergeben, die nächste freie nehmen.
 function nextNr(nr, used) {
@@ -1481,11 +1490,40 @@ async function duplicateItem(id) {
     rec.nrNext = nextNr(srcNr, used); rec.nrFrom = srcNr;
   }
   Object.assign(rec, { answers, angebot: !!src.angebot, ort: src.ort || '', copiedFrom: src.id, maxStep: t.sections.length, checked: Object.fromEntries(Object.entries(src.checked || {}).filter(([k]) => k !== 'head')) });
+  if (srcGate && rec.gateId) { await copyHistory(src, srcGate, rec); await refreshPrev(rec); }
+  const kopieN = rec.kopieN; delete rec.kopieN;
   await db.put('inspections', rec);
   buzz();
   location.hash = `#/p/${rec.id}/0`;
-  setTimeout(() => snack(rec.nrNext ? `Kopie angelegt. Bitte Standort eintragen. ${u.nrLabel}: Vorschlag ${rec.nrNext} antippen.` : `Kopie angelegt. Bitte Standort${u.nr ? ' und ' + u.nrLabel : ''} eintragen.`), 250);
+  const hist = kopieN ? ` ${kopieN} alte ${kopieN === 1 ? 'Protokoll' : 'Protokolle'} als Kopie mitgenommen.` : '';
+  setTimeout(() => snack((rec.nrNext ? `Kopie angelegt. Bitte Standort eintragen. ${u.nrLabel}: Vorschlag ${rec.nrNext} antippen.` : `Kopie angelegt. Bitte Standort${u.nr ? ' und ' + u.nrLabel : ''} eintragen.`) + hist), 250);
 }
+
+// Alte Daten der Tür mit in die Kopie nehmen: ihre unterschriebenen Protokolle (damit „letztes Mal“ da ist)
+// und die offenen 📌-Einträge. Alles bekommt den Vermerk „Kopie von …“ (Protokolle: kopie = { gateId, inspId, label, datum }).
+// Fotos bleiben beim Original. Solange die neue Tür nur aus der Kopie besteht, verschwinden die Kopien mit ihr.
+const kopieHint = () => insp?.prevKopie && insp.status !== 'done' ? `<p class="kopie-hint">⧉ „Letztes Mal“ ist kopiert von ${esc(insp.prevKopie)}, nicht an dieser ${esc(unitOf(insp).noun)} geprüft.</p>` : '';
+const kopieOf = (i) => i?.kopie ? `Kopie von ${i.kopie.label}` : '';
+async function copyHistory(src, srcGate, rec) {
+  const su = unitOf(src);
+  const label = [su.nr && `${su.nrLabel} ${su.nr}`, su.standort].filter(Boolean).join(', ') || `${su.noun} ohne Standort`;
+  const base = { gateId: srcGate.id, label, datum: todayDE() };
+  const protos = protosOf(srcGate.id, await db.all('inspections')).filter(p => p.id !== src.id);
+  for (const p of protos) {
+    const c = structuredClone(p);
+    delete c.createdAt; delete c.updatedAt;
+    for (const a of Object.values(c.answers || {})) delete a.photos;
+    Object.assign(c, { id: uid(), gateId: rec.gateId, siteId: rec.siteId, customerId: rec.customerId, visitId: null, pairId: null,
+      nachgetragen: true, kopie: p.kopie ? { ...p.kopie, datum: base.datum } : { ...base, inspId: p.id } });
+    await db.put('inspections', c);
+  }
+  const todos = (srcGate.todos || []).filter(t => !t.done).map(t => ({ ...t, id: uid(), src: `${t.src || ''} · kopiert von ${label}`.replace(/^ · /, '') }));
+  const g = await db.get('gates', rec.gateId);
+  if (g && todos.length) { g.todos = [...(g.todos || []), ...todos]; await saveGate(g); }
+  rec.kopieN = protos.length;
+}
+// Kopierte Protokolle einer Tür (für das Wegräumen einer Tür, die nur aus einer Kopie besteht)
+const kopienOf = (gid, all) => all.filter(x => x.gateId === gid && x.kopie);
 
 // ---------- Löschen ----------
 // Was mitgelöscht wird: Kunde -> seine Objekte, Termine, Protokolle; Objekt -> seine Türen/Tore, Termine, Protokolle;
@@ -1529,7 +1567,10 @@ async function deletePlan(kind, id) {
     || p.pairRemovals.some(pr => pr.visitId === i.visitId && pr.pairIds.includes(pairOfItem(visits.find(x => x.id === i.visitId), i).id))).map(i => i.id);
   // Eine Tür, die nur mit diesem (noch offenen) Protokoll angelegt wurde, verschwindet mit ihm
   const I = new Set(p.inspections);
-  for (const g of gates) if (g.createdFrom && I.has(g.createdFrom) && !p.gates.includes(g.id) && !inspections.some(i => i.gateId === g.id && !I.has(i.id))) p.gates.push(g.id);
+  for (const g of gates) if (g.createdFrom && I.has(g.createdFrom) && !p.gates.includes(g.id) && !inspections.some(i => i.gateId === g.id && !I.has(i.id) && !i.kopie)) {
+    p.gates.push(g.id);
+    p.inspections.push(...kopienOf(g.id, inspections).filter(i => !I.has(i.id)).map(i => i.id));
+  }
   if (kind === 'pair') return p;
   p.name = kind === 'customer' ? customers.find(x => x.id === id)?.name
     : kind === 'site' ? [sites.find(x => x.id === id)?.name, sites.find(x => x.id === id)?.strasse].filter(Boolean).join(', ')
@@ -1882,7 +1923,7 @@ async function renderVisitEdit() {
         ${items.map(i => {
           const t = unitOf(i);
           const started = i.status === 'done' || Object.values(i.answers || {}).some(a => a.s);
-          const last = i.prevDatum ? `letztes Mal ${i.prevDatum}` : '';
+          const last = i.prevDatum ? `letztes Mal ${i.prevDatum}${i.prevKopie ? ` (⧉ kopiert von ${i.prevKopie})` : ''}` : '';
           return `<div class="list-row static"><button class="row-main" data-act="editItem" data-id="${i.id}"><span><b>${esc(t.standort || `${t.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(t.noun)}</span> ${esc(unitSub(t) || 'Daten eintragen ›')}</span>${last ? `<br><span class="muted small">${esc(last)}</span>` : ''}</span></button>
             <button class="mini-x" data-act="askDel" data-kind="inspection" data-id="${i.id}" data-quick="${started ? '' : '1'}" aria-label="Entfernen">×</button></div>`;
         }).join('')}
@@ -2176,7 +2217,7 @@ const changeText = (list) => list.map(c => `${c.field} ${c.from} → ${c.to}`).j
 
 // Tür speichern; Anzeige- und Suchtext neu berechnen, bei last: true auch „zuletzt geprüft“
 async function saveGate(g, { last = false } = {}) {
-  if (last) { const lp = await latestProto(g.id); g.lastInspectionId = lp?.id || null; g.lastInspected = lp?.datum || ''; delete g.lastPaper; }
+  if (last) { const lp = protosOf(g.id, await db.all('inspections')).find(i => !i.kopie); g.lastInspectionId = lp?.id || null; g.lastInspected = lp?.datum || ''; delete g.lastPaper; }
   const site = (g.siteId && await db.get('sites', g.siteId)) || {}, cust = (g.customerId && await db.get('customers', g.customerId)) || {};
   const u = gateUnit(g);
   Object.assign(g, {
@@ -2238,7 +2279,7 @@ async function refreshPrev(i) {
   const lp = await latestProto(i.gateId, i.id, i);
   if ((lp?.id || null) === (i.prevId || null) && (lp || !i.prev)) return false;
   const old = i.prev || {};
-  Object.assign(i, { prev: lp ? structuredClone(lp.answers || {}) : null, prevDatum: lp?.datum || null, prevRemarks: lp?.remarks || '', prevId: lp?.id || null });
+  Object.assign(i, { prev: lp ? structuredClone(lp.answers || {}) : null, prevDatum: lp?.datum || null, prevRemarks: lp?.remarks || '', prevId: lp?.id || null, prevKopie: lp?.kopie?.label || null });
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   for (const id of new Set([...Object.keys(old), ...Object.keys(i.prev || {})])) {
     const a = i.answers[id], ox = old[id]?.x, nx = i.prev?.[id]?.x;
@@ -2747,7 +2788,7 @@ async function renderDoor(id) {
   const vById = new Map(R.visits.map(v => [v.id, v]));
   const protoRow = (i) => {
     const [cls, label] = itemState(i), v = vById.get(i.visitId);
-    const src = v ? `Termin ${esc(v.datum || '')}` : i.nachgetragen ? 'nachgetragen' : 'Einzelprüfung';
+    const src = i.kopie ? `<span class="pill kopie" title="Beim Kopieren mitgenommen am ${esc(i.kopie.datum || '')}">⧉ ${esc(kopieOf(i))}</span>` : v ? `Termin ${esc(v.datum || '')}` : i.nachgetragen ? 'nachgetragen' : 'Einzelprüfung';
     const act = `data-act="open" data-id="${i.id}"`;
     return DESK ? `<tr class="dt-click" ${act}><td class="nw"><b>${esc(i.datum || '–')}</b></td><td>${src}</td><td>${esc(i.header?.kunde?.name || '')}</td>
         <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></td><td class="muted">${esc((i.remarks || '').split('\n')[0].slice(0, 80))}</td></tr>`
@@ -3222,7 +3263,7 @@ function pinStatus(g) {
   const it = PS.inV.get(g.id); if (it) return itemState(it)[0];
   const ps = PS.protos.get(g.id) || [];
   if (ps.some(i => i.status !== 'done')) return 'arbeit';
-  const d = ps.filter(i => i.status === 'done').sort(protoSort)[0];
+  const d = ps.filter(i => i.status === 'done' && !i.kopie).sort(protoSort)[0];
   return !d ? 'nie' : hasDefects(d) ? 'maengel' : 'fertig';
 }
 const PIN_ST = { offen: 'offen', arbeit: 'in Arbeit', fertig: 'ohne Mängel', maengel: 'mit Mängeln', nie: 'noch nie geprüft' };

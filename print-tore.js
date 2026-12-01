@@ -139,6 +139,7 @@ export function printTore(insp, tpl, photos = []) {
       </div>
     </header>
     <div class="prule"></div>
+    ${kopieLine(insp)}
 
     <table class="paddr">
       <tr><td><b>Objekt:</b> ${objLines[0] ? ink(objLines[0]) : ''}</td><td><b>Kunde:</b> ${kundeLines[0] ? ink(kundeLines[0]) : ''}</td></tr>
@@ -202,3 +203,6 @@ export function printTore(insp, tpl, photos = []) {
 
   return page1 + page2;
 }
+
+// Beim Kopieren einer Tür mitgenommenes altes Protokoll: deutlich als Kopie kennzeichnen
+export const kopieLine = (insp) => insp.kopie ? `<div class="pkopie">KOPIE: Protokoll von ${esc(insp.kopie.label)}, beim Kopieren der Tür übernommen${insp.kopie.datum ? ` am ${esc(insp.kopie.datum)}` : ''}.</div>` : '';
