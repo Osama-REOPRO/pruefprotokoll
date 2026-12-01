@@ -2000,7 +2000,7 @@ async function pickCustomer(id) {
   clearTimeout(visitTimer);
   const c = await db.get('customers', id); if (!c) return;
   const P = editPair(visit), oldC = P.customerId;
-  Object.assign(P, { customerId: c.id, kunde: strip(c) });
+  Object.assign(P, { customerId: c.id, kunde: strip(c), kPicked: c.name || '' });
   await saveVisit();
   await dropIfUnused('customers', oldC);
   await renderVisitEdit();
@@ -2012,11 +2012,38 @@ function refreshPairChip() {
   if (el) el.firstChild.nodeValue = pairLabel(editPair(visit)) + ' ';
 }
 let visitTimer = null;
+// Paare, in denen gerade der Kundenname getippt wurde
+const kunTyped = new Set();
+// Jeder Kunde im Termin bekommt seinen eigenen Datensatz. Sonst schreibt saveVisit zwei Namen
+// nacheinander in denselben Kunden, der letzte gewinnt, und der andere Kunde fehlt in der Kundenliste.
+// Ergebnis: Paar-ID → bisherige Kunden-ID, für die Paare, die einen neuen Kunden bekommen haben.
+function keepKundenApart(v) {
+  const moved = new Map();
+  // Übernommenen Kunden überschrieben („Oder weitertippen: neuer Kunde“): neuer Kunde statt Umbenennen
+  for (const p of v.pairs) {
+    if (kunTyped.has(p.id) && p.kPicked != null && normTxt(p.kunde?.name).trim() !== normTxt(p.kPicked).trim()) {
+      moved.set(p.id, p.customerId); p.customerId = uid(); delete p.kPicked;
+    }
+  }
+  kunTyped.clear();
+  // Ältere Termine: zwei Paare mit derselben Kunden-ID, aber verschiedenen Namen. Das erste Paar behält den Kunden.
+  const first = new Map();
+  for (const p of v.pairs) {
+    const f = first.get(p.customerId);
+    if (!f) { first.set(p.customerId, p); continue; }
+    if (normTxt(f.kunde?.name).trim() === normTxt(p.kunde?.name).trim()) continue;
+    if (!moved.has(p.id)) moved.set(p.id, p.customerId);
+    p.customerId = uid(); delete p.kPicked;
+  }
+  return moved;
+}
 function saveVisitSoon() { clearTimeout(visitTimer); markUnsaved(); visitTimer = setTimeout(saveVisit, 400); }
 async function saveVisit() {
   clearTimeout(visitTimer);
   const v = visit;
   if (!v) return;
+  ensurePairs(v);
+  const moved = keepKundenApart(v);
   // Felder des ersten Paars zusätzlich oben ablegen (für ältere Programmteile und Suche)
   if (v.pairs?.length) Object.assign(v, { customerId: v.pairs[0].customerId, siteId: v.pairs[0].siteId, kunde: v.pairs[0].kunde, objekt: v.pairs[0].objekt });
   await db.put('visits', v);
@@ -2033,7 +2060,7 @@ async function saveVisit() {
     if (i.status !== 'done') {
       i.header.kunde = structuredClone(p.kunde); i.header.objekt = structuredClone(p.objekt);
       i.customerId = p.customerId; i.siteId = p.siteId;
-    }
+    } else if (moved.get(p.id) === i.customerId) i.customerId = p.customerId;
     await db.put('inspections', i);
   }
   showSaved();
@@ -2043,7 +2070,7 @@ async function pickSite(siteId) {
   const st = await db.get('sites', siteId); if (!st) return;
   const c = await db.get('customers', st.customerId) || {};
   const P = editPair(visit), oldS = P.siteId, oldC = P.customerId;
-  Object.assign(P, { siteId: st.id, customerId: st.customerId || P.customerId, objekt: strip(st), ...(st.customerId ? { kunde: strip(c) } : {}) });
+  Object.assign(P, { siteId: st.id, customerId: st.customerId || P.customerId, objekt: strip(st), ...(st.customerId ? { kunde: strip(c), kPicked: c.name || '' } : {}) });
   await saveVisit();
   await dropIfUnused('sites', oldS);
   if (oldC !== P.customerId) await dropIfUnused('customers', oldC);
@@ -2061,7 +2088,7 @@ async function addGateToVisit(gateId, kind = 'tor', pair = null) {
 async function newVisitForGate(gid) {
   const g = await db.get('gates', gid); if (!g) return;
   const site = (g.siteId && await db.get('sites', g.siteId)) || {}, cust = (g.customerId && await db.get('customers', g.customerId)) || {};
-  const v = ensurePairs({ id: uid(), datum: todayDE(), agName: '', pairs: [{ id: uid(), customerId: g.customerId || uid(), siteId: g.siteId || uid(), kunde: strip(cust), objekt: strip(site) }] });
+  const v = ensurePairs({ id: uid(), datum: todayDE(), agName: '', pairs: [{ id: uid(), customerId: g.customerId || uid(), siteId: g.siteId || uid(), kunde: strip(cust), objekt: strip(site), ...(g.customerId ? { kPicked: cust.name || '' } : {}) }] });
   await db.put('visits', v);
   visit = v;
   await addGateToVisit(g.id, gateKind(g), v.pairs[0]);
@@ -4058,7 +4085,7 @@ document.addEventListener('click', async (e) => {
         p = visit.pairs.find(x => x.siteId === g.siteId && x.customerId === g.customerId);
         if (!p) {
           const c = await db.get('customers', g.customerId) || {}, st = await db.get('sites', g.siteId) || {};
-          p = { id: uid(), customerId: g.customerId, siteId: g.siteId, kunde: strip(c), objekt: strip(st) };
+          p = { id: uid(), customerId: g.customerId, siteId: g.siteId, kunde: strip(c), objekt: strip(st), kPicked: c.name || '' };
           visit.pairs.push(p); await saveVisit();
           setTimeout(() => snack(`Neues Paar im Termin: ${pairLabel(p)}`), 200);
         }
@@ -4162,7 +4189,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'ndKunde') document.getElementById('ndKundeNew').classList.toggle('hidden', !!t.value);
   if (t.dataset.gd && curDoor) { const [g, k] = t.dataset.gd.split('.'); ((curDoor.data ||= {})[g] ||= {})[k] = t.value; clearTimeout(doorTimer); doorTimer = setTimeout(() => { doorTimer = null; saveGate(curDoor); }, 400); return; }
   if (t.dataset.ck) { const id = t.dataset.cid, k = t.dataset.ck, val = t.value; ckChain = ckChain.then(async () => { const c = await db.get('customers', id); if (c) { c[k] = val; await db.put('customers', c); } }); return; }
-  if (!insp && visit && t.dataset.vh) { const [g, k] = t.dataset.vh.split('.'); const P = editPair(ensurePairs(visit)); (P[g] ||= {})[k] = t.value; refreshPairChip(); return saveVisitSoon(); }
+  if (!insp && visit && t.dataset.vh) { const [g, k] = t.dataset.vh.split('.'); const P = editPair(ensurePairs(visit)); (P[g] ||= {})[k] = t.value; if (g === 'kunde' && k === 'name') kunTyped.add(P.id); refreshPairChip(); return saveVisitSoon(); }
   if (!insp && visit && t.dataset.vf) { if (t.dataset.vf === 'datum' && visitDatum0 == null) visitDatum0 = visit.datum || ''; visit[t.dataset.vf] = t.value; return saveVisitSoon(); }
   if (!insp) return;
   if (t.dataset.h) {
