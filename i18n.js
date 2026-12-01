@@ -166,6 +166,12 @@ const EN = {
 
   // Menüs / Löschen
   'Stammdaten ': 'Basic data', 'Kopie anlegen (gleiche Häkchen)': 'Make a copy (same ticks)', 'Drucken / PDF': 'Print / PDF', 'Protokoll löschen': 'Delete report',
+  '⇆ Mit anderem Objekt zusammenführen': '⇆ Merge with another site', '⇆ Mit anderem Kunden zusammenführen': '⇆ Merge with another customer',
+  'Objekt zusammenführen': 'Merge site', 'Kunde zusammenführen': 'Merge customer', 'Welcher Eintrag bleibt?': 'Which entry stays?',
+  'Wo die Angaben verschieden sind: welche gilt?': 'Where the details differ: which one applies?', '✓ bleibt': '✓ stays', 'wird aufgelöst': 'is merged away',
+  '⇆ Jetzt zusammenführen': '⇆ Merge now', '‹ Anderen Eintrag wählen': '‹ Choose another entry', 'Zusammengeführt.': 'Merged.',
+  'nichts zugeordnet': 'nothing assigned', 'Nichts gefunden.': 'Nothing found.',
+  'Objekte zusammengeführt': 'Sites merged', 'Kunden zusammengeführt': 'Customers merged',
   'Objekt löschen': 'Delete site', 'Kunde löschen': 'Delete customer', 'Nicht mehr vorschlagen (löschen)': 'Stop suggesting (delete)', 'Endgültig löschen': 'Delete permanently',
   'Das lässt sich nicht rückgängig machen.': 'This cannot be undone.', 'Tür / Tor': 'Door / gate', 'Tür / Tor löschen': 'Delete door / gate',
   'Sie wird nicht mehr vorgeschlagen. Frühere Protokolle in alten Terminen bleiben erhalten.': 'It will no longer be suggested. Earlier reports in old appointments are kept.',
