@@ -90,7 +90,7 @@
 
 @media print {
   html, body { background: #fff !important; }
-  .print-bar, .print-hint, .bottom, #snack, #sheet { display: none !important; }
+  .print-bar, .print-hint, .bottom, #snack, #sheet, #appver { display: none !important; }
   /* Desktop: Seitenleiste und ihr Platz gehören nicht aufs Papier */
   #dknav, .gtoc-side { display: none !important; }
   html.desk body, body { padding: 0 !important; margin: 0 !important; }
