@@ -5291,6 +5291,28 @@ if ('launchQueue' in window) {
   window.launchQueue.setConsumer(async (p) => { for (const h of p.files || []) receiveFile(await h.getFile()); });
 }
 
+// Versionsnummer klein und grau in der Ecke. Quelle ist allein VERSION in sw.js:
+// erst den laufenden Service Worker fragen (geht auch offline), sonst sw.js lesen.
+async function showVersion() {
+  let v = null;
+  const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
+  if (sw) {
+    v = await new Promise(res => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = e => res(e.data);
+      sw.postMessage('version', [ch.port2]);
+      setTimeout(() => res(null), 1500);
+    });
+  }
+  if (!v) {
+    try { v = ((await (await fetch('./sw.js', { cache: 'no-cache' })).text()).match(/VERSION\s*=\s*'([^']+)'/) || [])[1]; } catch (e) {}
+  }
+  if (!v) return;
+  let el = document.getElementById('appver');
+  if (!el) { el = document.createElement('div'); el.id = 'appver'; el.setAttribute('aria-hidden', 'true'); document.body.appendChild(el); }
+  el.textContent = v;
+}
+
 // ---------- Start ----------
 (async function start() {
   requestPersistence();
@@ -5302,6 +5324,7 @@ if ('launchQueue' in window) {
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
+  showVersion();
   try { await migrateSigned(); await migrateTodos(); } catch (e) { console.warn('Umstellung', e); }
   // Nach Unterbrechung direkt dort weitermachen, wo man war (innerhalb von 12 Stunden)
   const last = settings.get('last', null);

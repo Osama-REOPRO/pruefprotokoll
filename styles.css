@@ -776,3 +776,7 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .vt-txt.done { text-decoration: line-through; color: var(--muted, #667085); }
 .vt-sub .dup-btn { flex-basis: 40px; min-height: 34px; margin-bottom: 0; font-size: 1.1em; }
 .door-visits { margin: 0 0 8px; }
+
+/* Versionsnummer unten rechts, klein und grau; nicht klickbar, nicht auf dem Ausdruck (print.css) */
+#appver { position: fixed; right: calc(4px + env(safe-area-inset-right)); bottom: calc(1px + env(safe-area-inset-bottom)); z-index: 45;
+  font: 10px/1 system-ui, sans-serif; color: var(--muted); opacity: .6; pointer-events: none; user-select: none; -webkit-user-select: none; }
