@@ -60,11 +60,11 @@ let undoState = null;
 
 const stepCount = () => tpl.sections.length + 2;
 // Abschnitt ausgeschaltet (betrifft diese Tür nicht)? Ältere Protokolle ohne Schalter: alles an.
-const secOff = (sec, i = insp) => !!sec && !sec.always && i?.secOn?.[sec.id] === false;
+const secOff = (sec, i = insp) => !!sec && i?.secOn?.[sec.id] === false;
 const stepOff = (n) => n > 0 && n < stepCount() - 1 && secOff(tpl.sections[n - 1]);
-const defaultSecOn = (t) => Object.fromEntries(t.sections.filter(x => !x.always).map(x => [x.id, false]));
+const defaultSecOn = (t) => Object.fromEntries(t.sections.map(x => [x.id, !!x.always]));
 // Für eine Tür ohne gespeicherte Schalter: an, wenn im letzten Protokoll dort etwas eingetragen war
-const secOnFrom = (t, answers) => Object.fromEntries(t.sections.filter(x => !x.always).map(x => [x.id, x.items.some(it => answers?.[it.id]?.s || (answers?.[it.id]?.x ?? '') !== '')]));
+const secOnFrom = (t, answers) => Object.fromEntries(t.sections.map(x => [x.id, !!x.always || x.items.some(it => answers?.[it.id]?.s || (answers?.[it.id]?.x ?? '') !== '')]));
 const allItems = () => tpl.sections.filter(x => !secOff(x)).flatMap(s => s.items).filter(it => it.id);
 const isCheck = (it) => it.id && !it.noStatus;
 const checkItems = () => allItems().filter(isCheck);
@@ -1016,15 +1016,15 @@ function openGuidePop(href) {
 // Ein/Aus-Schalter für Abschnitte, die nicht jede Tür hat
 function secSwitch(i) {
   const sec = tpl.sections[i - 1];
-  if (!sec || sec.always) return '';
+  if (!sec) return '';
   const on = !secOff(sec);
   return `<button class="sec-sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-act="secToggle" data-step="${i}"><span class="sw"><i></i></span>${on ? 'Abschnitt an' : 'Abschnitt aus'}</button>`;
 }
 async function secToggle(i) {
-  const sec = tpl.sections[i - 1]; if (!sec || sec.always) return;
+  const sec = tpl.sections[i - 1]; if (!sec) return;
   const turnOff = !secOff(sec);
   const before = Object.fromEntries(sec.items.map(it => [it.id, insp.answers[it.id]]).filter(([, a]) => a)), wasMarked = isMarked(i);
-  insp.secOn = { ...(insp.secOn || Object.fromEntries(tpl.sections.filter(x => !x.always).map(x => [x.id, true]))), [sec.id]: !turnOff };
+  insp.secOn = { ...(insp.secOn || Object.fromEntries(tpl.sections.map(x => [x.id, true]))), [sec.id]: !turnOff };
   if (turnOff) { for (const it of sec.items) delete insp.answers[it.id]; setMarked(i, false); }
   buzz(15); await saveNow(); syncSecOn(); renderStepKeepScroll();
   if (turnOff && Object.keys(before).length) undoInline('Abschnitt ausgeschaltet, Einträge entfernt', () => {
@@ -2799,7 +2799,7 @@ async function refreshFromDoor(i) {
   i.gateBase ||= {};
   // Abschnitts-Schalter der Tür übernehmen, wo in diesem Protokoll noch nichts eingetragen ist
   if (g.secOn && i.secOn) for (const x of TEMPLATES[i.templateId].sections) {
-    if (x.always || g.secOn[x.id] === undefined) continue;
+    if (g.secOn[x.id] === undefined) continue;
     if (!x.items.some(it => i.answers[it.id])) i.secOn[x.id] = g.secOn[x.id];
   }
   // Umstellung: Felder, die in diesem Protokoll schon von Hand anders eingetragen wurden, bleiben freigegeben

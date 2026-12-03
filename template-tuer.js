@@ -43,7 +43,7 @@ export const TEMPLATE_TUER = {
     },
   ],
 
-  // always: Abschnitt hat jede Tür / jedes Tor, kein Ein/Aus-Schalter. Alle anderen lassen sich je Tür ausschalten
+  // always: Abschnitt ist bei einer neuen Tür / einem neuen Tor eingeschaltet. Ausschalten lässt sich jeder Abschnitt
   // (bei einer neuen Tür zuerst aus); der Schalter wird an der Tür gespeichert.
   sections: [
     { id: 'allg', always: true, title: '1. Allgemein', items: [
