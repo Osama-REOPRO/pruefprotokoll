@@ -1513,10 +1513,10 @@ function protoLabel(p) {
   const d = p.datum || 'ohne Datum', [c, l] = protoState(p);
   return [c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : '', `${d} · ${l}`];
 }
-// Nur zwei Stände: fertig (alle Punkte ausgefüllt) oder in Arbeit. Mängel färben „fertig“ rot, ohne eigenen Text.
+// Nur zwei Stände: ausgefüllt (alle Punkte) oder in Arbeit. Mängel färben „ausgefüllt“ rot, ohne eigenen Text.
 function protoState(i) {
   if (!Object.values(i.answers || {}).some(a => a.s) || openCount(i)) return ['arbeit', 'in Arbeit'];
-  return [defectCount(i) ? 'maengel' : 'fertig', 'fertig'];
+  return [defectCount(i) ? 'maengel' : 'fertig', 'ausgefüllt'];
 }
 const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : ''}">${esc(l)}</span>`; };
 // Stand einer Zeile im Termin: abgehakt = fertig (rot, wenn das Protokoll Mängel hat), sonst nach dem Protokoll
