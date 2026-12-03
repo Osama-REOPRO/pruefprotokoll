@@ -625,12 +625,6 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     sig: { ag: { name: prefill.agName || '', img: null, absent: false }, an: { name: settings.get('techName', ''), img: null } },
     lastStep: startStep, own: {}, ownInit: true,
   };
-  // Neue Tür / neues Tor: sofort als eigener Datensatz im Register anlegen
-  if (!rec.gateId && rec.siteId) {
-    const g = { id: uid(), siteId: rec.siteId, customerId: rec.customerId, templateId: rec.templateId, data: doorData(rec), createdFrom: rec.id, secOn: { ...rec.secOn }, ...(prefill.etageId ? { etageId: prefill.etageId } : {}) };
-    rec.gateId = g.id; rec.freshGate = true;
-    await saveGate(g);
-  }
   await db.put('inspections', rec);
   if (open) { insp = rec; tpl = tplNew; location.hash = `#/p/${rec.id}/${startStep}`; }
   return rec;
@@ -1418,11 +1412,13 @@ async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
     secOn: g.secOn ? structuredClone(g.secOn) : last ? secOnFrom(TEMPLATES[g.templateId], last.answers) : null,
     prev: last ? structuredClone(last.answers) : null, prevDatum: last?.datum || null, prevRemarks: last?.remarks || '', prevId: last?.id || null };
 }
-async function fromGate(gateId) { await newInspection(await prefillFromGate(gateId)); }
-async function nextGateSameSite() {
-  const { kunde, objekt } = insp.header;
-  await saveNow();
-  await newInspection({ siteId: insp.siteId, customerId: insp.customerId, header: { kunde, objekt } });
+// „＋ Protokoll“ in der Tür: von Hand, mit beliebigem Datum (im Protokoll änderbar). Kam man aus einem Termin, in dem
+// diese Tür ist, gilt zunächst das Datum des Termins, sonst heute.
+async function fromGate(gateId) {
+  const i = chainStart(), vid = i >= 0 && hParts(trail[i].h)[0] === 't' ? hParts(trail[i].h)[1] : null;
+  const v = vid && await db.get('visits', vid);
+  if (v && (await todosOf(v.id)).some(t => t.gateId === gateId)) { const rec = await newProtoFor(gateId, v); return (location.hash = `#/p/${rec.id}/1`); }
+  await newInspection(await prefillFromGate(gateId));
 }
 
 // Ganze letzte Prüfung übernehmen (Fotos nicht, die gehören zur alten Prüfung)
@@ -1551,12 +1547,12 @@ async function newProtoFor(gid, v = null) {
   if (v) setCtx(rec.id, v.id);
   return rec;
 }
-// Wartung im Termin antippen: Protokoll der Tür vom Tag des Termins öffnen, sonst ein neues anlegen
+// Wartung im Termin antippen: Protokoll der Tür vom Tag des Termins öffnen, sonst zur Tür.
+// Protokolle entstehen nie von selbst, nur mit „＋ Protokoll“ in der Tür (oder „Neues Protokoll anlegen“ im Menü).
 async function openWartung(gid, v = visit) {
   const p = latestProtoOf((await db.all('inspections')).filter(i => i.gateId === gid), v?.datum);
   if (p && dateKey(p.datum) === dateKey(v?.datum || todayDE())) { if (v) setCtx(p.id, v.id); return openItem(p); }
-  const rec = await newProtoFor(gid, v);
-  location.hash = `#/p/${rec.id}/1`;
+  location.hash = `#/d/${gid}`;
 }
 // Aufgabe anlegen; eine Wartung oder Reparatur gibt es je Tür nur einmal im Termin
 async function addTodo(v, { typ = 'wartung', gateId = null, pairId = null, text = '' } = {}) {
@@ -2145,7 +2141,7 @@ async function openMenu(forWhat, id) {
     rows = [
       ...(w ? [] : [btn('vAddWartung', id, '＋ Wartung')]),
       btn('vAddTodo', id, `＋ Reparatur oder andere Aufgabe für diese ${u.noun}`),
-      ...(p ? [btn('vNewProto', id, '📄 Neues Protokoll anlegen')] : []),
+      btn('vNewProto', id, '📄 Neues Protokoll anlegen'),
       go(`#/d/${id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`),
       ...(floorsOf(await db.get('sites', g.siteId)).some(f => f.map) ? [btn('planFor', id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
       ...(p ? [btn('dupInVisit', p.id, `⧉ ${u.noun} duplizieren`), go(`#/druck/${p.id}`, `🖨 Neuestes Protokoll drucken (${esc(p.datum || 'ohne Datum')})`)] : []),
@@ -2646,15 +2642,15 @@ async function pickSite(siteId) {
   if (n) snack(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`);
   if (tabbed) focusAfter(tabbed);
 }
-// Tür in den Termin: als Wartung. Eine neue Tür entsteht mit ihrem ersten Protokoll (Datum des Termins).
+// Tür in den Termin: als Wartung. Eine neue Tür ist nur die Tür mit ihren Grunddaten, ohne Protokoll;
+// Protokolle legt man in der Tür selbst an („＋ Protokoll“, mit beliebigem Datum).
 async function addGateToVisit(gateId, kind = 'tor', pair = null) {
   const v = ensurePairs(visit), p = pair || editPair(v);
   if (gateId) return { todo: await addTodo(v, { typ: 'wartung', gateId, pairId: p.id }) };
-  const rec = await newInspection({ header: { kunde: structuredClone(p.kunde), objekt: structuredClone(p.objekt) }, kind, datum: v.datum || todayDE(),
-    customerId: p.customerId, siteId: p.siteId, agName: v.agName }, { open: false, step: 1 });
-  setCtx(rec.id, v.id);
-  const todo = rec.gateId ? await addTodo(v, { typ: 'wartung', gateId: rec.gateId, pairId: p.id }) : null;
-  return { todo, proto: rec, id: rec.id };
+  const g = { id: uid(), siteId: p.siteId, customerId: p.customerId || null, templateId: (BY_KIND[kind] || TEMPLATE_TORE).id, data: {} };
+  await saveGate(g);
+  const todo = await addTodo(v, { typ: 'wartung', gateId: g.id, pairId: p.id });
+  return { todo, id: g.id };
 }
 // Tür für ein Protokoll sicherstellen (ältere Protokolle ohne Tür)
 async function ensureGateFor(i) {
@@ -3552,7 +3548,7 @@ async function renderDoor(id) {
           ${done.length ? `<details class="todo-done"><summary class="muted small">Erledigt (${done.length})</summary>${done.map(t => `<div class="todo-li done"><span><s>${esc(tf(t))}: ${esc(t.text)}</s> <span class="muted small">erledigt ${esc(t.doneDatum || '')}</span></span><button class="mini-link" data-act="todoUndone" data-id="${t.id}">wieder öffnen</button></div>`).join('')}</details>` : ''}</div>`);
       })()}
       ${panel(`Protokolle <span class="muted small">${protos.length}</span><button class="mini-link push-r" data-act="fromGate" data-id="${g.id}" title="Neues Protokoll für diese ${esc(u.noun)}. Für ein früheres (z. B. vom Papier) einfach dessen Datum eintragen.">＋ Protokoll</button>`, vLine + (protos.length ? (DESK ? `<table class="dt"><thead><tr><th>Datum</th><th>Herkunft</th><th>Kunde</th><th>Ergebnis</th><th>Bemerkungen</th></tr></thead><tbody>${protos.map(protoRow).join('')}</tbody></table>` : protos.map(protoRow).join(''))
-        : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Ein früheres Protokoll vom Papier: „＋ Protokoll“, dessen Datum eintragen und ausfüllen. Danach ist es beim nächsten Mal „letztes Mal“.</p>`))}
+        : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Mit „＋ Protokoll“ eins anlegen, für heute oder ein früheres vom Papier (dessen Datum eintragen).</p><button class="big-btn primary" data-act="fromGate" data-id="${g.id}">＋ Protokoll</button>`))}
       ${(() => {
         // Nur Werte, die im Protokoll selbst geändert wurden (✎); gesperrte Felder folgen ohnehin der Tür
         const lp = protos.filter(isReal)[0], d = lp ? protoDiffs(g, lp).filter(c => !lp.ownInit || lp.own?.[ownKey(c.gid, c.key)]) : [];
@@ -4896,7 +4892,7 @@ document.addEventListener('click', async (e) => {
       if (!/\/edit$/.test(location.hash)) { location.hash = `#/t/${visit.id}/edit`; return; }
       await renderVisitEdit(); document.querySelector('input[data-vh="objekt.name"]')?.focus(); return;
     }
-    case 'addNewGateIn': { closeJump(); const p = pairById(visit, b.dataset.pair); visit.lastPair = p.id; await saveVisit(); const r = await addGateToVisit(null, b.dataset.kind || 'tor', p); return (location.hash = `#/p/${r.id}/0`); }
+    case 'addNewGateIn': { closeJump(); const p = pairById(visit, b.dataset.pair); visit.lastPair = p.id; await saveVisit(); const r = await addGateToVisit(null, b.dataset.kind || 'tor', p); focusNr = true; return (location.hash = `#/d/${r.id}`); }
     case 'addAllKnown': {
       await saveVisit();
       await addDoorsOfPair(visit, editPair(visit));
@@ -4906,7 +4902,7 @@ document.addEventListener('click', async (e) => {
       ensurePairs(visit); await saveVisit();
       const p = pairForNew(visit, /\/edit$/.test(location.hash));
       if (!p) return askPairFor(b.dataset.kind || 'tor');
-      const r = await addGateToVisit(null, b.dataset.kind || 'tor', p); return (location.hash = `#/p/${r.id}/0`);
+      const r = await addGateToVisit(null, b.dataset.kind || 'tor', p); focusNr = true; return (location.hash = `#/d/${r.id}`);
     }
     case 'openSite': closeJump(); return (location.hash = `#/o/${b.dataset.id}`);
     case 'kundeDoors': settings.set('doorFilter', { ...DF0, kunde: b.dataset.id, group: 'objekt' }); return (location.hash = '#/tueren');
@@ -4953,7 +4949,6 @@ document.addEventListener('click', async (e) => {
     case 'print': await saveNow(); return (location.hash = `#/druck/${insp.id}`);
     case 'printBack': return (location.hash = b.dataset.href || '#/');
     case 'doPrint': return window.print();
-    case 'nextGate': return nextGateSameSite();
     case 'dupGate': { closeJump(); return duplicateGate(b.dataset.id); }
     case 'duplicate': { closeJump(); if (insp) await saveNow(); return duplicateItem(b.dataset.id); }
   }
