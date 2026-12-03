@@ -8,6 +8,7 @@
 .print-bar button { flex: 1; min-height: 52px; border-radius: 12px; border: 0; font-weight: 700; font-size: 1em; }
 .print-bar .pb-back { flex: .6; background: rgba(255,255,255,.18); color: #fff; }
 .print-bar .pb-print { background: #fff; color: var(--brand); }
+.print-bar .pb-x { flex: none; width: 52px; background: rgba(255,255,255,.18); color: #fff; font-size: 1.2em; }
 .print-hint { margin: 10px 12px; font-size: .85em; color: var(--muted); }
 .print-stage { padding: 0 0 30px; overflow: hidden; }
 .print-scale { transform-origin: top left; }

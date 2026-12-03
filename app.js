@@ -251,6 +251,26 @@ function trailVisit(h) {
   try { sessionStorage.setItem('trail', JSON.stringify(trail)); } catch {}
 }
 const trailPrev = () => trail.length > 1 ? trail[trail.length - 2].h : '';
+// ✕ schließt die ganze Kette: zurück zum Anfang, also zum letzten Anker vor dieser Seite
+// (Übersicht, Kunden, Objekte, Türen und Tore oder ein Termin). Auf der Übersicht gibt es nichts zu schließen.
+const hParts = (h) => (h || '').replace(/^#\/?/, '').split('/');
+const isAnchor = (h) => { const p = hParts(h); return !p[0] || (['k', 'o', 'tueren'].includes(p[0]) && !p[1]) || (p[0] === 't' && !!p[1] && !p[2]); };
+function chainStart() {
+  if (!hParts(location.hash)[0]) return null;
+  for (let i = trail.length - 2; i >= 0; i--) if (isAnchor(trail[i].h)) return i;
+  return -1; // ohne Spur (z. B. direkt geöffnet): zur Übersicht
+}
+const xBtn = (cls = 'icon-btn') => chainStart() === null ? '' : `<button class="${cls} nav-x" data-act="navClose" aria-label="Schließen" title="Schließen">✕</button>`;
+async function navClose() {
+  const i = chainStart(); if (i === null) return;
+  closeJump();
+  if (insp) await saveNow();
+  if (visit && /^#\/t\//.test(location.hash)) await saveVisit();
+  const h = i >= 0 ? trail[i].h : '#/';
+  trail = i >= 0 ? trail.slice(0, i + 1) : [];
+  try { sessionStorage.setItem('trail', JSON.stringify(trail)); } catch {}
+  location.hash = h;
+}
 const screenOf = (h) => (h || '').replace(/^#\/?/, '').split('/').slice(0, 2).join('/');
 // Handbuch: merken, woher man kam, damit ✕ genau dorthin (und an dieselbe Stelle) zurückführt
 let guideReturn = null, pendingY = null;
@@ -649,13 +669,14 @@ function topBar() {
   const segs = Array.from({ length: n }, (_, i) => `<span class="seg st-${stepStatus(i)} ${i === step ? 'cur' : ''}"></span>`).join('');
   return `
     <header class="bar">
-      <button class="icon-btn" data-act="home" aria-label="Zur Übersicht">✕</button>
+      <button class="icon-btn" data-act="home" aria-label="Zurück" title="Zurück">‹</button>
       <button class="bar-title as-btn" data-act="jump">
         <span class="small muted">${esc(inspTitle(insp))}</span>
         <span class="t"><span class="t-main">${unitHead(unitOf(insp))}</span> <span class="caret">▾</span></span>
       </button>
       <span id="saved" class="saved ok">✓ gespeichert</span>
       <button class="icon-btn" data-act="menu" data-for="insp" data-id="${insp.id}" aria-label="Mehr">⋯</button>
+      ${xBtn()}
     </header>
     <div class="segs" data-act="jump">${segs}</div>${DESK ? '' : sideSteps()}`;
 }
@@ -2309,10 +2330,11 @@ async function renderVisit() {
     : groupVisit(sortItems(doors, v), getVGroup(), C).map(g => (g.h ? `<h3 class="pair-h vg-h lvl${g.lvl}">${esc(g.h)} <span class="muted small">${g.n}</span></h3>` : '') + g.rows.map(([r]) => rowM(r)).join('')).join('');
   const html = `
     <header class="bar">
-      <button class="icon-btn" data-act="toHome" aria-label="Übersicht">‹</button>
+      <button class="icon-btn" data-act="navBack" aria-label="Zurück" title="Zurück">‹</button>
       <div class="bar-title"><span class="small muted block">${esc(v.datum || '')} · ${esc(visitKunden(v))}</span>${esc(visitTitle(v))}</div>
       <button class="icon-btn" data-act="editVisit" aria-label="Termin bearbeiten">✎</button>
       <button class="icon-btn" data-act="menu" data-for="visit" data-id="${v.id}" aria-label="Mehr">⋯</button>
+      ${xBtn()}
     </header>
     <main class="home">
       ${noteSection('visits', v.id, v.intNote)}
@@ -2432,6 +2454,7 @@ async function renderVisitEdit() {
       <button class="icon-btn" data-act="openVisit" data-id="${v.id}" aria-label="Zum Termin">‹</button>
       <div class="bar-title">Termin vorbereiten</div>
       <span id="saved" class="saved ok">✓ gespeichert</span>
+      ${xBtn()}
     </header>
     <main class="step">
       ${noteSection('visits', v.id, v.intNote)}
@@ -3026,8 +3049,8 @@ function doorRow(g, R, { site = false, kunde = false, sel = false, dup = false }
 const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th></th></tr></thead>`;
 const doorTable = (rows, opts) => DESK ? `<table class="dt">${doorHead(opts)}<tbody>${rows}</tbody></table>` : rows;
 const regBar = (back, title, sub, right = '') => DESK
-  ? `<header class="bar dk-tb">${back ? `<button class="tb-btn icon" data-act="menuGo" data-href="${back}" title="Zurück">‹</button>` : ''}<div class="bar-title"><span class="t">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${right}</header>`
-  : `<header class="bar"><button class="icon-btn" data-act="menuGo" data-href="${back || '#/'}" aria-label="Zurück">‹</button><div class="bar-title">${sub ? `<span class="small muted block">${sub}</span>` : ''}${title}</div>${right}</header>`;
+  ? `<header class="bar dk-tb">${back ? `<button class="tb-btn icon" data-act="menuGo" data-href="${back}" title="Zurück">‹</button>` : ''}<div class="bar-title"><span class="t">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${right}${xBtn('tb-btn icon')}</header>`
+  : `<header class="bar"><button class="icon-btn" data-act="menuGo" data-href="${back || '#/'}" aria-label="Zurück">‹</button><div class="bar-title">${sub ? `<span class="small muted block">${sub}</span>` : ''}${title}</div>${right}${xBtn()}</header>`;
 const panel = (h, body, cls = '') => DESK ? `<section class="dk-panel ${cls}"><h2>${h}</h2>${body}</section>` : `<section class="card ${cls}"><h2>${h}</h2>${body}</section>`;
 
 // Türenliste: gleiche Suche, Filter und Gruppierung auf „Türen und Tore“ und auf jedem Objekt.
@@ -3932,6 +3955,7 @@ async function renderPlan(sid, fid) {
       <button class="pv-b" data-act="menuGo" data-href="${esc(planBack || `#/o/${sid}`)}" aria-label="Zurück" title="Zurück">‹</button>
       <div class="pv-title"><b>${esc(f.name)}</b><span>${esc(sname(st))}${vis ? ` · Termin ${esc(vis.datum || '')}` : ''}</span></div>
       ${ph ? `<button class="pv-b" data-act="planMenu" data-site="${sid}" data-id="${f.id}" aria-label="Plan ändern" title="Plan ersetzen oder entfernen">⋯</button>` : ''}
+      ${xBtn('pv-b')}
     </header>
     <nav class="pv-ui pv-tabs">${tabs}</nav>
     ${ph ? `<div class="pv-stage" id="pvStage"><div class="pv-world">${isPdf ? `<canvas id="pvImg" class="pv-pdf" style="width:${f.map.w}px;height:${f.map.h}px" aria-label="Plan ${esc(f.name)}"></canvas>` : `<img id="pvImg" src="${planUrl}" width="${f.map.w}" height="${f.map.h}" alt="Plan ${esc(f.name)}" draggable="false">`}</div><div class="pv-pins" id="pvPins"></div></div>
@@ -4572,6 +4596,7 @@ function printPage(pages, ids, backHash) {
     <div class="print-bar">
       <button class="pb-back" data-act="printBack" data-href="${esc(backHash)}">‹ Zurück</button>
       <button class="pb-print" data-act="doPrint" ${pages ? '' : 'disabled'}>🖨 Drucken / PDF</button>
+      ${xBtn('pb-x')}
     </div>
     <p class="print-hint">${ids.length > 1 ? `${ids.length} Protokolle. ` : ''}Vorschau im Format A4. Zum Speichern als PDF im Druckmenü „Als PDF sichern“ bzw. „Teilen“ wählen.</p>
     <div class="print-stage"><div class="print-scale">${pages || '<p class="empty">Noch kein Protokoll.</p>'}</div></div>`;
@@ -4801,6 +4826,14 @@ document.addEventListener('click', async (e) => {
     case 'openVisit': if (visit) await saveVisit(); return (location.hash = `#/t/${b.dataset.id}`);
     case 'editVisit': return (location.hash = `#/t/${visit.id}/edit`);
     case 'toHome': return (location.hash = '#/');
+    case 'navBack': { // ‹ im Termin: den Weg zurück, aber die eigene „Termin vorbereiten“-Seite überspringen
+      closeJump(); if (visit && /^#\/t\//.test(location.hash)) await saveVisit();
+      const cur = hParts(location.hash)[1]; let i = trail.length - 2;
+      while (i >= 0 && hParts(trail[i].h)[0] === 't' && hParts(trail[i].h)[1] === cur) i--;
+      if (i >= 0 && i < trail.length - 2) { trail = [...trail.slice(0, i + 1), trail[trail.length - 1]]; try { sessionStorage.setItem('trail', JSON.stringify(trail)); } catch {} }
+      return (location.hash = i >= 0 ? trail[i].h : '#/');
+    }
+    case 'navClose': return navClose();
     case 'openItem': return openItem(await db.get('inspections', b.dataset.id));
     case 'editItem': await saveVisit(); return (location.hash = `#/p/${b.dataset.id}/0`);
     case 'menu': return openMenu(b.dataset.for, b.dataset.id);
@@ -5165,7 +5198,7 @@ async function renderVisitDesk() {
   const nC = cols.length + 2;
   const html = `
     <header class="bar dk-tb">
-      <button class="tb-btn icon" data-act="toHome" title="Übersicht">‹</button>
+      <button class="tb-btn icon" data-act="navBack" title="Zurück">‹</button>
       <div class="bar-title"><span class="t">${esc(visitTitle(v))}</span><span class="sub">${esc(v.datum || '')}${visitKunden(v) ? ' · ' + esc(visitKunden(v)) : ''}</span></div>
       <button class="tb-btn" data-act="editVisit">✎ Termin bearbeiten</button>
       <span class="tb-sep"></span>
@@ -5177,6 +5210,7 @@ async function renderVisitDesk() {
       <button class="tb-btn" data-act="sendVisit" data-id="${v.id}">📤 Senden</button>
       ${V.protos ? `<button class="tb-btn" data-act="printVisit">🖨 ${V.protos === 1 ? 'Drucken' : `${V.protos} Protokolle drucken`}</button>` : ''}
       <button class="tb-btn icon" data-act="menu" data-for="visit" data-id="${v.id}" title="Mehr">⋯</button>
+      ${xBtn('tb-btn icon')}
     </header>
     <main class="dk-page">
       ${noteSection('visits', v.id, v.intNote)}

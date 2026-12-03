@@ -81,6 +81,7 @@ function renderIndex($app) {
     <header class="bar">
       <button class="icon-btn" data-act="guideClose" aria-label="Zurück">‹</button>
       <div class="bar-title">Feldhandbuch</div>
+      <button class="icon-btn" data-act="guideClose" aria-label="Handbuch schließen">✕</button>
     </header>
     <main class="guide">
       <input class="field gsearch" type="search" id="gsearch" value="${esc(lastQuery)}"
