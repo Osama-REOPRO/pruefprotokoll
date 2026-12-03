@@ -2231,10 +2231,10 @@ function groupVisit(rows, mode, C) {
   else if (mode === 'etage') { const g = etParts(rows, new Set(rows.map(r => r[0].siteId)).size === 1); if (!g) return [{ h: null, rows }]; g.forEach(([h, rs]) => out.push({ h, lvl: 1, n: rs.length, rows: rs })); }
   return out.length ? out : [{ h: null, rows }];
 }
-// Spalten der Termin-Tabelle (PC). Welche ausgeblendet sind, merkt sich das Gerät; Hersteller und Baujahr sind anfangs aus.
+// Spalten der Termin-Tabelle (PC). Welche ausgeblendet sind, merkt sich das Gerät; Anfangs sichtbar: Standort, Nr., Wartung · Protokoll, ✓.
 const VCOLS = [['nr0', '#', 'num'], ['kind', 'Tor / Tür'], ['standort', 'Standort / Lage'], ['nr', 'Nr.'], ['typ', 'Typ'], ['hersteller', 'Hersteller'], ['bj', 'Bj.', 'num'], ['pair', 'Kunde · Objekt'], ['status', 'Wartung · Protokoll'], ['wartung', '✓', 'wcb'], ['maengel', 'Mängel', 'num'], ['weitere', 'Weitere Aufgaben · 📌']];
 const VCOL_NAMES = { nr0: '# (Reihenfolge)', bj: 'Baujahr', wartung: '✓ Wartung erledigt', weitere: 'Weitere Aufgaben · 📌' };
-const getVColsHidden = () => { const h = settings.get('visitColsHidden', null); return Array.isArray(h) ? h : ['hersteller', 'bj']; };
+const getVColsHidden = () => { const h = settings.get('visitColsHidden', null); return Array.isArray(h) ? h : ['nr0', 'kind', 'typ', 'hersteller', 'bj', 'pair', 'maengel', 'weitere']; };
 let vColPickOpen = false;
 document.addEventListener('click', (e) => { const d = document.querySelector('details.col-pick[open]'); if (d && !d.contains(e.target)) { d.open = false; vColPickOpen = false; } }, true);
 document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.col-pick') && !e.target.open) vColPickOpen = false; }, true);
@@ -5100,7 +5100,7 @@ async function renderVisitDesk() {
   };
   const hidden = getVColsHidden();
   const cols = VCOLS.filter(([k]) => (k !== 'pair' || showAll) && !hidden.includes(k));
-  const wSum = Object.entries(colW).filter(([k]) => k === 'acts' || cols.some(([c]) => c === k)).reduce((a, [, b]) => a + b, 0);
+  const wSum = Object.entries(colW).filter(([k]) => k === 'acts' || k === 'cb' || cols.some(([c]) => c === k)).reduce((a, [, b]) => a + b, 0) + (colW.cb ? 0 : 34);
   const nC = cols.length + 2;
   const html = `
     <header class="bar dk-tb">
@@ -5129,7 +5129,7 @@ async function renderVisitDesk() {
       </div>
       <section class="dk-panel">
         ${doors.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${wSum}px"` : ''}>
-          <thead><tr><th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${cols.map(([k, t, c]) => { const s = getSort(); const on = s.k === k, can = SORTS.some(([x]) => x === k); return `<th class="${can ? 'sortable' : ''} ${c || ''} ${on ? 'on' : ''}" data-k="${k}" ${can ? 'data-act="sortBy"' : ''} ${colW[k] ? `style="width:${colW[k]}px"` : ''} ${can ? `title="Nach ${t === '#' ? 'Reihenfolge' : t} sortieren" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}"` : ''}>${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th data-k="acts" ${colW.acts ? `style="width:${colW.acts}px"` : ''}></th></tr></thead>
+          <thead><tr><th class="cb" data-k="cb" ${colW.cb ? `style="width:${colW.cb}px"` : ''}><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${cols.map(([k, t, c]) => { const s = getSort(); const on = s.k === k, can = SORTS.some(([x]) => x === k); return `<th class="${can ? 'sortable' : ''} ${c || ''} ${on ? 'on' : ''}" data-k="${k}" ${can ? 'data-act="sortBy"' : ''} ${colW[k] ? `style="width:${colW[k]}px"` : ''} ${can ? `title="Nach ${t === '#' ? 'Reihenfolge' : t} sortieren" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}"` : ''}>${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th data-k="acts"></th></tr></thead>
           <tbody>${q ? (sorted(doors).map(([r, n]) => tr(r, n)).join('') || `<tr><td colspan="${nC}" class="muted">Keine Tür und kein Tor passt zur Suche.</td></tr>`)
             : groupVisit(sorted(doors), getVGroup(), C).map(g => (g.h ? `<tr class="dt-group vg-h lvl${g.lvl}"><td colspan="${nC}"><b>${esc(g.h)}</b> <span class="muted">${g.n}</span></td></tr>` : '') + g.rows.map(([r, n]) => tr(r, n)).join('')).join('')}</tbody></table>`
           : (loose.length ? '' : '<p class="dk-empty">Noch keine Aufgaben. Oben mit „＋ Tor“ oder „＋ Tür“ hinzufügen, oder unter „✎ Termin bearbeiten“ Kunde und Objekt wählen: dann kommen alle bekannten Türen als Wartung dazu.</p>')}
@@ -5359,7 +5359,7 @@ document.addEventListener('pointerdown', (e) => {
   const table = h.closest('table'), th = h.closest('th');
   const ths = [...table.querySelectorAll('thead th')];
   // Beim ersten Ziehen die jetzigen Breiten festhalten, damit sich nur die gezogene Spalte ändert
-  if (!table.classList.contains('fixed')) { ths.forEach(t => { t.style.width = t.getBoundingClientRect().width + 'px'; }); table.style.width = table.getBoundingClientRect().width + 'px'; table.classList.add('fixed'); }
+  if (!table.classList.contains('fixed')) { ths.forEach(t => { if (t.dataset.k !== 'acts') t.style.width = t.getBoundingClientRect().width + 'px'; }); table.style.width = table.getBoundingClientRect().width + 'px'; table.classList.add('fixed'); }
   const x0 = e.clientX, w0 = th.getBoundingClientRect().width, t0 = table.getBoundingClientRect().width;
   document.body.classList.add('col-resizing');
   const move = (ev) => { const w = Math.max(32, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; table.style.width = (t0 - w0 + w) + 'px'; };
@@ -5367,10 +5367,13 @@ document.addEventListener('pointerdown', (e) => {
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
     document.body.classList.remove('col-resizing');
     const w = {}; ths.forEach(t => { if (t.dataset.k) w[t.dataset.k] = Math.round(t.getBoundingClientRect().width); });
+    w.acts = Math.min(w.acts || 0, ACTS_W(table)); // die Knopf-Spalte füllt nur den Rest, ihre Breite zählt nicht mit
     settings.set('colW2', w);
   };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
 });
+// Platz, den die Knöpfe einer Zeile brauchen (die Spalte selbst wird nie schmaler als das)
+const ACTS_W = (table) => Math.max(60, ...[...table.querySelectorAll('td.acts')].map(td => [...td.children].reduce((a, b) => a + b.getBoundingClientRect().width, 0) + 12));
 document.addEventListener('dblclick', (e) => {
   if (!e.target.closest('.dt-items .col-rs')) return;
   settings.set('colW2', {}); renderVisit();
