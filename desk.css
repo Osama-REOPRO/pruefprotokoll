@@ -364,3 +364,11 @@ html.desk .dt .vt-sub .dup-btn { width: 22px; height: 22px; flex-basis: 22px; mi
 html.desk .vt-item.loose { padding: 4px 12px; }
 html.desk .dk-h { margin: 8px 12px; font-size: 1em; }
 html.desk .dt .vt-gap { flex-basis: 22px; }
+
+/* Termin: Spalten ein- und ausblenden */
+html.desk .col-pick { position: relative; }
+html.desk .col-pick summary { list-style: none; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; }
+html.desk .col-pick summary::-webkit-details-marker { display: none; }
+html.desk .col-pick-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 220px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .15); padding: 6px 0; }
+html.desk .col-pick-menu label { display: flex; gap: 8px; align-items: center; padding: 5px 12px; cursor: pointer; white-space: nowrap; color: var(--ink); }
+html.desk .col-pick-menu label:hover { background: var(--hover); }

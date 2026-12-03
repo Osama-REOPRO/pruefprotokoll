@@ -24,6 +24,7 @@ const EN = {
   'Art': 'Type',
   'Nr.': 'No.',
   'Bj.': 'Year',
+  '☷ Spalten': '☷ Columns', 'Spalten ein- und ausblenden': 'Show or hide columns', '# (Reihenfolge)': '# (order)', '✓ Wartung erledigt': '✓ Maintenance done',
   'Status': 'Status',
   'Kunde · Objekt': 'Customer · Site',
   '✎ Termin bearbeiten': '✎ Edit appointment',
