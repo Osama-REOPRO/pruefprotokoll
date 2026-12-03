@@ -799,7 +799,6 @@ function renderHeader() {
           <span class="lbl">${esc(f.label)}${pinBtn(`h:${g.id}.${f.key}`, f.label)}</span>
           <span class="chips opt">${f.options.map(o => `<button type="button" class="chip ${vals[f.key] === o ? 'on' : ''}" data-act="hchoice" data-h="${g.id}.${f.key}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</span>
           ${g.scope === 'gate' && !f.perInspection ? chgNote(g.id, f.key) : ''}
-          ${todoBox(`h:${g.id}.${f.key}`)}
         </div>` : `
         <label class="fld ${f.half ? 'half' : ''}">
           <span class="lbl">${esc(f.label)}${f.required ? ' <i class="req">*</i>' : ''}${pinBtn(`h:${g.id}.${f.key}`, f.label)}</span>
@@ -810,7 +809,6 @@ function renderHeader() {
             ${f.unit ? `<span class="unit">${esc(f.unit)}</span>` : ''}
           </span>
           ${g.scope === 'gate' && !f.perInspection ? chgNote(g.id, f.key) : ''}
-          ${todoBox(`h:${g.id}.${f.key}`)}
           ${g.id === tpl.unit.group && f.key === tpl.unit.nr && insp.nrNext && !vals[f.key] ? `<span class="chips nr-next"><button type="button" class="chip on" data-act="nrNext" data-h="${g.id}.${f.key}" data-v="${esc(insp.nrNext)}">＋ ${esc(insp.nrNext)}</button><span class="muted small nw">nach ${esc(insp.nrFrom || '')}</span></span>` : ''}
           ${f.suggest && !DESK ? `<span class="chips">${f.suggest.map(s => `<button type="button" class="chip" data-act="fill" data-h="${g.id}.${f.key}" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</span>` : ''}
         </label>`).join('')}
@@ -940,7 +938,7 @@ function rowHTML(it) {
     const input = it.choice
       ? `<div class="chips opt">${it.choice.map(o => `<button class="chip ${a.x === o ? 'on' : ''}" data-act="xchoice" data-id="${it.id}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`
       : `<input class="field sm" data-x="${it.id}" value="${esc(a.x)}" ${it.inputmode ? `inputmode="${it.inputmode}"` : ''} enterkeyhint="next" autocomplete="off">`;
-    return `<div class="row info" id="r-${it.id}"><label class="row-lbl">${esc(it.label)}${pinBtn('i:' + it.id, it.label)}</label>${todoBox('i:' + it.id)}${input}</div>`;
+    return `<div class="row info" id="r-${it.id}"><label class="row-lbl">${esc(it.label)}${pinBtn('i:' + it.id, it.label)}</label>${input}</div>`;
   }
   const s = a.s;
   const p = insp.prev?.[it.id] || {};
@@ -974,7 +972,6 @@ function rowHTML(it) {
   return `<div class="row ${s || ''} ${!s && p.s ? 'has-prev' : ''} ${p.s === 'b' ? 'was-b' : ''}" id="r-${it.id}">
     <div class="row-lbl">${esc(it.label)}${guideLink(it)}${pinBtn('i:' + it.id, it.label)}</div>
     ${prevDefect}
-    ${todoBox('i:' + it.id)}
     ${extra}
     <div class="seg2 n${(tpl.states || ['ok', 'b']).length}" role="group">
       ${(tpl.states || ['ok', 'b']).map(v => { const [cls, icon, txt] = STATE_BTN[v];
@@ -1224,7 +1221,7 @@ function renderFinish() {
       <section class="card">
         <div class="grid">
           <label class="fld half"><span class="lbl">Ort</span><input class="field" data-f="ort" value="${esc(insp.ort)}"></label>
-          <label class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
+          <div class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><button type="button" class="link" data-act="goto" data-step="0">${insp.datum ? esc(insp.datum) : 'fehlt, oben eintragen'} <span class="link-ish">ändern ›</span></button></div>
         </div>
         <p class="muted small">${insp.prevDatum ? `Letztes Mal: unterschriebenes Protokoll vom ${esc(insp.prevDatum)}${insp.prevKopie ? ` (⧉ kopiert von ${esc(insp.prevKopie)})` : ''}.` : 'Kein früheres unterschriebenes Protokoll vor diesem Datum.'}</p>
       </section>
@@ -1327,13 +1324,29 @@ function takePrevNotes(ids) {
   return n;
 }
 
-async function finish() {
+function finishAskOld() {
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">Altes Protokoll vom ${esc(insp.datum)}?</h2>
+    <p>Es ist noch nicht unterschrieben. Wurde es damals auf Papier unterschrieben, ist es damit erledigt und gilt in neuen Protokollen als „letztes Mal“.</p>
+    <button class="big-btn primary" data-act="finishPaper">✓ Ja, auf Papier unterschrieben</button>
+    <button class="big-btn" data-act="finishWait">Nein, wartet noch auf Unterschrift</button>
+    <button class="big-btn ghost" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+}
+async function finish(opts = {}) {
   insp.datum = normDate(insp.datum);
   if (dateKey(insp.datum) === '0000') {
     snack('Bitte zuerst das Datum der Prüfung eintragen (TT.MM.JJJJ).');
-    const f = document.querySelector('input[data-f="datum"]'); if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); }
+    const f = document.querySelector('input[data-f="datum"]');
+    if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } else go(0);
     return;
   }
+  // Nachgetragenes altes Protokoll ohne Unterschrift: fragen, ob es damals auf Papier unterschrieben wurde.
+  // Sonst bliebe es „wartet auf Unterschrift“ und zählt nicht als „letztes Mal“ für neue Protokolle.
+  if (!isSigned(insp) && !opts.asked && dateKey(insp.datum) < dateKey(todayDE())) return finishAskOld();
   // Erledigt ist ein Protokoll erst mit der Unterschrift des Kunden (gezeichnet oder „Auf Papier unterschrieben“)
   const signed = isSigned(insp);
   const unsigned = signed && !insp.sig.ag.paper && !insp.sig.an.img ? ['Prüfer'] : [];
@@ -3473,11 +3486,14 @@ let curTodos = [];
 async function loadTodos() { curTodos = insp?.gateId ? ((await db.get('gates', insp.gateId))?.todos || []) : []; }
 const openTodos = (ref) => curTodos.filter(t => !t.done && (ref === undefined || t.ref === ref) && !(t.fromDatum && insp && dateKey(t.fromDatum) > dateKey(insp.datum)));
 const ownTodo = (t) => !!insp && t.inspId === insp.id;
-function todoBox(ref) {
-  return openTodos(ref).map(t => `<div class="todo-box"><span>📌 <b>Zu prüfen:</b> ${esc(t.text)} <span class="muted small">(${esc(t.src)})</span></span>
-    ${ownTodo(t) ? `<button class="mini-link" data-act="todoDel" data-id="${t.id}">entfernen</button>` : `<button class="todo-ok" data-act="todoDone" data-id="${t.id}">✓ Erledigt</button>`}</div>`).join('');
-}
-const pinBtn = (ref, label) => insp && insp.status !== 'done' ? `<button type="button" class="pin-btn" data-act="todoAdd" data-ref="${esc(ref)}" data-label="${esc(label)}" title="Für vor Ort merken: zu prüfen" aria-label="Zu prüfen merken">📌</button>` : '';
+// Am Feld nur der 📌: grau = keine Notiz, rot = offene Notiz. Der Text erscheint erst beim Antippen (im Blatt unten).
+const pinBtn = (ref, label) => {
+  if (!insp) return '';
+  const n = openTodos(ref).length;
+  if (!n && insp.status === 'done') return '';
+  const tip = n ? `Zu prüfen: ${openTodos(ref).map(t => t.text).join(' · ')}` : 'Für vor Ort merken: zu prüfen';
+  return `<button type="button" class="pin-btn ${n ? 'on' : ''}" data-act="todoAdd" data-ref="${esc(ref)}" data-label="${esc(label)}" title="${esc(tip)}" aria-label="${n ? 'Notiz zu prüfen ansehen' : 'Zu prüfen merken'}">📌${n > 1 ? `<sup>${n}</sup>` : ''}</button>`;
+};
 // Zu welchem Abschnitt gehört ein Eintrag? i:<Prüfpunkt> -> Abschnitt, h:<Gruppe.Feld> -> Stammdaten
 function todoStep(t) {
   if (!t.ref?.startsWith('i:')) return 0;
@@ -3491,16 +3507,19 @@ function todoListCard() {
       <span class="muted small">${esc(t.src)}</span>${ownTodo(t) ? '' : `<button class="todo-ok" data-act="todoDone" data-id="${t.id}">✓</button>`}</div>`).join('')}</section>`;
 }
 function todoAddSheet(ref, label, gid = null) {
+  const existing = insp && !gid && ref ? openTodos(ref) : [];
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
     <div class="sheet-grab"></div>
     <h2 class="sheet-h">📌 Vor Ort prüfen${label ? `: ${esc(label)}` : ''}</h2>
-    <textarea class="field" rows="3" id="todoText" placeholder="z. B. Schließer war undicht, prüfen ob getauscht"></textarea>
-    <button class="big-btn primary" data-act="todoSave" data-ref="${esc(ref)}" data-label="${esc(label)}" data-gid="${gid || ''}">Merken</button>
-    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+    ${existing.map(t => `<div class="todo-box"><span>${esc(t.text)} <span class="muted small">(${esc(t.src)})</span></span>
+      ${ownTodo(t) ? `<button class="mini-link" data-act="todoDel" data-id="${t.id}">entfernen</button>` : `<button class="todo-ok" data-act="todoDone" data-id="${t.id}">✓ Erledigt</button>`}</div>`).join('')}
+    ${insp?.status === 'done' && existing.length ? '' : `<textarea class="field" rows="3" id="todoText" placeholder="${existing.length ? 'Weitere Notiz …' : 'z. B. Schließer war undicht, prüfen ob getauscht'}"></textarea>`}
+    ${insp?.status === 'done' && existing.length ? '' : `<button class="big-btn primary" data-act="todoSave" data-ref="${esc(ref)}" data-label="${esc(label)}" data-gid="${gid || ''}">Merken</button>`}
+    <button class="big-btn" data-act="cancelDel">${existing.length ? 'Schließen' : 'Abbrechen'}</button>
   </div>`;
   sheet.classList.add('show');
-  setTimeout(() => document.getElementById('todoText')?.focus(), 50);
+  if (!existing.length) setTimeout(() => document.getElementById('todoText')?.focus(), 50);
 }
 async function todoChange(gid, fn) {
   const g = await db.get('gates', gid); if (!g) return null;
@@ -3524,7 +3543,7 @@ async function todoSetDone(id, done, gid0 = null) {
   const inT = !!gid0 && /^#\/t\//.test(location.hash);
   const gid = gid0 || insp?.gateId || curDoor?.id; if (!gid) return;
   await todoChange(gid, (l) => l.map(t => t.id === id ? { ...t, done, doneAt: done ? new Date().toISOString() : null, doneDatum: done ? todayDE() : null, doneIn: done ? (inT ? null : insp?.id || null) : null } : t));
-  buzz(15);
+  buzz(15); closeJump();
   const rr = async () => { if (inT) return rerenderVisitKeep(); if (insp) renderStepKeepScroll(); else { const y = scrollY; await renderDoor(gid); window.scrollTo(0, y); } };
   await rr();
   if (done) undoInline('Als erledigt markiert', async () => { await todoChange(gid, (l) => l.map(t => t.id === id ? { ...t, done: false, doneAt: null, doneDatum: null, doneIn: null } : t)); rr(); });
@@ -3532,6 +3551,7 @@ async function todoSetDone(id, done, gid0 = null) {
 async function todoDel(id) {
   const gid = insp?.gateId || curDoor?.id; if (!gid) return;
   await todoChange(gid, (l) => l.filter(t => t.id !== id));
+  closeJump();
   if (insp) renderStepKeepScroll(); else { const y = scrollY; await renderDoor(gid); window.scrollTo(0, y); }
 }
 async function todoCounts() { const m = new Map(); for (const g of await db.all('gates')) { const n = (g.todos || []).filter(t => !t.done).length; if (n) m.set(g.id, n); } return m; }
@@ -4536,6 +4556,8 @@ document.addEventListener('click', async (e) => {
     case 'pvFit': return planCtl?.fit();
     case 'pvKeys': return planKeys();
     case 'learnPick': return learnPick(b);
+    case 'finishPaper': closeJump(); insp.sig.ag.paper = true; return finish({ asked: true });
+    case 'finishWait': closeJump(); return finish({ asked: true });
     case 'todoAdd': return todoAddSheet(b.dataset.ref, b.dataset.label, b.dataset.gid || null);
     case 'todoSave': return todoSave(b);
     case 'todoDone': return todoSetDone(b.dataset.id, true);
@@ -5130,7 +5152,7 @@ function rowDesk(it) {
     const input = it.choice
       ? `<div class="chips opt">${it.choice.map(o => `<button class="chip ${a.x === o ? 'on' : ''}" data-act="xchoice" data-id="${it.id}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`
       : `<input class="field sm" data-x="${it.id}" value="${esc(a.x)}" ${it.inputmode ? `inputmode="${it.inputmode}"` : ''} autocomplete="off">`;
-    return `<div class="row drow info" id="r-${it.id}"><div class="dc-lbl">${esc(it.label)}${pinBtn('i:' + it.id, it.label)}${todoBox('i:' + it.id)}</div><div class="dc-in">${input}</div></div>`;
+    return `<div class="row drow info" id="r-${it.id}"><div class="dc-lbl">${esc(it.label)}${pinBtn('i:' + it.id, it.label)}</div><div class="dc-in">${input}</div></div>`;
   }
   const s = a.s, p = insp.prev?.[it.id] || {}, ex = it.extra;
   let extra = '';
@@ -5153,7 +5175,7 @@ function rowDesk(it) {
     </div>` : '';
   return `<div class="row drow ${s || ''} ${!s && p.s ? 'has-prev' : ''} ${p.s === 'b' ? 'was-b' : ''}" id="r-${it.id}">
     <div class="dc-lbl">${esc(it.label)}${guideLink(it)}${pinBtn('i:' + it.id, it.label)}${extra ? ` ${extra}` : ''}
-      ${p.s === 'b' ? `<div class="dc-prev">Letztes Mal B.${insp.prevDatum ? ` (${esc(insp.prevDatum)})` : ''}${p.note ? ': ' + esc(p.note) : ''}</div>` : ''}${todoBox('i:' + it.id)}</div>
+      ${p.s === 'b' ? `<div class="dc-prev">Letztes Mal B.${insp.prevDatum ? ` (${esc(insp.prevDatum)})` : ''}${p.note ? ': ' + esc(p.note) : ''}</div>` : ''}</div>
     <div class="dc-st seg2 n${(tpl.states || ['ok', 'b']).length}" role="group">${states}</div>
     <div class="dc-note">${dOpen ? '<span class="muted small">siehe unten</span>' : `<input class="field xs" data-note="${it.id}" value="${esc(a.note)}" placeholder="${s === 'b' ? 'Mangel beschreiben' : p.note ? 'letztes Mal: ' + esc(p.note) : 'Notiz'}" autocomplete="off">${p.note && !a.note ? `<button class="tb-btn sm" data-act="notePrev" data-id="${it.id}" title="Notiz vom letzten Mal übernehmen: ${esc(p.note)}">↺</button>` : ''}${s === 'b' ? `<button class="tb-btn sm dc-more" data-act="defectOpen" data-id="${it.id}" title="Vorschläge und Foto">📷${a.photos?.length ? ' ' + a.photos.length : ''} ▾</button>` : ''}`}</div>
     ${defect}
