@@ -83,7 +83,7 @@ function stats() {
 function stepStatus(i) {
   if (i === 0) return isMarked(0) ? 'done' : 'open';
   if (stepOff(i)) return 'off';
-  if (i === stepCount() - 1) return insp.status === 'done' ? 'done' : 'open';
+  if (i === stepCount() - 1) return isSigned(insp) ? 'done' : 'open';
   const sec = tpl.sections[i - 1];
   const st = sec.items.filter(isCheck).map(it => insp.answers[it.id]?.s);
   // Erledigt: alle Punkte ausgefüllt oder mit „✓ Geprüft“ bestätigt. Nur Ansehen zählt nicht.
@@ -133,7 +133,7 @@ function saveNow() {
   insp.lastStep = step;
   const p = db.put('inspections', insp);
   p.then(() => showSaved());
-  if (insp.freshGate && insp.gateId && insp.status !== 'done') { const i = insp; p.then(() => syncFreshGate(i)); }
+  if (insp.freshGate && insp.gateId) { const i = insp; p.then(() => syncFreshGate(i)); }
   return p;
 }
 function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); markUnsaved(); }
@@ -287,7 +287,7 @@ async function routeInner() {
   if (parts[0] !== 'plan') planClose();
   if (parts[0] !== 'p') viewMode = false;
   if (parts[0] === 'plan' && parts[1]) {
-    if (insp) await saveNow();
+    if (insp) await leaveInsp();
     insp = null; tpl = null; visit = null; curDoor = null; doorScope = null;
     const ret = planMem && planMem.hash === location.hash && trailBackStep;
     planBack = trailPrev() || `#/o/${parts[1]}`;
@@ -317,7 +317,7 @@ async function routeInner() {
     return renderGuide($app, parts[1], parts[2]);
   }
   if (parts[0] === 't' && parts[1]) {
-    if (insp) await saveNow();
+    if (insp) await leaveInsp();
     insp = null; tpl = null;
     releaseAwake();
     settings.set('last', null);
@@ -330,7 +330,7 @@ async function routeInner() {
     return parts[2] === 'edit' ? renderVisitEdit() : renderVisit();
   }
   if (['o', 'd', 'k', 'tueren'].includes(parts[0])) {
-    if (insp) await saveNow();
+    if (insp) await leaveInsp();
     insp = null; tpl = null; visit = null;
     releaseAwake();
     settings.set('last', null);
@@ -345,25 +345,25 @@ async function routeInner() {
     protoFrom = trailPrev();
     { const m = (protoFrom || '').match(/^#\/t\/([^/]+)/) || (protoFrom || '').match(/^#\/plan\/[^/]+\/[^/]+\/t\/([^/]+)/); if (m) setCtx(parts[1], m[1]); }
     if (!insp || insp.id !== parts[1]) {
+      if (insp) await leaveInsp();
       insp = await db.get('inspections', parts[1]);
       if (!insp) { location.hash = '#/'; return; }
       tpl = TEMPLATES[insp.templateId];
-      // Neue Angaben der Tür und das letzte unterschriebene Protokoll vor diesem Datum übernehmen
-      if (insp.gateId && insp.status !== 'done') await refreshFromDoor(insp);
+      // Neueste Protokolle folgen der Tür; „letztes Mal“ ist das jüngste Protokoll vor diesem Datum
+      if (insp.gateId) { insp.live = await isLive(insp); if (insp.live) await refreshFromDoor(insp); else await refreshPrev(insp); }
       await loadTodos();
       await loadCtxNotes();
       loadLearn();
       // Anzahl der Flügel steht jetzt unter Grunddaten Tür (früher bei Tür)
       if (insp.header?.tuer?.fluegel && !insp.header.grund?.fluegel) { (insp.header.grund ||= {}).fluegel = insp.header.tuer.fluegel; delete insp.header.tuer.fluegel; }
       // Name des Kunden-Unterzeichners vom letzten Tor dieses Termins vorschlagen
-      if (ctxVid() && !insp.sig.ag.name && insp.status !== 'done') {
+      if (ctxVid() && !insp.sig.ag.name) {
         const v = await db.get('visits', ctxVid());
         if (v?.agName) insp.sig.ag.name = v.agName;
       }
     }
-    // Fertige Protokolle öffnen in der Ansicht; ✎ Bearbeiten führt in die gewohnte Eingabe
-    if (parts[2] === 'v' || (parts[2] == null && insp.status === 'done')) {
-      if (parts[2] == null) { const hv = `#/p/${insp.id}/v`; history.replaceState(null, '', hv); lastHash = hv; }
+    // Ansicht (nur lesen) nur auf Wunsch; sonst öffnet jedes Protokoll zum Bearbeiten
+    if (parts[2] === 'v') {
       viewBack = protoFrom || '';
       if (!viewBack) viewBack = ctxVid() ? `#/t/${ctxVid()}` : insp.gateId ? `#/d/${insp.gateId}` : '#/';
       viewMode = true; releaseAwake();
@@ -376,7 +376,7 @@ async function routeInner() {
     keepAwake();
     renderStep();
   } else {
-    if (insp) await saveNow();
+    if (insp) await leaveInsp();
     insp = null; tpl = null; visit = null;
     releaseAwake();
     settings.set('last', null);
@@ -470,7 +470,7 @@ async function renderHome() {
   const done = vInfo.filter(isDone).sort((a, b) => dateKey(b.v.datum).localeCompare(dateKey(a.v.datum)));
   // Protokolle ohne Tür (sehr alte Einzelprüfungen); alle anderen findet man über ihre Tür
   const single = all.filter(i => !i.gateId);
-  const resume = all.find(i => i.status !== 'done' && Object.keys(i.answers || {}).some(k => i.answers[k].s));
+  const resume = all.find(i => Object.values(i.answers || {}).some(a => a.s) && openCount(i) > 0 && dateKey(i.datum) >= dateKey(todayDE()));
   if (DESK) return renderHomeDesk({ open, done, single, resume, all, visits });
   const sr = homeQuery.trim() ? searchResults(all, visits, homeQuery) : null;
 
@@ -563,7 +563,7 @@ function inspTitle(i) {
 }
 function inspSub(i) {
   const t = unitOf(i);
-  return [t.noun, t.standort, t.typ, i.status === 'done' ? i.datum : null].filter(Boolean).join(' · ') || 'Noch keine Angaben';
+  return [t.noun, t.standort, t.typ, i.datum].filter(Boolean).join(' · ') || 'Noch keine Angaben';
 }
 function progressMini(i) {
   const t = TEMPLATES[i.templateId];
@@ -577,7 +577,7 @@ function listRow(i) {
   const defects = Object.values(i.answers || {}).filter(a => a.s === 'b').length;
   return `<div class="row-wrap"><button class="list-row" data-act="open" data-id="${i.id}">
     <span><strong>${esc(inspTitle(i))}</strong><br><span class="muted small">${esc(inspSub(i))}</span></span>
-    ${i.status === 'done' ? (defects ? `<span class="pill red">${defects} Mängel</span>` : '<span class="pill green">o.B.</span>') : '<span class="pill">offen</span>'}
+    ${protoPill(i)}
   </button><button class="more-btn" data-act="menu" data-for="item" data-id="${i.id}" aria-label="Mehr">⋯</button></div>`;
 }
 function gateListHTML(gates, q) {
@@ -617,7 +617,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     sig: { ag: { name: prefill.agName || '', img: null, absent: false }, an: { name: settings.get('techName', ''), img: null } },
     lastStep: startStep, own: {}, ownInit: true,
   };
-  // Neue Tür / neues Tor: sofort als eigener Datensatz im Register anlegen (nicht erst beim Abschließen)
+  // Neue Tür / neues Tor: sofort als eigener Datensatz im Register anlegen
   if (!rec.gateId && rec.siteId) {
     const g = { id: uid(), siteId: rec.siteId, customerId: rec.customerId, templateId: rec.templateId, data: doorData(rec), createdFrom: rec.id, secOn: { ...rec.secOn }, ...(prefill.etageId ? { etageId: prefill.etageId } : {}) };
     rec.gateId = g.id; rec.freshGate = true;
@@ -631,7 +631,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
 // ---------- Kopfzeile + Fortschritt für alle Schritte ----------
 function stepTitle(i) {
   if (i === 0) return 'Stammdaten';
-  if (i === stepCount() - 1) return 'Abschluss';
+  if (i === stepCount() - 1) return 'Bemerkungen & Unterschrift';
   return tpl.sections[i - 1].title;
 }
 // Großer Bildschirm: Abschnitte dauerhaft links (auf dem Handy per CSS ausgeblendet)
@@ -762,7 +762,7 @@ function renderView() {
           <span class="vw-t v-ok"><b>${st.ok}</b> o.B.</span><span class="vw-t v-b"><b>${st.b}</b> B.</span>
           ${tpl.states?.includes('nv') ? `<span class="vw-t v-nv"><b>${st.nv}</b> n.v.</span>` : ''}${st.open ? `<span class="vw-t"><b>${st.open}</b> leer</span>` : ''}
         </div>
-        <div class="vw-meta">${insp.status === 'done' ? '<span class="pill green">abgeschlossen</span>' : insp.status === 'wartet' ? '<span class="pill paper">wartet auf Unterschrift</span>' : '<span class="pill">in Arbeit</span>'}${insp.kopie ? ` <span class="pill kopie">⧉ ${esc(kopieOf(insp))}</span>` : ''}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
+        <div class="vw-meta">${protoPill(insp)} ${isSigned(insp) ? '<span class="pill green">unterschrieben</span>' : '<span class="pill paper">nicht unterschrieben</span>'}${insp.kopie ? ` <span class="pill kopie">⧉ ${esc(kopieOf(insp))}</span>` : ''}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
           <span>${esc([insp.ort, insp.datum].filter(Boolean).join(', '))}</span>${planBtnInsp()}${insp.sig?.an?.name ? `<span class="muted">Prüfer: ${esc(insp.sig.an.name)}</span>` : ''}</div>
       </section>
       ${insp.remarks ? P('Bemerkungen / Festgestellte Mängel', `<p class="vw-rem">${esc(insp.remarks).replace(/\n/g, '<br>')}</p>`) : ''}
@@ -826,9 +826,9 @@ function renderHeader() {
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
           ${kopieHint()}
         </section>
-        <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.status !== 'done' && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">Daten der ${esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.</p>` : '')}
-      ${insp.status !== 'done' ? `<section class="card date-card"><label class="fld half"><span class="lbl">Datum der Prüfung</span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
-        <p class="muted small">„Letztes Mal“ ist das jüngste unterschriebene Protokoll ${esc(unitOf(insp).noun === 'Tür' ? 'dieser Tür' : 'dieses Tors')} vor diesem Datum.</p></section>` : ''}
+        <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.live !== false && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">Daten der ${esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.</p>` : '')}
+      ${true ? `<section class="card date-card"><label class="fld half"><span class="lbl">Datum der Prüfung</span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
+        <p class="muted small">„Letztes Mal“ ist das jüngste Protokoll ${esc(unitOf(insp).noun === 'Tür' ? 'dieser Tür' : 'dieses Tors')} vor diesem Datum.</p></section>` : ''}
       ${todoListCard()}
       <div id="dupWarn" class="dup-warn"></div>
       ${fromDoor ? `<button class="hint pair-line" data-act="${insp.gateId ? 'openDoor' : 'openSite'}" data-id="${insp.gateId || insp.siteId}"><span>Kunde und Objekt kommen von der ${esc(unitOf(insp).noun)}:</span> <b>${esc(pairLabel({ objekt: insp.header.objekt, kunde: insp.header.kunde }))}</b> <span class="link-ish">ändern ›</span></button>` : ''}
@@ -1197,12 +1197,12 @@ function renderFinish() {
           <div class="tile gray"><b>${st.open}</b><span>leer</span></div>` : `<div class="tile gray"><b>${st.open}</b><span>trifft nicht zu</span></div>`}
         </div>
         ${insp.prev ? `<p class="muted small center">Seit ${esc(insp.prevDatum || 'letztem Mal')}: ${st.same} unverändert bestätigt, <b>${st.changed} geändert</b></p>` : ''}
-        ${insp.status === 'done' && insp.doorChanges?.length ? `<div class="chg-box"><b>ⓘ ${tpl.kind === 'tuer' ? 'An der Tür' : 'Am Tor'} gespeichert:</b> ${insp.doorChanges.map(c => `${esc(c.field)} <s>${esc(c.from)}</s> → <b>${esc(c.to)}</b>`).join(', ')}${insp.gateId ? ` <a class="link-ish" href="#/d/${insp.gateId}">Zur ${esc(unitOf(insp).noun)} ›</a>` : ''}</div>` : ''}
+        ${insp.doorChanges?.length ? `<div class="chg-box"><b>ⓘ ${tpl.kind === 'tuer' ? 'An der Tür' : 'Am Tor'} gespeichert:</b> ${insp.doorChanges.map(c => `${esc(c.field)} <s>${esc(c.from)}</s> → <b>${esc(c.to)}</b>`).join(', ')}${insp.gateId ? ` <a class="link-ish" href="#/d/${insp.gateId}">Zur ${esc(unitOf(insp).noun)} ›</a>` : ''}</div>` : ''}
 
       </section>
 
       ${(() => {
-        const d = insp.status === 'done' ? [] : doorFields(tpl).filter(([gid, f]) => doorDiffers(gid, f.key));
+        const d = doorFields(tpl).filter(([gid, f]) => doorDiffers(gid, f.key));
         return d.length ? `<section class="card chg-box"><b>ⓘ Weicht ${anDer(tpl.kind).replace(/^an der/, 'von der').replace(/^am/, 'vom')} ab:</b> ${d.map(([gid, f]) => `${esc(f.label)} <s>${esc(insp.gateBase?.[gid]?.[f.key] || '(leer)')}</s> → <b>${esc(insp.header[gid]?.[f.key] || '(leer)')}</b>`).join(', ')}
           <button class="tb-btn sm primary" data-act="doorPushAll">→ Alle an ${tpl.kind === 'tuer' ? 'Tür' : 'Tor'} übernehmen</button></section>` : '';
       })()}
@@ -1228,7 +1228,7 @@ function renderFinish() {
           <label class="fld half"><span class="lbl">Ort</span><input class="field" data-f="ort" value="${esc(insp.ort)}"></label>
           <div class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><button type="button" class="link" data-act="goto" data-step="0">${insp.datum ? esc(insp.datum) : 'fehlt, oben eintragen'} <span class="link-ish">ändern ›</span></button></div>
         </div>
-        <p class="muted small">${insp.prevDatum ? `Letztes Mal: unterschriebenes Protokoll vom ${esc(insp.prevDatum)}${insp.prevKopie ? ` (⧉ kopiert von ${esc(insp.prevKopie)})` : ''}.` : 'Kein früheres unterschriebenes Protokoll vor diesem Datum.'}</p>
+        <p class="muted small">${insp.prevDatum ? `Letztes Mal: Protokoll vom ${esc(insp.prevDatum)}${insp.prevKopie ? ` (⧉ kopiert von ${esc(insp.prevKopie)})` : ''}.` : 'Kein früheres Protokoll vor diesem Datum.'}</p>
       </section>
 
       <section class="card sig-card ${isSigned(insp) ? 'signed' : ''}">
@@ -1239,7 +1239,7 @@ function renderFinish() {
           <input class="field" data-sig-name="ag" value="${esc(insp.sig.ag.name)}" placeholder="Name (z. B. i.A. Müller)">
           ${insp.sig.ag.paper || insp.sig.ag.absent ? '' : sigPadHTML('ag')}
         </div>
-        <p class="sig-state small">${isSigned(insp) ? '✓ Unterschrieben. Mit „Abschließen“ ist das Protokoll erledigt.' : 'Erledigt ist das Protokoll erst, wenn der Kunde unterschrieben hat (hier oder auf Papier). Bis dahin wartet es auf die Unterschrift.'}</p>
+        <p class="sig-state small">${isSigned(insp) ? '✓ Vom Kunden unterschrieben.' : 'Noch nicht unterschrieben (hier oder auf Papier).'}</p>
       </section>
 
       <section class="card">
@@ -1256,9 +1256,7 @@ function renderFinish() {
     </main>
     <nav class="bottom">
       <button class="nav-btn" data-act="prev">‹ Zurück</button>
-      ${insp.status === 'done'
-        ? (ctxVid() ? `<button class="nav-btn next ready" data-act="nextInVisit">Nächstes ›</button>` : `<button class="nav-btn next ready" data-act="nextGate">＋ Nächstes Tor hier</button>`)
-        : `<button class="nav-btn next ready" data-act="finish">Abschließen ✓</button>`}
+      ${ctxVid() ? `<button class="nav-btn next ready" data-act="nextInVisit">Weiter im Termin ›</button>` : `<button class="nav-btn next ready" data-act="protoDone">Fertig ›</button>`}
     </nav>`)) return;
   initSigPad('ag'); initSigPad('an');
   saveSoon();
@@ -1287,7 +1285,7 @@ function initSigPad(who) {
     if (!drawing) return;
     const p = pos(e); ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(...p); ctx.stroke(); last = p;
   });
-  const end = () => { if (!drawing) return; drawing = false; insp.sig[who].img = c.toDataURL('image/png'); if (who === 'ag') updSigState(); saveNow(); };
+  const end = () => { if (!drawing) return; drawing = false; insp.sig[who].img = c.toDataURL('image/png'); if (who === 'ag') updSigState(); else rememberTech(); saveNow(); };
   c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
 }
 
@@ -1295,18 +1293,8 @@ function initSigPad(who) {
 function updSigState() {
   const el = document.querySelector('.sig-card'); if (!el) return;
   el.classList.toggle('signed', isSigned(insp));
-  const p = el.querySelector('.sig-state'); if (p) p.textContent = isSigned(insp) ? '✓ Unterschrieben. Mit „Abschließen“ ist das Protokoll erledigt.' : 'Erledigt ist das Protokoll erst, wenn der Kunde unterschrieben hat (hier oder auf Papier). Bis dahin wartet es auf die Unterschrift.';
+  const p = el.querySelector('.sig-state'); if (p) p.textContent = isSigned(insp) ? '✓ Vom Kunden unterschrieben.' : 'Noch nicht unterschrieben (hier oder auf Papier).';
 }
-// Unterschrift weggenommen? Dann ist ein abgeschlossenes Protokoll wieder offen (wartet auf Unterschrift).
-async function recheckSigned() {
-  if (insp.status !== 'done' || isSigned(insp)) return;
-  insp.status = 'wartet';
-  await saveNow();
-  const g = insp.gateId && await db.get('gates', insp.gateId);
-  if (g) await saveGate(g, { last: true });
-  snack('Ohne Unterschrift des Kunden: wartet wieder auf Unterschrift.');
-}
-
 // Bemerkungen und Notizen vom letzten Mal: einzeln oder alle auf einmal übernehmen (nur leere Notizen werden gefüllt)
 const prevNotesOpen = () => allItems().filter(it => insp.prev?.[it.id]?.note && !insp.answers[it.id]?.note);
 function prevTakeHTML() {
@@ -1329,49 +1317,31 @@ function takePrevNotes(ids) {
   return n;
 }
 
-function finishAskOld() {
-  const sheet = document.getElementById('sheet');
-  sheet.innerHTML = `<div class="sheet-inner">
-    <div class="sheet-grab"></div>
-    <h2 class="sheet-h">Altes Protokoll vom ${esc(insp.datum)}?</h2>
-    <p>Es ist noch nicht unterschrieben. Wurde es damals auf Papier unterschrieben, ist es damit erledigt und gilt in neuen Protokollen als „letztes Mal“.</p>
-    <button class="big-btn primary" data-act="finishPaper">✓ Ja, auf Papier unterschrieben</button>
-    <button class="big-btn" data-act="finishWait">Nein, wartet noch auf Unterschrift</button>
-    <button class="big-btn ghost" data-act="cancelDel">Abbrechen</button>
-  </div>`;
-  sheet.classList.add('show');
+// Ein Protokoll ist einfach ein Datensatz, es gibt kein „Abschließen“. Beim Verlassen des Protokolls gehen
+// Kunde, Objekt und leere Felder der Tür in die Stammdaten (siehe leaveInsp).
+async function syncMaster(i) {
+  if (!i || !isReal(i)) return;
+  const keepI = insp, keepT = tpl, ls = i.lastStep;
+  insp = i; tpl = TEMPLATES[i.templateId];
+  try { await upsertMasterData(); } catch (e) { console.error(e); }
+  finally { i.lastStep = ls; await db.put('inspections', i); insp = keepI; tpl = keepT; }
 }
-async function finish(opts = {}) {
-  insp.datum = normDate(insp.datum);
-  if (dateKey(insp.datum) === '0000') {
-    snack('Bitte zuerst das Datum der Prüfung eintragen (TT.MM.JJJJ).');
-    const f = document.querySelector('input[data-f="datum"]');
-    if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); } else go(0);
-    return;
-  }
-  // Nachgetragenes altes Protokoll ohne Unterschrift: fragen, ob es damals auf Papier unterschrieben wurde.
-  // Sonst bliebe es „wartet auf Unterschrift“ und zählt nicht als „letztes Mal“ für neue Protokolle.
-  if (!isSigned(insp) && !opts.asked && dateKey(insp.datum) < dateKey(todayDE())) return finishAskOld();
-  // Erledigt ist ein Protokoll erst mit der Unterschrift des Kunden (gezeichnet oder „Auf Papier unterschrieben“)
-  const signed = isSigned(insp);
-  const unsigned = signed && !insp.sig.ag.paper && !insp.sig.an.img ? ['Prüfer'] : [];
-
-  if (document.getElementById('rememberSig')?.checked) {
-    settings.set('techSig', insp.sig.an.img); settings.set('techName', insp.sig.an.name); settings.set('rememberSig', true);
-  } else settings.set('rememberSig', false);
-
-  insp.status = signed ? 'done' : 'wartet';
-  insp.finishedAt = new Date().toISOString();
-  await upsertMasterData();
-  if (ctxVid() && insp.sig.ag.name) {
-    const v = await db.get('visits', ctxVid());
-    if (v) { v.agName = insp.sig.ag.name; await db.put('visits', v); }
-  }
+async function leaveInsp() {
+  if (!insp) return;
   await saveNow();
-  buzz([20, 60, 20]);
-  renderFinish();
-  const ch = insp.doorChanges?.length ? ` ${tpl.kind === 'tuer' ? 'An der Tür' : 'Am Tor'} geändert: ${changeText(insp.doorChanges)}.` : '';
-  snack((!signed ? 'Gespeichert. Wartet auf die Unterschrift des Kunden, erst dann ist es erledigt.' : unsigned.length ? 'Abgeschlossen. Ohne Unterschrift Prüfer, kann später ergänzt werden.' : 'Prüfung abgeschlossen und gespeichert.') + ch);
+  if (ctxVid() && insp.sig?.ag?.name) { const v = await db.get('visits', ctxVid()); if (v && v.agName !== insp.sig.ag.name) { v.agName = insp.sig.ag.name; await db.put('visits', v); } }
+  await syncMaster(insp);
+}
+// Name und Unterschrift des Prüfers für nächste Protokolle merken
+function rememberTech() {
+  const cb = document.getElementById('rememberSig'); if (!cb || !insp) return;
+  if (cb.checked) { settings.set('techSig', insp.sig.an.img); settings.set('techName', insp.sig.an.name); settings.set('rememberSig', true); }
+  else settings.set('rememberSig', false);
+}
+// Letzte Seite „Fertig“: zurück, woher man kam
+async function protoDone() {
+  const back = protoFrom || (insp?.gateId ? `#/d/${insp.gateId}` : '#/');
+  location.hash = back;
 }
 
 // Kunde, Objekt und Tür als eigene Datensätze ablegen. Korrekturen vor Ort gehen sichtbar an die Tür:
@@ -1380,7 +1350,7 @@ async function upsertMasterData() {
   const h = insp.header, all = await db.all('inspections');
   let g = insp.gateId ? await db.get('gates', insp.gateId) : null;
   // Neue Tür mit einer Nummer, die es an diesem Objekt schon gibt: mit der vorhandenen verknüpfen statt doppelt anlegen
-  const fresh = !g || (g.createdFrom === insp.id && !all.some(x => x.id !== insp.id && x.gateId === g.id && x.status === 'done' && !x.kopie));
+  const fresh = !g || (g.createdFrom === insp.id && !all.some(x => x.id !== insp.id && x.gateId === g.id && isReal(x) && !x.kopie));
   if (fresh) {
     const known = await findKnownGate(insp, all);
     if (known) {
@@ -1389,19 +1359,17 @@ async function upsertMasterData() {
     }
   }
   insp.customerId ||= uid(); insp.siteId ||= uid();
-  await db.put('customers', { ...(await db.get('customers', insp.customerId) || {}), id: insp.customerId, ...h.kunde });
-  const oldSite = await db.get('sites', insp.siteId) || {};
-  await db.put('sites', { ...oldSite, id: insp.siteId, customerId: oldSite.customerId || insp.customerId, ...h.objekt });
+  // Kunde und Objekt nur neu anlegen; vorhandene werden auf ihren eigenen Seiten gepflegt
+  if (!(await db.get('customers', insp.customerId))) await db.put('customers', { id: insp.customerId, ...h.kunde });
+  if (!(await db.get('sites', insp.siteId))) await db.put('sites', { id: insp.siteId, customerId: insp.customerId, ...h.objekt });
   if (!g) { g = { id: insp.gateId ||= uid(), templateId: tpl.id, data: {} }; }
   const isNew = !g.siteId;
   // Gibt es schon ein jüngeres Protokoll dieser Tür? Dann nur Lücken füllen, nichts überschreiben.
-  const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && x.status === 'done' && !x.kopie && dateKey(x.datum) > dateKey(insp.datum));
-  // Abschließen ändert keine Werte der Tür, es füllt dort nur leere Felder (ändern nur mit „→ An Tür übernehmen“)
+  const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && isReal(x) && !x.kopie && isBefore(insp, x));
+  // Ändert keine Werte der Tür, füllt dort nur leere Felder (ändern nur mit „→ An Tür übernehmen“)
   const changes = applyDoorData(g, doorData(insp), { fillOnly: true });
-  if (!newer && g.customerId && insp.customerId && g.customerId !== insp.customerId) {
-    changes.push({ field: 'Kunde', from: (await db.get('customers', g.customerId))?.name || '–', to: h.kunde?.name || '–' });
-  }
-  if (!newer || !g.siteId) { g.siteId = insp.siteId; g.customerId = insp.customerId; if (insp.secOn) g.secOn = { ...insp.secOn }; }
+  if (!g.siteId) { g.siteId = insp.siteId; g.customerId = insp.customerId; }
+  if (!newer && insp.secOn) g.secOn = { ...insp.secOn };
   g.templateId ||= tpl.id;
   delete g.createdFrom;
   insp.freshGate = false;
@@ -1416,7 +1384,7 @@ async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
   const g = await db.get('gates', gateId);
   const site = await db.get('sites', g.siteId) || {};
   const cust = await db.get('customers', g.customerId) || {};
-  // „Letztes Mal“ = jüngstes unterschriebenes Protokoll dieser Tür mit einem Datum vor diesem
+  // „Letztes Mal“ = jüngstes Protokoll dieser Tür mit einem Datum vor diesem
   const last = await latestProto(gateId, null, { datum });
   return { gateId, datum, siteId: g.siteId, customerId: g.customerId, templateId: g.templateId,
     header: { kunde: strip(cust), objekt: strip(site), ...structuredClone(g.data || {}) }, gateBase: structuredClone(g.data || {}),
@@ -1465,14 +1433,14 @@ function protosByGate(inspections) {
   for (const i of inspections) if (i.gateId) { if (!m.has(i.gateId)) m.set(i.gateId, []); m.get(i.gateId).push(i); }
   return m;
 }
-// Neuestes Protokoll einer Tür (für einen Termin mit diesem Datum): ein offenes (noch nicht unterschrieben) zuerst,
-// sonst das jüngste unterschriebene bis zum Datum des Termins, sonst das jüngste überhaupt
+// Protokoll einer Tür für einen Termin mit diesem Datum: eins vom selben Tag zuerst,
+// sonst das jüngste bis zum Datum des Termins, sonst das jüngste überhaupt
 function latestProtoOf(protos, datum) {
   if (!protos?.length) return null;
   const newest = (a, b) => dateKey(b.datum).localeCompare(dateKey(a.datum)) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
-  const open = protos.filter(i => i.status !== 'done').sort(newest);
-  if (open.length) return open[0];
   const d = dateKey(datum || todayDE());
+  const same = protos.filter(i => dateKey(i.datum) === d).sort(newest);
+  if (same.length) return same[0];
   return protos.filter(i => dateKey(i.datum) <= d).sort(newest)[0] || protos.slice().sort(newest)[0];
 }
 const pairForTodo = (v, t, g) => pairById(v, t.pairId) || (g && (v.pairs.find(x => x.siteId === g.siteId && x.customerId === g.customerId) || v.pairs.find(x => x.siteId === g.siteId))) || v.pairs[0];
@@ -1505,31 +1473,32 @@ async function visitInfos() {
   const byG = protosByGate(inspections), gById = new Map(gates.map(g => [g.id, g]));
   const infos = visits.map(v => {
     const ts = todos.filter(t => t.visitId === v.id), kinds = (k) => uniq(ts.filter(t => t.gateId && gateKind(gById.get(t.gateId) || {}) === k).map(t => t.gateId)).length;
-    const def = ts.filter(t => t.typ === 'wartung' && t.done && t.gateId && (() => { const p = latestProtoOf(byG.get(t.gateId), v.datum); return p?.status === 'done' && hasDefects(p); })()).length;
+    const def = ts.filter(t => t.typ === 'wartung' && t.done && t.gateId && (() => { const p = latestProtoOf(byG.get(t.gateId), v.datum); return p && hasDefects(p); })()).length;
     return { v, n: ts.length, d: ts.filter(t => t.done).length, def, tore: kinds('tor'), tueren: kinds('tuer') };
   });
   return { infos, visits, inspections };
 }
 // Stand des Protokolls einer Tür als kurzer Text (für die Zeile im Termin)
+// Stand eines Protokolls, nur aus seinen Daten: Mängel, alle Punkte ausgefüllt (o.B.), teilweise, leer
 function protoLabel(p) {
   if (!p) return ['', 'noch kein Protokoll'];
-  const d = p.datum || 'ohne Datum';
-  if (p.status === 'done') { const m = defectCount(p); return m ? ['red', `${d} · ${m} ${m === 1 ? 'Mangel' : 'Mängel'}`] : ['green', `${d} · o.B.`]; }
-  if (p.status === 'wartet') return ['paper', `${d} · wartet auf Unterschrift`];
-  return ['', `${d} · ${Object.values(p.answers || {}).some(a => a.s) ? 'in Arbeit' : 'angelegt'}`];
+  const d = p.datum || 'ohne Datum', m = defectCount(p);
+  if (m) return ['red', `${d} · ${m} ${m === 1 ? 'Mangel' : 'Mängel'}`];
+  if (!Object.values(p.answers || {}).some(a => a.s)) return ['', `${d} · ${isReal(p) ? 'eingetragen' : 'angelegt'}`];
+  return openCount(p) ? ['', `${d} · in Arbeit`] : ['green', `${d} · o.B.`];
 }
 function protoState(i) {
-  const defects = Object.values(i.answers || {}).filter(a => a.s === 'b').length;
-  if (i.status === 'done') return defects ? ['maengel', `fertig · ${defects} ${defects === 1 ? 'Mangel' : 'Mängel'}`] : ['fertig', 'fertig · o.B.'];
-  if (i.status === 'wartet') return ['arbeit', 'wartet auf Unterschrift'];
-  if (Object.values(i.answers || {}).some(a => a.s)) return ['arbeit', 'in Arbeit'];
-  return ['offen', 'offen'];
+  const defects = defectCount(i);
+  if (defects) return ['maengel', `${defects} ${defects === 1 ? 'Mangel' : 'Mängel'}`];
+  if (!Object.values(i.answers || {}).some(a => a.s)) return isReal(i) ? ['fertig', 'eingetragen'] : ['offen', 'offen'];
+  return openCount(i) ? ['arbeit', 'in Arbeit'] : ['fertig', 'o.B.'];
 }
+const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : ''}">${esc(l)}</span>`; };
 // Stand einer Zeile im Termin: abgehakt = fertig (rot, wenn das Protokoll Mängel hat), sonst nach dem Protokoll
 function rowState(r) {
-  const p = r.proto, m = p?.status === 'done' ? defectCount(p) : 0;
+  const p = r.proto, m = p ? defectCount(p) : 0;
   if (r.todos.length && r.todos.every(t => t.done)) return m ? ['maengel', `erledigt · ${m} ${m === 1 ? 'Mangel' : 'Mängel'}`] : ['fertig', 'erledigt'];
-  if (p && p.status !== 'done' && (p.status === 'wartet' || Object.values(p.answers || {}).some(a => a.s))) return ['arbeit', p.status === 'wartet' ? 'wartet auf Unterschrift' : 'in Arbeit'];
+  if (p && Object.values(p.answers || {}).some(a => a.s)) return ['arbeit', 'in Arbeit'];
   return ['offen', 'offen'];
 }
 const itemState = (i) => i?.todos ? rowState(i) : protoState(i);
@@ -1540,7 +1509,6 @@ async function newVisit(pair = null) {
 }
 function openItem(i) {
   if (!i) return;
-  if (i.status === 'done') return (location.hash = `#/p/${i.id}/v`);
   const st = i.lastStep > 0 ? i.lastStep : 1;
   location.hash = `#/p/${i.id}/${st}`;
 }
@@ -1549,19 +1517,17 @@ function openItem(i) {
 let PCTX = (() => { try { return JSON.parse(sessionStorage.getItem('pctx')) || {}; } catch { return {}; } })();
 function setCtx(pid, vid) { if (!pid) return; if (vid) PCTX[pid] = vid; else delete PCTX[pid]; try { sessionStorage.setItem('pctx', JSON.stringify(PCTX)); } catch {} }
 const ctxVid = (i = insp) => (i && PCTX[i.id]) || null;
-// Neues Protokoll für eine Tür, mit dem Datum des Termins; „letztes Mal“ ist das jüngste unterschriebene davor
+// Neues Protokoll für eine Tür, mit dem Datum des Termins; „letztes Mal“ ist das jüngste davor
 async function newProtoFor(gid, v = null) {
   const pre = await prefillFromGate(gid, { datum: v?.datum || todayDE() });
   const rec = await newInspection({ ...pre, agName: v?.agName || '' }, { open: false, step: 1 });
   if (v) setCtx(rec.id, v.id);
   return rec;
 }
-// Wartung im Termin antippen: offenes Protokoll der Tür öffnen; ist das neueste schon unterschrieben und vom Tag des
-// Termins (oder später), ansehen; sonst ein neues anlegen
+// Wartung im Termin antippen: Protokoll der Tür vom Tag des Termins öffnen, sonst ein neues anlegen
 async function openWartung(gid, v = visit) {
   const p = latestProtoOf((await db.all('inspections')).filter(i => i.gateId === gid), v?.datum);
-  if (p && p.status !== 'done') { if (v) setCtx(p.id, v.id); return openItem(p); }
-  if (p && dateKey(p.datum) >= dateKey(v?.datum || todayDE())) { if (v) setCtx(p.id, v.id); return (location.hash = `#/p/${p.id}/v`); }
+  if (p && dateKey(p.datum) === dateKey(v?.datum || todayDE())) { if (v) setCtx(p.id, v.id); return openItem(p); }
   const rec = await newProtoFor(gid, v);
   location.hash = `#/p/${rec.id}/1`;
 }
@@ -1701,10 +1667,10 @@ async function duplicateItem(id) {
   setTimeout(() => snack((rec.nrNext ? `Kopie angelegt. Bitte Standort eintragen. ${u.nrLabel}: Vorschlag ${rec.nrNext} antippen.` : `Kopie angelegt. Bitte Standort${u.nr ? ' und ' + u.nrLabel : ''} eintragen.`) + hist), 250);
 }
 
-// Alte Daten der Tür mit in die Kopie nehmen: ihre unterschriebenen Protokolle (damit „letztes Mal“ da ist)
+// Alte Daten der Tür mit in die Kopie nehmen: ihre Protokolle (damit „letztes Mal“ da ist)
 // und die offenen 📌-Einträge. Alles bekommt den Vermerk „Kopie von …“ (Protokolle: kopie = { gateId, inspId, label, datum }).
 // Fotos bleiben beim Original. Solange die neue Tür nur aus der Kopie besteht, verschwinden die Kopien mit ihr.
-const kopieHint = () => insp?.prevKopie && insp.status !== 'done' ? `<p class="kopie-hint">⧉ „Letztes Mal“ ist kopiert von ${esc(insp.prevKopie)}, nicht an dieser ${esc(unitOf(insp).noun)} geprüft.</p>` : '';
+const kopieHint = () => insp?.prevKopie ? `<p class="kopie-hint">⧉ „Letztes Mal“ ist kopiert von ${esc(insp.prevKopie)}, nicht an dieser ${esc(unitOf(insp).noun)} geprüft.</p>` : '';
 const kopieOf = (i) => i?.kopie ? `Kopie von ${i.kopie.label}` : '';
 async function copyHistory(src, srcGate, rec) {
   const su = unitOf(src);
@@ -1950,7 +1916,7 @@ async function mergeRecords(kind, keepId, dropId, picks = null) {
     let ch = false;
     if (i[key] === dropId) { i[key] = keepId; ch = true; }
     // Offene Protokolle zeigen die (evtl. ergänzten) Angaben des bleibenden Eintrags
-    if (i[key] === keepId && i.status !== 'done' && D && canonStr(i.header?.[head]) !== canonStr(snap)) { i.header ||= {}; i.header[head] = structuredClone(snap); ch = true; }
+    if (i[key] === keepId && dateKey(i.datum) >= dateKey(todayDE()) && D && canonStr(i.header?.[head]) !== canonStr(snap)) { i.header ||= {}; i.header[head] = structuredClone(snap); ch = true; }
     if (isSite && i.siteId === keepId && i.etageId && E(i.etageId) !== i.etageId) { i.etageId = E(i.etageId); ch = true; }
     if (ch) await db.put('inspections', i);
   }
@@ -2106,7 +2072,7 @@ async function openMenu(forWhat, id) {
     const removePair = v.pairs.length > 1 && P ? [del('pair', `${v.id}:${P.id}`, `Paar aus Termin entfernen: ${pairLabel(P)}`)] : [];
     if (forWhat === 'visit') {
       title = visitTitle(v);
-      rows = [go(`#/t/${v.id}/edit`, '✎ Termin bearbeiten'), btn('addPair', v.id, '＋ Paar (weiterer Kunde / weiteres Objekt)'), btn('vTodoNew', v.id, '＋ Aufgabe (Reparatur, Sonstiges)'), btn('signAllAsk', v.id, '✍ Offene Protokolle als „Auf Papier unterschrieben“ abschließen'), go(`#/druck-t/${v.id}`, '🖨 Protokolle drucken'), btn('sendVisit', v.id, '📤 Termin senden (an Handy / Laptop)'), del('visit', v.id, 'Termin löschen'),
+      rows = [go(`#/t/${v.id}/edit`, '✎ Termin bearbeiten'), btn('addPair', v.id, '＋ Paar (weiterer Kunde / weiteres Objekt)'), btn('vTodoNew', v.id, '＋ Aufgabe (Reparatur, Sonstiges)'), btn('signAllAsk', v.id, '✍ Protokolle als „Auf Papier unterschrieben“ markieren'), go(`#/druck-t/${v.id}`, '🖨 Protokolle drucken'), btn('sendVisit', v.id, '📤 Termin senden (an Handy / Laptop)'), del('visit', v.id, 'Termin löschen'),
         ...(P ? [del('site', P.siteId, `Objekt löschen: ${oName}`), del('customer', P.customerId, `Kunde löschen: ${kName}`)] : [])];
     } else if (forWhat === 'kunde') { title = kName; rows = [...removePair, del('customer', P.customerId, 'Kunde löschen')]; }
     else { title = oName; rows = [...removePair, del('site', P.siteId, 'Objekt löschen')]; }
@@ -2133,7 +2099,7 @@ async function openMenu(forWhat, id) {
     rows = [
       ...(w ? [] : [btn('vAddWartung', id, '＋ Wartung')]),
       btn('vAddTodo', id, `＋ Reparatur oder andere Aufgabe für diese ${u.noun}`),
-      ...(p?.status === 'done' ? [btn('vNewProto', id, '📄 Neues Protokoll anlegen')] : []),
+      ...(p ? [btn('vNewProto', id, '📄 Neues Protokoll anlegen')] : []),
       go(`#/d/${id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`),
       ...(floorsOf(await db.get('sites', g.siteId)).some(f => f.map) ? [btn('planFor', id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
       ...(p ? [btn('dupInVisit', p.id, '⧉ Kopie anlegen (gleiche Häkchen)'), go(`#/druck/${p.id}`, `🖨 Neuestes Protokoll drucken (${esc(p.datum || 'ohne Datum')})`)] : []),
@@ -2150,7 +2116,7 @@ async function openMenu(forWhat, id) {
     title = `${u.noun} · ${u.standort || 'ohne Standort'}`;
     const gate = i.gateId && await db.get('gates', i.gateId);
     rows = [
-      ...(i.status === 'done' && !(viewMode && insp?.id === i.id) ? [go(`#/p/${i.id}/v`, '👁 Ansicht (nur lesen)')] : []),
+      ...(!(viewMode && insp?.id === i.id) ? [go(`#/p/${i.id}/v`, '👁 Ansicht (nur lesen)')] : []),
       ...(forWhat === 'item' ? [go(`#/p/${i.id}/0`, '✎ Daten bearbeiten')] : [go(`#/p/${i.id}/0`, '✎ Stammdaten')]),
       ...(gate ? [go(`#/d/${gate.id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
@@ -2293,7 +2259,7 @@ async function visitView(v) {
   const todos = [...doors.flatMap(r => r.todos), ...loose];
   const one = !multi ? v.pairs[0] : (showAll ? null : pairById(v, v.filter));
   return { R, multi, showAll, one, doors, loose, todos, done: todos.filter(t => t.done).length,
-    def: doors.filter(r => r.wartung?.done && r.proto?.status === 'done' && hasDefects(r.proto)).length, protos: doors.filter(r => r.wartung && r.proto).length };
+    def: doors.filter(r => r.wartung?.done && r.proto && hasDefects(r.proto)).length, protos: doors.filter(r => r.wartung && r.proto).length };
 }
 // Nur die zuletzt begonnene Zeichnung des Termins kommt auf den Bildschirm (schnell hintereinander abgehakt)
 let visitSeq = 0;
@@ -2589,7 +2555,7 @@ async function saveVisit() {
     for (const i of its.filter(i => i.gateId === r.id)) {
       let ch = false;
       if (moved.get(p.id) && moved.get(p.id) === i.customerId) { i.customerId = p.customerId; ch = true; }
-      if (i.status !== 'done' && i.siteId === p.siteId && i.customerId === p.customerId) { i.header.kunde = structuredClone(p.kunde); i.header.objekt = structuredClone(p.objekt); ch = true; }
+      if (dateKey(i.datum) >= dateKey(todayDE()) && i.siteId === p.siteId && i.customerId === p.customerId) { i.header.kunde = structuredClone(p.kunde); i.header.objekt = structuredClone(p.objekt); ch = true; }
       if (ch) await db.put('inspections', i);
     }
     if (moved.get(p.id) && r.gate.customerId === moved.get(p.id)) { r.gate.customerId = p.customerId; await saveGate(r.gate); }
@@ -2639,21 +2605,19 @@ async function newVisitForGate(gid) {
   location.hash = `#/t/${v.id}/edit`;
   setTimeout(() => snack('Termin angelegt. Datum bei Bedarf ändern.'), 250);
 }
-// Offene Protokolle der Türen eines Termins als „Auf Papier unterschrieben“ abschließen (z. B. einen alten Termin nachtragen).
-// Nur Protokolle mit mindestens einem Häkchen; leere bleiben offen. Abgehakt wird dabei nichts, das entscheidet man selbst.
-async function visitOpenProtos(v) { return (await visitRows(v)).doors.map(r => r.proto).filter(i => i && i.status !== 'done'); }
+// Protokolle der Türen eines Termins als „Auf Papier unterschrieben“ markieren (z. B. einen alten Termin nachtragen).
+// Nur Protokolle mit mindestens einem Häkchen und ohne Unterschrift. Abgehakt wird dabei nichts, das entscheidet man selbst.
+async function visitOpenProtos(v) { return (await visitRows(v)).doors.map(r => r.proto).filter(i => i && dateKey(i.datum) >= dateKey(v.datum)); }
+const signable = (i) => !isSigned(i) && Object.values(i.answers || {}).some(a => a.s);
 async function signAllAsk(vid) {
   const v = await db.get('visits', vid); if (!v) return;
-  const items = await visitOpenProtos(v);
-  const go = items.filter(i => i.status === 'wartet' || Object.values(i.answers || {}).some(a => a.s));
+  const go = (await visitOpenProtos(v)).filter(signable);
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
     <div class="sheet-grab"></div>
-    <h2 class="sheet-h">Alle als unterschrieben abschließen?</h2>
-    ${go.length ? `<p><b>${go.length} ${go.length === 1 ? 'Protokoll wird' : 'Protokolle werden'}</b> als „Auf Papier unterschrieben“ abgeschlossen und zählen damit als erledigt.</p>` : '<p>Kein offenes Protokoll mit Häkchen in diesem Termin.</p>'}
-    ${items.length > go.length ? `<p class="muted">${items.length - go.length} ohne Häkchen ${items.length - go.length === 1 ? 'bleibt' : 'bleiben'} offen.</p>` : ''}
-    <p class="muted small">Jedes Protokoll behält sein Datum der Prüfung (sonst das Datum des Termins, ${esc(v.datum || 'ohne Datum')}).</p>
-    ${go.length ? `<button class="big-btn primary" data-act="signAll" data-id="${v.id}">✍ ${go.length} abschließen</button>` : ''}
+    <h2 class="sheet-h">Alle als auf Papier unterschrieben markieren?</h2>
+    ${go.length ? `<p><b>${go.length} ${go.length === 1 ? 'Protokoll' : 'Protokolle'}</b> mit Häkchen und noch ohne Unterschrift ${go.length === 1 ? 'bekommt' : 'bekommen'} „Auf Papier unterschrieben“.</p>` : '<p>Kein Protokoll mit Häkchen ohne Unterschrift in diesem Termin.</p>'}
+    ${go.length ? `<button class="big-btn primary" data-act="signAll" data-id="${v.id}">✍ ${go.length} markieren</button>` : ''}
     <button class="big-btn" data-act="cancelDel">Abbrechen</button>
   </div>`;
   sheet.classList.add('show');
@@ -2662,25 +2626,19 @@ async function signAll(vid) {
   closeJump();
   const v = await db.get('visits', vid); if (!v) return;
   if (insp) await saveNow();
-  const keepI = insp, keepT = tpl;
   let n = 0;
-  const ids = new Set();
-  for (const i of await visitOpenProtos(v)) {
-    if (i.status === 'done' || !(i.status === 'wartet' || Object.values(i.answers || {}).some(a => a.s))) continue;
+  for (const i of (await visitOpenProtos(v)).filter(signable)) {
     if (dateKey(i.datum) === '0000') i.datum = v.datum || todayDE();
     i.sig ||= { ag: {}, an: {} };
     i.sig.ag = { ...(i.sig.ag || {}), paper: true, absent: false };
-    i.status = 'done'; i.finishedAt = new Date().toISOString();
-    const ls = i.lastStep;
-    insp = i; tpl = TEMPLATES[i.templateId];
-    await upsertMasterData();
-    i.lastStep = ls; await db.put('inspections', i);
-    ids.add(i.id); n++;
+    if (insp?.id === i.id) insp.sig = i.sig;
+    await db.put('inspections', i);
+    await syncMaster(i);
+    n++;
   }
-  insp = keepI && ids.has(keepI.id) ? null : keepI; tpl = insp ? keepT : null;
   buzz([20, 60, 20]);
   if (visit?.id === vid) renderVisit();
-  snack(`${n} ${n === 1 ? 'Protokoll' : 'Protokolle'} als unterschrieben abgeschlossen. Abhaken im Termin nicht vergessen.`);
+  snack(`${n} ${n === 1 ? 'Protokoll' : 'Protokolle'} als auf Papier unterschrieben markiert.`);
 }
 // Datum des Termins geändert: offene Protokolle mit dem alten Termin-Datum ziehen mit
 let visitDatum0 = null;
@@ -2696,16 +2654,16 @@ async function syncVisitDatum() {
 }
 // Datum im Protokoll geändert: „letztes Mal“ neu bestimmen
 async function onInspDatum() {
-  if (!insp || insp.status === 'done') return;
+  if (!insp) return;
   if (!(await refreshPrev(insp))) return;
   await saveNow();
   renderStepKeepScroll();
-  snack(insp.prevDatum ? `Letztes Mal ist jetzt das Protokoll vom ${insp.prevDatum}.` : 'Vor diesem Datum gibt es kein unterschriebenes Protokoll.');
+  snack(insp.prevDatum ? `Letztes Mal ist jetzt das Protokoll vom ${insp.prevDatum}.` : 'Vor diesem Datum gibt es kein Protokoll.');
 }
 
-// Nach dem Abschließen: zur nächsten Tür im Termin, deren Wartung noch nicht abgehakt ist (gleiches Paar zuerst)
+// Letzte Seite im Termin: zur nächsten Tür im Termin, deren Wartung noch nicht abgehakt ist (gleiches Paar zuerst)
 async function nextInVisit() {
-  await saveNow();
+  await leaveInsp();
   const vid = ctxVid(), v = vid && ensurePairs(await db.get('visits', vid));
   if (!v) return (location.hash = insp?.gateId ? `#/d/${insp.gateId}` : '#/');
   const doors = sortItems((await visitRows(v)).doors, v).map(([r]) => r);
@@ -2722,7 +2680,7 @@ async function nextInVisit() {
 // Türen und Tore sind eigene Datensätze (Store „gates“). Jede zeigt auf ihr Objekt (siteId) und ihren Kunden (customerId),
 // denn an einem Objekt kann es für verschiedene Türen verschiedene Kunden geben.
 // Termine und Protokolle zeigen nur auf die Tür, sie enthalten sie nicht.
-// Erledigt (status 'done') ist ein Protokoll erst, wenn der Kunde unterschrieben hat: gezeichnet oder „Auf Papier unterschrieben“.
+// Ein Protokoll zählt (für „letztes Mal“ und „zuletzt geprüft“), sobald etwas darin eingetragen ist. Ein Abschließen gibt es nicht.
 // Ein altes Protokoll nachtragen = Termin mit dem alten Datum, Tür dazu, ausfüllen, als unterschrieben markieren.
 const gateUnit = (g) => unitOf({ templateId: g.templateId, header: g.data || {} });
 const gateKind = (g) => TEMPLATES[g.templateId]?.kind || 'tor';
@@ -2733,8 +2691,15 @@ function doorData(i) {
   for (const [gid, f] of doorFields(TEMPLATES[i.templateId])) { const v = i.header?.[gid]?.[f.key]; if (!blank(v)) (d[gid] ||= {})[f.key] = v; }
   return d;
 }
-const protoSort = (a, b) => dateKey(b.datum).localeCompare(dateKey(a.datum)) || String(b.finishedAt || '').localeCompare(String(a.finishedAt || ''));
-const protosOf = (gid, inspections) => inspections.filter(i => i.gateId === gid && i.status === 'done').sort(protoSort);
+const protoAt = (i) => String(i?.finishedAt || i?.createdAt || '');
+const protoSort = (a, b) => dateKey(b.datum).localeCompare(dateKey(a.datum)) || protoAt(b).localeCompare(protoAt(a));
+// Etwas eingetragen? (Häkchen, Bemerkungen, Unterschrift; alte abgeschlossene Protokolle und Kopien zählen immer)
+const isReal = (i) => !!(i && (i.kopie || i.status === 'done' || i.status === 'wartet' || isSigned(i) || (i.remarks || '').trim() || Object.values(i.answers || {}).some(a => a.s)));
+const protosOf = (gid, inspections) => inspections.filter(i => i.gateId === gid && isReal(i)).sort(protoSort);
+// Offene Prüfpunkte (ohne o.B./B./n.v.) in den eingeschalteten Abschnitten
+function openCount(i) { const t = TEMPLATES[i.templateId] || TEMPLATE_TORE; return t.sections.filter(x => !secOff(x, i)).flatMap(x => x.items).filter(isCheck).filter(it => !i.answers?.[it.id]?.s).length; }
+// Folgt das Protokoll der Tür? Nur das neueste einer Tür; ältere behalten ihre Werte von damals.
+async function isLive(i) { return !i.gateId || !(await db.all('inspections')).some(x => x.id !== i.id && x.gateId === i.gateId && !x.kopie && isBefore(i, x)); }
 const isSigned = (i) => !!(i?.sig?.ag?.img || i?.sig?.ag?.paper || i?.legacyDone);
 // Umstellung (v77): alte Papierprotokolle werden normale Protokolle, „Auf Papier unterschrieben“.
 // Was vorher schon abgeschlossen war, bleibt abgeschlossen, auch ohne Unterschrift. Läuft beim Start und nach dem Einspielen; doppelt schadet nicht.
@@ -2754,7 +2719,7 @@ async function migrateSigned() {
 // Liegt Protokoll x vor ref? Nach dem Datum der Prüfung, am selben Tag nach dem Zeitpunkt des Abschlusses.
 function isBefore(x, ref) {
   const a = dateKey(x.datum), b = dateKey(ref.datum);
-  return a < b || (a === b && (!ref.finishedAt || String(x.finishedAt || '') < ref.finishedAt));
+  return a < b || (a === b && (!protoAt(ref) || protoAt(x) < protoAt(ref)));
 }
 // Jüngstes erledigtes Protokoll der Tür; mit before nur solche, die davor liegen (für „letztes Mal“)
 async function latestProto(gid, exclId = null, before = null) { return protosOf(gid, await db.all('inspections')).find(i => i.id !== exclId && (!before || isBefore(i, before))) || null; }
@@ -2831,10 +2796,10 @@ async function refreshFromDoor(i) {
   }
   await refreshPrev(i);
 }
-// „Letztes Mal“ neu bestimmen: jüngstes unterschriebenes Protokoll der Tür vor dem Datum dieses Protokolls.
+// „Letztes Mal“ neu bestimmen: jüngstes Protokoll der Tür vor dem Datum dieses Protokolls.
 // Ändert sich das Datum, wechselt der Vergleich mit. Übernommene Messwerte wechseln mit, eigene Eingaben bleiben.
 async function refreshPrev(i) {
-  if (!i.gateId || i.status === 'done') return false;
+  if (!i.gateId) return false;
   const lp = await latestProto(i.gateId, i.id, i);
   if ((lp?.id || null) === (i.prevId || null) && (lp || !i.prev)) return false;
   const old = i.prev || {};
@@ -2850,12 +2815,12 @@ async function refreshPrev(i) {
 }
 // Türdaten im offenen Protokoll: Die Werte kommen von der Tür und sind gesperrt (grau).
 // ✎ gibt ein Feld für dieses Protokoll frei (insp.own). Weicht es dann von der Tür ab: ↺ zurück auf den Türwert,
-// „→ An Tür“ schreibt den Wert in die Tür. Nur dieser Knopf ändert die Tür, Abschließen füllt dort nur leere Felder.
+// „→ An Tür“ schreibt den Wert in die Tür. Nur dieser Knopf ändert Werte der Tür; beim Verlassen werden dort nur leere Felder gefüllt.
 const ownKey = (gid, key) => `${gid}.${key}`;
-const doorLocked = (gid, key) => !!insp && insp.status !== 'done' && !!insp.gateId && !insp.freshGate
+const doorLocked = (gid, key) => !!insp && insp.live !== false && !!insp.gateId && !insp.freshGate
   && !insp.own?.[ownKey(gid, key)] && !blank(insp.gateBase?.[gid]?.[key]);
 function doorDiffers(gid, key) {
-  if (!insp || insp.status === 'done' || !insp.gateId || insp.freshGate) return false;
+  if (!insp || insp.live === false || !insp.gateId || insp.freshGate) return false;
   const b = insp.gateBase?.[gid]?.[key], v = insp.header[gid]?.[key];
   return !blank(v) && v !== b || (!blank(b) && blank(v) && !!insp.own?.[ownKey(gid, key)]);
 }
@@ -2911,7 +2876,7 @@ async function doorTakeProto(iid, gateId) {
   const d = protoDiffs(g, i); if (!d.length) return;
   for (const c of d) ((g.data ||= {})[c.gid] ||= {})[c.key] = c.to;
   logDoor(g, d.map(({ field, from, to }) => ({ field, from, to })), `Protokoll vom ${i.datum || '–'} übernommen`);
-  if (i.status !== 'done') { for (const c of d) { (i.gateBase ||= {})[c.gid] ||= {}; i.gateBase[c.gid][c.key] = c.to; delete i.own?.[ownKey(c.gid, c.key)]; } await db.put('inspections', i); }
+  { for (const c of d) { (i.gateBase ||= {})[c.gid] ||= {}; i.gateBase[c.gid][c.key] = c.to; delete i.own?.[ownKey(c.gid, c.key)]; } await db.put('inspections', i); }
   await saveGate(g); buzz();
   const y = scrollY; await renderDoor(g.id); window.scrollTo(0, y);
   snack(`Übernommen: ${changeText(d)}.`);
@@ -3268,7 +3233,7 @@ async function bulkOpen() {
     items = gids.map(g => latestProtoOf(all.filter(i => i.gateId === g), visit?.datum)).filter(Boolean);
   } else gids = [...selDoors];
   const gates = (await Promise.all(gids.map(id => db.get('gates', id)))).filter(Boolean);
-  const open = items.filter(i => i.status !== 'done');
+  const open = items;
   if (!gates.length && !open.length) return snack('Nichts ausgewählt.');
   BE = { termin, gids: gates.map(g => g.id), items, open, sites: uniq(gates.map(g => g.siteId)) };
   bulkDraw();
@@ -3276,7 +3241,7 @@ async function bulkOpen() {
 // Die Datensätze, die eine Änderung bekommen: Türen und (im Termin) offene Protokolle ohne Tür
 const beUnits = async () => {
   const gates = (await Promise.all(BE.gids.map(id => db.get('gates', id)))).filter(Boolean);
-  const open = (await Promise.all(BE.open.map(i => db.get('inspections', i.id)))).filter(i => i && i.status !== 'done');
+  const open = (await Promise.all(BE.open.map(i => db.get('inspections', i.id)))).filter(Boolean);
   return { gates, open };
 };
 // Felder aller vorkommenden Formulare (Tür und Tor haben verschiedene)
@@ -3418,7 +3383,7 @@ async function renderDoor(id) {
   if (!g) { location.hash = '#/tueren'; return; }
   curDoor = g; doorBase = structuredClone(g.data || {});
   const t = TEMPLATES[g.templateId] || TEMPLATE_TORE, u = gateUnit(g), st = R.sById.get(g.siteId), c = R.cById.get(g.customerId);
-  const protos = R.inspections.filter(i => i.gateId === id).sort((a, b) => (a.status === 'done') - (b.status === 'done') || protoSort(a, b));
+  const protos = R.inspections.filter(i => i.gateId === id).sort(protoSort);
   const nr = normNr(u.nr);
   const twins = nr ? R.gates.filter(x => x.id !== id && x.siteId === g.siteId && gateKind(x) === gateKind(g) && normNr(gateUnit(x).nr) === nr) : [];
   const vals = g.data || {};
@@ -3440,7 +3405,7 @@ async function renderDoor(id) {
     return `<a class="link" href="#/t/${v.id}">${esc(v.datum || 'ohne Datum')}</a>${ok ? ' ✓' : ''}`; }).join(' · ')}</p>` : '';
   const protoRow = (i) => {
     const [cls, label] = itemState(i);
-    const src = i.kopie ? `<span class="pill kopie" title="Beim Kopieren mitgenommen am ${esc(i.kopie.datum || '')}">⧉ ${esc(kopieOf(i))}</span>` : i.sig?.ag?.paper && i.status === 'done' ? 'auf Papier unterschrieben' : '';
+    const src = i.kopie ? `<span class="pill kopie" title="Beim Kopieren mitgenommen am ${esc(i.kopie.datum || '')}">⧉ ${esc(kopieOf(i))}</span>` : i.sig?.ag?.paper ? 'auf Papier unterschrieben' : '';
     const act = `data-act="open" data-id="${i.id}"`;
     return DESK ? `<tr class="dt-click" ${act}><td class="nw"><b>${esc(i.datum || '–')}</b></td><td>${src}</td><td>${esc(i.header?.kunde?.name || '')}</td>
         <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></td><td class="muted">${esc((i.remarks || '').split('\n')[0].slice(0, 80))}</td></tr>`
@@ -3471,7 +3436,7 @@ async function renderDoor(id) {
           ${done.length ? `<details class="todo-done"><summary class="muted small">Erledigt (${done.length})</summary>${done.map(t => `<div class="todo-li done"><span><s>${esc(tf(t))}: ${esc(t.text)}</s> <span class="muted small">erledigt ${esc(t.doneDatum || '')}</span></span><button class="mini-link" data-act="todoUndone" data-id="${t.id}">wieder öffnen</button></div>`).join('')}</details>` : ''}</div>`);
       })()}
       ${panel(`Protokolle <span class="muted small">${protos.length}</span><button class="mini-link push-r" data-act="fromGate" data-id="${g.id}" title="Neues Protokoll für diese ${esc(u.noun)}. Für ein früheres (z. B. vom Papier) einfach dessen Datum eintragen.">＋ Protokoll</button>`, vLine + (protos.length ? (DESK ? `<table class="dt"><thead><tr><th>Datum</th><th>Herkunft</th><th>Kunde</th><th>Ergebnis</th><th>Bemerkungen</th></tr></thead><tbody>${protos.map(protoRow).join('')}</tbody></table>` : protos.map(protoRow).join(''))
-        : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Ein früheres Protokoll vom Papier: „＋ Protokoll“, dessen Datum eintragen, ausfüllen und als „Auf Papier unterschrieben“ abschließen. Danach ist es beim nächsten Mal „letztes Mal“.</p>`))}
+        : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Ein früheres Protokoll vom Papier: „＋ Protokoll“, dessen Datum eintragen und ausfüllen. Danach ist es beim nächsten Mal „letztes Mal“.</p>`))}
       ${(() => {
         const lp = protos.filter(i => !i.kopie).sort(protoSort)[0], d = lp ? protoDiffs(g, lp) : [];
         return d.length ? `<div class="chg-box door-take"><b>ⓘ Protokoll vom ${esc(lp.datum || '–')} weicht ab:</b> ${d.map(c => `${esc(c.field)} <s>${esc(c.from)}</s> → <b>${esc(c.to)}</b>`).join(', ')}
@@ -3573,7 +3538,6 @@ const ownTodo = (t) => !!insp && t.inspId === insp.id;
 const pinBtn = (ref, label) => {
   if (!insp) return '';
   const n = openTodos(ref).length;
-  if (!n && insp.status === 'done') return '';
   const tip = n ? `Zu prüfen: ${openTodos(ref).map(t => t.text).join(' · ')}` : 'Für vor Ort merken: zu prüfen';
   return `<button type="button" class="pin-btn ${n ? 'on' : ''}" data-act="todoAdd" data-ref="${esc(ref)}" data-label="${esc(label)}" title="${esc(tip)}" aria-label="${n ? 'Notiz zu prüfen ansehen' : 'Zu prüfen merken'}">📌${n > 1 ? `<sup>${n}</sup>` : ''}</button>`;
 };
@@ -3597,8 +3561,8 @@ function todoAddSheet(ref, label, gid = null) {
     <h2 class="sheet-h">📌 Vor Ort prüfen${label ? `: ${esc(label)}` : ''}</h2>
     ${existing.map(t => `<div class="todo-box"><span>${esc(t.text)} <span class="muted small">(${esc(t.src)})</span></span>
       ${ownTodo(t) ? `<button class="mini-link" data-act="todoDel" data-id="${t.id}">entfernen</button>` : `<button class="todo-ok" data-act="todoDone" data-id="${t.id}">✓ Erledigt</button>`}</div>`).join('')}
-    ${insp?.status === 'done' && existing.length ? '' : `<textarea class="field" rows="3" id="todoText" placeholder="${existing.length ? 'Weitere Notiz …' : 'z. B. Schließer war undicht, prüfen ob getauscht'}"></textarea>`}
-    ${insp?.status === 'done' && existing.length ? '' : `<button class="big-btn primary" data-act="todoSave" data-ref="${esc(ref)}" data-label="${esc(label)}" data-gid="${gid || ''}">Merken</button>`}
+    ${`<textarea class="field" rows="3" id="todoText" placeholder="${existing.length ? 'Weitere Notiz …' : 'z. B. Schließer war undicht, prüfen ob getauscht'}"></textarea>`}
+    ${`<button class="big-btn primary" data-act="todoSave" data-ref="${esc(ref)}" data-label="${esc(label)}" data-gid="${gid || ''}">Merken</button>`}
     <button class="big-btn" data-act="cancelDel">${existing.length ? 'Schließen' : 'Abbrechen'}</button>
   </div>`;
   sheet.classList.add('show');
@@ -3937,9 +3901,8 @@ async function planLoad(sid) {
 function pinStatus(g) {
   const it = PS.inV.get(g.id); if (it) return itemState(it)[0];
   const ps = PS.protos.get(g.id) || [];
-  if (ps.some(i => i.status !== 'done')) return 'arbeit';
-  const d = ps.filter(i => i.status === 'done' && !i.kopie).sort(protoSort)[0];
-  return !d ? 'nie' : hasDefects(d) ? 'maengel' : 'fertig';
+  const d = ps.filter(i => isReal(i) && !i.kopie).sort(protoSort)[0];
+  return !d ? 'nie' : hasDefects(d) ? 'maengel' : openCount(d) && Object.values(d.answers || {}).some(a => a.s) ? 'arbeit' : 'fertig';
 }
 const PIN_ST = { offen: 'offen', arbeit: 'in Arbeit', fertig: 'ohne Mängel', maengel: 'mit Mängeln', nie: 'noch nie geprüft' };
 // Markierung: kleiner Punkt am Ort (Tür rund, Tor eckig, Farbe = Status). Der Name steht außerhalb
@@ -4203,14 +4166,14 @@ function openCard(gid) {
   const g = PS.gates.find(x => x.id === gid); if (!g) return;
   PS.sel = gid; drawPins();
   const u = gateUnit(g), s = pinStatus(g), it = PS.inV.get(gid);
-  const open = !it && (PS.protos.get(gid) || []).find(i => i.status !== 'done');
+  const open = !it && (PS.protos.get(gid) || []).find(i => dateKey(i.datum) === dateKey(todayDE()));
   document.getElementById('pvStage').insertAdjacentHTML('beforeend', `<div class="pv-ui pv-card" id="pvCard">
     <div class="pv-card-h"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || 'ohne Nr.')}</b> <span class="pv-st st-${s}">${esc(PIN_ST[s])}</span>
       <button class="pv-find-x" data-act="pvCardX" aria-label="Schließen">✕</button></div>
     <div class="muted small">${esc([u.standort || 'ohne Standort', u.typ].filter(Boolean).join(' · '))}${planCtx.vid ? (it ? ' · in diesem Termin' : ' · nicht in diesem Termin') : ''}</div>
     <div class="pv-card-acts">
       ${it ? `<button class="pv-cb primary" data-act="pvRowOpen" data-id="${gid}">▶ ${it.wartung ? 'Prüfen' : 'Öffnen'}</button>` : ''}
-      ${open ? `<button class="pv-cb primary" data-act="pvOpenItem" data-id="${open.id}">▶ Offene Prüfung</button>` : ''}
+      ${open ? `<button class="pv-cb primary" data-act="pvOpenItem" data-id="${open.id}">▶ Heutige Prüfung</button>` : ''}
       ${planCtx.vid && !it ? `<button class="pv-cb primary" data-act="pvAddToVisit" data-id="${gid}">＋ Zum Termin</button>` : ''}
       <button class="pv-cb" data-act="menuGo" data-href="#/d/${gid}">🚪 ${esc(u.noun)} öffnen</button>
       ${FINE.matches ? '' : `<button class="pv-cb" data-act="pvMove" data-id="${gid}">↔ Verschieben</button>`}
@@ -4521,7 +4484,7 @@ function printPage(pages, ids, backHash) {
       <button class="pb-print" data-act="doPrint" ${pages ? '' : 'disabled'}>🖨 Drucken / PDF</button>
     </div>
     <p class="print-hint">${ids.length > 1 ? `${ids.length} Protokolle. ` : ''}Vorschau im Format A4. Zum Speichern als PDF im Druckmenü „Als PDF sichern“ bzw. „Teilen“ wählen.</p>
-    <div class="print-stage"><div class="print-scale">${pages || '<p class="empty">Noch kein abgeschlossenes Protokoll.</p>'}</div></div>`;
+    <div class="print-stage"><div class="print-scale">${pages || '<p class="empty">Noch kein Protokoll.</p>'}</div></div>`;
   fitPrint();
   window.scrollTo(0, 0);
 }
@@ -4645,8 +4608,6 @@ document.addEventListener('click', async (e) => {
     case 'doorPush': return doorPush(b.dataset.h);
     case 'doorPushAll': return doorPush(null);
     case 'doorTakeProto': return doorTakeProto(b.dataset.id, b.dataset.gid);
-    case 'finishPaper': closeJump(); insp.sig.ag.paper = true; return finish({ asked: true });
-    case 'finishWait': closeJump(); return finish({ asked: true });
     case 'todoAdd': return todoAddSheet(b.dataset.ref, b.dataset.label, b.dataset.gid || null);
     case 'todoSave': return todoSave(b);
     case 'todoDone': return todoSetDone(b.dataset.id, true);
@@ -4727,10 +4688,10 @@ document.addEventListener('click', async (e) => {
     case 'notePrev': { takePrevNotes([b.dataset.id]); buzz(15); saveNow(); return renderStepKeepScroll(); }
     case 'addRemark': insp.remarks = (insp.remarks?.trimEnd() ? insp.remarks.trimEnd() + '\n' : '') + b.dataset.v; saveNow(); return renderFinish();
     case 'sigClear': {
-      insp.sig[b.dataset.who].img = null; await saveNow(); await recheckSigned(); return renderFinish();
+      insp.sig[b.dataset.who].img = null; await saveNow(); if (b.dataset.who === 'an') rememberTech(); return renderFinish();
     }
-    case 'useSig': insp.sig.an.img = settings.get('techSig', null); saveNow(); return renderFinish();
-    case 'finish': return finish();
+    case 'useSig': insp.sig.an.img = settings.get('techSig', null); saveNow(); rememberTech(); return renderFinish();
+    case 'protoDone': return protoDone();
     case 'copyAll': return copyAllFromLast();
     case 'newVisit': { const v = await newVisit(); return (location.hash = `#/t/${v.id}/edit`); }
     case 'rowOpen': return rowOpen(b.dataset.id);
@@ -4919,11 +4880,12 @@ document.addEventListener('input', (e) => {
     if (t.dataset.f === 'datum') document.querySelectorAll('input[data-f="datum"]').forEach(x => { if (x !== t) x.value = t.value; }); // Datum steht oben und im Abschluss
     return saveSoon();
   }
-  if (t.dataset.sigName) { insp.sig[t.dataset.sigName].name = t.value; return saveSoon(); }
+  if (t.dataset.sigName) { insp.sig[t.dataset.sigName].name = t.value; if (t.dataset.sigName === 'an') rememberTech(); return saveSoon(); }
+  if (t.id === 'rememberSig') return rememberTech();
   if ('sigAbsent' in t.dataset) { insp.sig.ag.absent = t.checked; saveNow(); return renderFinish(); }
   if ('sigPaper' in t.dataset) {
     insp.sig.ag.paper = t.checked; if (t.checked) insp.sig.ag.absent = false;
-    return (async () => { await saveNow(); await recheckSigned(); renderFinish(); })();
+    return (async () => { await saveNow(); renderFinish(); })();
   }
 });
 let ckChain = Promise.resolve();
@@ -5011,7 +4973,7 @@ document.addEventListener('keydown', (e) => {
     const sec = kbRows()[kbIdx]?.closest('.dk-sec') || document.getElementById(`sec-${step}`);
     if (k === 'a' || k === 'l') { e.preventDefault(); const b = sec?.querySelector(k === 'a' ? '[data-act=colSet][data-v=ok]' : '[data-act=asLast]'); if (b && !b.disabled) b.click(); return; }
   }
-  if (k === 'ArrowRight') { e.preventDefault(); return click('.bottom [data-act=next], .bottom [data-act=finish], .bottom [data-act=nextInVisit], .bottom [data-act=nextGate]'); }
+  if (k === 'ArrowRight') { e.preventDefault(); return click('.bottom [data-act=next], .bottom [data-act=protoDone], .bottom [data-act=nextInVisit], .bottom [data-act=nextGate]'); }
   if (k === 'ArrowLeft') { e.preventDefault(); return click('.bottom [data-act=prev]'); }
   if (k === 'p') { e.preventDefault(); saveNow(); return (location.hash = `#/druck/${insp.id}`); }
   if (k === 'g') { // Abschnitt als geprüft markieren / zurücknehmen
@@ -5159,7 +5121,7 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
         <thead><tr><th>Datum</th><th>Art</th><th>Standort</th><th>Objekt</th><th>Status</th><th></th></tr></thead><tbody>
         ${single.slice(0, 50).map(i => { const u = unitOf(i); const m = defectCount(i); return `<tr class="dt-click" data-act="open" data-id="${i.id}">
           <td class="nw">${esc(i.datum || '')}</td><td>${esc(u.noun)}</td><td><b>${esc(u.standort || '–')}</b></td><td>${esc(inspTitle(i))}</td>
-          <td>${i.status === 'done' ? (m ? `<span class="pill red">${m} Mängel</span>` : '<span class="pill green">o.B.</span>') : '<span class="pill">offen</span>'}</td>
+          <td>${protoPill(i)}</td>
           <td class="acts"><button class="ib" data-act="menu" data-for="item" data-id="${i.id}" title="Mehr">⋯</button></td></tr>`; }).join('')}
         </tbody></table></section>` : ''}
       ${backupCard(all.length + visits.length > 0)}`}
@@ -5175,7 +5137,7 @@ async function renderVisitDesk() {
   const tr = (r, n) => {
     const [cls] = rowState(r), [pc, pl] = protoLabel(r.proto), w = r.wartung;
     const u = unitOf(r), h = r.header || {}, g = h.tor || h.grund || {};
-    const m = r.proto?.status === 'done' ? defectCount(r.proto) : 0;
+    const m = r.proto ? defectCount(r.proto) : 0;
     const pins = (r.gate.todos || []).filter(t => !t.done);
     const subs = [...r.others.map(todoLine), ...pins.map(t => pinLine(r.id, t))].join('');
     return `<tr class="dt-click st-${cls}" data-act="rowOpen" data-id="${r.id}">
