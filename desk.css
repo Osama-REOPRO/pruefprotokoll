@@ -40,7 +40,6 @@ html.desk .side-step:hover { background: var(--hover); }
 html.desk .side-step.cur { background: color-mix(in srgb, var(--brand) 13%, var(--card)); color: var(--brand); font-weight: 600; }
 html.desk .side-step .side-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.desk .side-step .dot { width: 16px; height: 16px; font-size: .62em; flex: none; margin: 0; }
-html.desk .side-help { margin-top: 10px; padding: 5px 8px; border: 1px dashed var(--line); border-radius: 5px; background: none; color: var(--muted); font-size: .85em; text-align: left; }
 
 /* ---------- Werkzeugleiste oben ---------- */
 html.desk .bar { min-height: 44px; height: 44px; padding: 0 16px; gap: 6px; background: var(--card); color: var(--ink); border-bottom: 1px solid var(--line); }
@@ -175,7 +174,6 @@ html.desk .row.drow.b { border-left-color: var(--bad); background: color-mix(in 
 html.desk .row.drow.nv { border-left-color: var(--na); }
 html.desk .row.drow.has-prev { border-left-style: dotted; }
 html.desk .row.drow.was-b { box-shadow: none; }
-html.desk .row.drow.kb-cur { outline: 2px solid var(--brand); outline-offset: -2px; }
 .dc-lbl { font-weight: 500; min-width: 0; }
 .dc-lbl .chips.opt { display: inline-flex; margin: 0 0 0 6px; vertical-align: middle; }
 .dc-lbl .field.xs { display: inline-block; width: 160px; margin-left: 6px; }
@@ -215,8 +213,6 @@ html.desk .sigwrap { max-width: 560px; }
 html.desk .bottom { left: var(--nav-w); height: 46px; padding: 0 20px; align-items: center; justify-content: flex-end; gap: 6px; background: var(--card); border-top: 1px solid var(--line); box-shadow: none; }
 html.desk .nav-btn { flex: none; min-height: 30px; height: 30px; min-width: 0; padding: 0 14px; border-radius: 6px; border-width: 1px; font-size: 1em; font-weight: 600; }
 html.desk .nav-btn.next { flex: none; min-width: 120px; }
-html.desk .kb-hint { display: block; order: -1; margin-right: auto; background: none; border: 0; color: var(--muted); font-size: .85em; text-align: left; }
-html.desk .kb-hint kbd { margin: 0 1px; }
 
 /* Menüs und Dialoge: mittig, Menüpunkte als Liste */
 html.desk .sheet { align-items: center; justify-content: center; background: rgba(15, 23, 42, .28); }

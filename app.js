@@ -194,7 +194,6 @@ function renderAllDesk(target) {
   $app.innerHTML = `${topBar()}<main class="step dk-all">${parts.join('')}</main>`;
   deskShown = insp.id;
   hydrateThumbs(); initSigPad('ag'); initSigPad('an'); checkDupes();
-  kbIdx = -1;
   refreshChrome();
   if (target != null) scrollToSec(target);
 }
@@ -204,16 +203,6 @@ function scrollToSec(i) {
   spyLock = Date.now();
   window.scrollTo(0, i === 0 ? 0 : el.getBoundingClientRect().top + window.scrollY - 56);
   markSide(i);
-  kbToSec(i);
-}
-// Tastatur-Auswahl in den Abschnitt mitnehmen (ohne zu scrollen)
-function kbToSec(i) {
-  const rows = kbRows(), cur = rows[kbIdx];
-  if (cur && cur.closest('.dk-sec')?.dataset.step == i) return;
-  const first = document.querySelector(`#sec-${i} .row`);
-  rows.forEach(r => r.classList.remove('kb-cur'));
-  kbIdx = first ? rows.indexOf(first) : -1;
-  if (first) first.classList.add('kb-cur');
 }
 function markSide(i) {
   document.querySelectorAll('.side-step').forEach(b => b.classList.toggle('cur', +b.dataset.step === i));
@@ -231,8 +220,6 @@ window.addEventListener('scroll', () => {
     if (atEnd) cur = Math.max(cur, stepCount() - 1);
     if (cur === step) return;
     spySet(cur);
-    const r = kbRows()[kbIdx]?.getBoundingClientRect();
-    if (!r || r.bottom < 0 || r.top > innerHeight) kbToSec(cur);
   });
 }, { passive: true });
 function spySet(cur) {
@@ -645,8 +632,7 @@ function sideSteps() {
       count = stepOff(i) ? 'aus' : items.length ? `${items.filter(it => insp.answers[it.id]?.s).length}/${items.length}` : '';
     }
     return `<button class="side-step ${i === step ? 'cur' : ''} ${st === 'off' ? 'off' : ''}" data-act="goto" data-step="${i}"><span class="dot st-${st}">${labels[st] ?? ''}</span><span class="side-t">${esc(stepTitle(i))}</span><span class="muted small">${count}</span></button>`;
-  }).join('')}
-  <button class="side-help" data-act="keys">⌨ Tastenkürzel <kbd>?</kbd></button></aside>`;
+  }).join('')}</aside>`;
 }
 // Abschnittsname groß direkt über den Prüfpunkten (nicht nur klein in der Kopfzeile)
 function secTitle(i = step) {
@@ -677,7 +663,6 @@ function bottomBar(nextLabel, nextClass = '') {
     <button class="nav-btn" data-act="prev" ${step === 0 ? 'disabled' : ''}>‹ Zurück</button>
     <button class="nav-btn" data-act="next">${nextLabel}</button>
     <button class="nav-btn next ${nextClass}" data-act="checkNext">✓ Check und weiter</button>
-    <button class="kb-hint" data-act="keys"><kbd>1</kbd> o.B. <kbd>2</kbd> B.${(tpl.states || []).includes('nv') ? ' <kbd>3</kbd> n.v.' : ''} · <kbd>↑</kbd><kbd>↓</kbd> Zeile · <kbd>←</kbd><kbd>→</kbd> Abschnitt · <kbd>?</kbd> alle Kürzel</button>
   </nav>`;
 }
 function refreshChrome() {
@@ -1081,7 +1066,6 @@ function renderSection(sec) {
     </main>
     ${bottomBar('Weiter ›')}`)) return;
   hydrateThumbs();
-  kbIdx = -1;
 }
 
 // Knöpfe über den Spalten: ganzen Abschnitt auf o.B. / B. / n.v. setzen, nochmal = alle wieder leer
@@ -2479,14 +2463,17 @@ async function setupSuggest(sites) {
   };
   for (const input of document.querySelectorAll('input[data-suggest]')) {
     const gid = input.dataset.suggest, box = document.getElementById('sg-' + gid);
-    let active = -1, hits = [];
+    // active: markierter Vorschlag (beim Tippen der erste), moved: mit Pfeiltasten gewählt
+    let active = -1, moved = false, hits = [];
     const draw = () => {
-      hits = find(gid, input.value); active = -1;
+      hits = find(gid, input.value); moved = false;
+      active = hits.length && input.value.trim() ? 0 : -1;
       box.classList.toggle('hidden', !hits.length);
       input.setAttribute('aria-expanded', hits.length ? 'true' : 'false');
       box.innerHTML = hits.map((h, i) => `<button type="button" class="sg-item" role="option" data-act="${h.act}" data-id="${h.id}" data-i="${i}">
           <b>${esc(h.main)}</b>${h.sub ? `<span class="muted small">${esc(h.sub)}</span>` : ''}</button>`).join('')
         + (input.value.trim() ? `<div class="sg-new muted small">${gid === 'kunde' ? 'Oder weitertippen: neuer Kunde' : 'Oder weitertippen: neues Objekt'}</div>` : '');
+      mark();
     };
     const mark = () => box.querySelectorAll('.sg-item').forEach((el, i) => el.classList.toggle('on', i === active));
     input.addEventListener('input', draw);
@@ -2495,9 +2482,11 @@ async function setupSuggest(sites) {
     box.addEventListener('pointerdown', (e) => e.preventDefault()); // Fokus behalten, damit der Klick ankommt
     input.addEventListener('keydown', (e) => {
       if (box.classList.contains('hidden') || !hits.length) return;
-      if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % hits.length; mark(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + hits.length) % hits.length; mark(); }
-      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); e.stopImmediatePropagation(); box.querySelectorAll('.sg-item')[active].click(); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); moved = true; active = (active + 1) % hits.length; mark(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); moved = true; active = (active - 1 + hits.length) % hits.length; mark(); }
+      // Tab übernimmt den markierten Vorschlag und geht ins nächste Feld
+      else if (e.key === 'Tab' && !e.shiftKey && active >= 0) { e.preventDefault(); e.stopImmediatePropagation(); sgTabbed = input.dataset.vh; box.classList.add('hidden'); box.querySelectorAll('.sg-item')[active].click(); }
+      else if (e.key === 'Enter' && moved && active >= 0) { e.preventDefault(); e.stopImmediatePropagation(); box.querySelectorAll('.sg-item')[active].click(); }
       else if (e.key === 'Escape') { box.classList.add('hidden'); }
     });
   }
@@ -2522,7 +2511,8 @@ async function pickCustomer(id) {
   const n = await addDoorsOfPair(visit, P);
   await renderVisitEdit();
   if (n) snack(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`);
-  document.querySelector('input[data-vh="objekt.name"]')?.focus();
+  const tabbed = sgTabbed; sgTabbed = null;
+  if (tabbed) focusAfter(tabbed); else document.querySelector('input[data-vh="objekt.name"]')?.focus();
 }
 
 function refreshPairChip() {
@@ -2586,7 +2576,14 @@ async function saveVisit() {
   }
   showSaved();
 }
+// Vorschlag mit Tab übernommen: nach dem Neuaufbau ins Feld nach diesem springen
+let sgTabbed = null;
+function focusAfter(vh) {
+  const ins = [...document.querySelectorAll('main input.field, main textarea.field')];
+  ins[ins.findIndex(x => x.dataset.vh === vh) + 1]?.focus();
+}
 async function pickSite(siteId) {
+  const tabbed = sgTabbed; sgTabbed = null;
   clearTimeout(visitTimer);
   const st = await db.get('sites', siteId); if (!st) return;
   const c = await db.get('customers', st.customerId) || {};
@@ -2599,6 +2596,7 @@ async function pickSite(siteId) {
   const n = await addDoorsOfPair(visit, P);
   await renderVisitEdit();
   if (n) snack(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`);
+  if (tabbed) focusAfter(tabbed);
 }
 // Tür in den Termin: als Wartung. Eine neue Tür entsteht mit ihrem ersten Protokoll (Datum des Termins).
 async function addGateToVisit(gateId, kind = 'tor', pair = null) {
@@ -3025,7 +3023,7 @@ async function renderDoors() {
   doorScope = null;
   const R = await regData(), D = doorList(R, getDF(), regQuery.trim());
   $app.innerHTML = `
-    ${regBar('#/', 'Türen und Tore', '', DESK ? `${addDoorBtns('tb-btn primary')}${searchBox('regSearch', regQuery, 'Suchen: Tür-Nr., Standort, Objekt …  ( / )')}` : '')}
+    ${regBar('#/', 'Türen und Tore', '', DESK ? `${addDoorBtns('tb-btn primary')}${searchBox('regSearch', regQuery, 'Suchen: Tür-Nr., Standort, Objekt …')}` : '')}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page">
       ${DESK ? '' : searchBox('regSearch', regQuery, 'Suchen: Tür-Nr., Standort, Objekt …')}
       ${D.filters}
@@ -3075,7 +3073,7 @@ async function renderKunden() {
         <span class="muted small">${esc([[c.strasse, c.plzOrt].filter(Boolean).join(', '), `${st.length} ${st.length === 1 ? 'Objekt' : 'Objekte'}`, nDoors(n)].filter(Boolean).join(' · '))}</span></span><span class="chev">›</span></button></div>`;
   };
   $app.innerHTML = `
-    ${regBar('#/', 'Kunden', '', DESK ? `<button class="tb-btn primary" data-act="newKunde">＋ Neuer Kunde</button>${searchBox('kSearch', kQuery, 'Kunde suchen …  ( / )')}` : '')}
+    ${regBar('#/', 'Kunden', '', DESK ? `<button class="tb-btn primary" data-act="newKunde">＋ Neuer Kunde</button>${searchBox('kSearch', kQuery, 'Kunde suchen …')}` : '')}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page">
       ${DESK ? '' : `${searchBox('kSearch', kQuery, 'Kunde suchen: Name, Ort …')}<button class="big-btn primary" data-act="newKunde">＋ Neuer Kunde</button>`}
       ${panel(`Kunden <span class="muted small">${list.length}</span>`, list.length ? (DESK ? `<table class="dt"><thead><tr><th>Name</th><th>Adresse</th><th>Objekte</th><th>Türen und Tore</th><th>Letzter Termin</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : list.map(row).join(''))
@@ -3130,7 +3128,7 @@ async function renderObjekte() {
         <span class="muted small">${esc([s.plzOrt, ks.join(', '), nDoors(n), fl ? `${fl} ${fl === 1 ? 'Etage' : 'Etagen'}` : ''].filter(Boolean).join(' · '))}</span></span><span class="chev">›</span></button></div>`;
   };
   $app.innerHTML = `
-    ${regBar('#/', 'Objekte', '', DESK ? `<button class="tb-btn primary" data-act="newSiteFor">＋ Neues Objekt</button>${searchBox('oSearch', oQuery, 'Objekt suchen …  ( / )')}` : '')}
+    ${regBar('#/', 'Objekte', '', DESK ? `<button class="tb-btn primary" data-act="newSiteFor">＋ Neues Objekt</button>${searchBox('oSearch', oQuery, 'Objekt suchen …')}` : '')}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page">
       ${DESK ? '' : `${searchBox('oSearch', oQuery, 'Objekt suchen: Name, Straße, Kunde …')}<button class="big-btn primary" data-act="newSiteFor">＋ Neues Objekt</button>`}
       ${panel(`Objekte <span class="muted small">${list.length}</span>`, list.length ? (DESK ? `<table class="dt"><thead><tr><th>Objekt</th><th>Ort</th><th>Kunden</th><th>Türen und Tore</th><th>Etagen</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : list.map(row).join(''))
@@ -3150,7 +3148,7 @@ async function renderObjekt(id) {
   const plan = `<p class="muted small plan-soon">Mit „＋ Plan“ ein Bild des Grundrisses zu einer Etage hinzufügen. Türen auf dem Plan markieren kommt als Nächstes.</p>`;
   const planRow = maps.length ? `<section class="${DESK ? 'dk-sum' : 'card'} ent-kunden ent-plans"><span class="muted">🗺 Pläne</span> ${maps.slice().reverse().map(f => `<button class="chip" data-act="planGo" data-site="${id}" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</section>` : '';
   $app.innerHTML = `
-    ${regBar(backOf.o, `<span id="scrT">${esc(hasName(st) ? sname(st) : 'Neues Objekt')}</span>`, `Objekt${st.plzOrt ? ' · ' + esc(st.plzOrt) : ''}`, `${DESK ? `<button class="tb-btn primary" data-act="siteVisit" data-id="${id}" title="Neuer Termin an diesem Objekt: alle Türen des Kunden kommen als Wartung hinein">📅 Neuer Termin</button>${addDoorBtns('tb-btn primary')}${searchBox('regSearch', regQuery, 'Tür suchen …  ( / )')}` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="site" data-id="${id}" aria-label="Mehr">⋯</button>`)}
+    ${regBar(backOf.o, `<span id="scrT">${esc(hasName(st) ? sname(st) : 'Neues Objekt')}</span>`, `Objekt${st.plzOrt ? ' · ' + esc(st.plzOrt) : ''}`, `${DESK ? `<button class="tb-btn primary" data-act="siteVisit" data-id="${id}" title="Neuer Termin an diesem Objekt: alle Türen des Kunden kommen als Wartung hinein">📅 Neuer Termin</button>${addDoorBtns('tb-btn primary')}${searchBox('regSearch', regQuery, 'Tür suchen …')}` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="site" data-id="${id}" aria-label="Mehr">⋯</button>`)}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page ent-page">
       ${noteSection('sites', id, st.intNote)}
       <section class="${DESK ? 'dk-sum' : 'card'} ent-kunden"><span class="muted">Kunden</span> ${kChips || '<span class="muted small">noch keiner</span>'} <button class="mini-link" data-act="siteKundeAdd" data-id="${id}">＋ Kunde</button></section>
@@ -3643,7 +3641,8 @@ async function loadLearn() {
   learnVals = new Map([...cnt].map(([k, m]) => [k, [...m.values()].sort((a, b) => b.n - a.n || a.v.localeCompare(b.v, 'de')).map(o => o.v)]));
 }
 const learnKind = () => tpl?.kind || (curDoor && gateKind(curDoor)) || 'tuer';
-let learnIdx = -1;
+// learnIdx: markierter Vorschlag (beim Tippen der erste), learnMoved: mit Pfeiltasten gewählt
+let learnIdx = -1, learnMoved = false;
 function learnShow(inp) {
   const q = normTxt(inp.value.trim());
   const all = learnVals.get(`${learnKind()}|${inp.dataset.learn}`) || [];
@@ -3651,8 +3650,8 @@ function learnShow(inp) {
   let box = inp.parentElement.querySelector('.learn-sg');
   if (!hits.length) { box?.remove(); return; }
   if (!box) { box = document.createElement('div'); box.className = 'suggest learn-sg'; box.setAttribute('role', 'listbox'); inp.after(box); box.addEventListener('pointerdown', (e) => e.preventDefault()); }
-  learnIdx = -1;
-  box.innerHTML = hits.map((v, i) => `<button type="button" class="sg-item" role="option" data-act="learnPick" data-i="${i}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
+  learnIdx = q ? 0 : -1; learnMoved = false;
+  box.innerHTML = hits.map((v, i) => `<button type="button" class="sg-item ${i === learnIdx ? 'on' : ''}" role="option" data-act="learnPick" data-i="${i}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
 }
 function learnPick(btn) {
   const inp = btn.closest('.inwrap, .fld')?.querySelector('input[data-learn]'); if (!inp) return;
@@ -3683,8 +3682,10 @@ document.addEventListener('keydown', (e) => {
   const inp = e.target; if (!inp.matches?.('input[data-learn]')) return;
   const box = inp.parentElement.querySelector('.learn-sg'); if (!box) return;
   const items = [...box.querySelectorAll('.sg-item')];
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); learnIdx = (learnIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((x, i) => x.classList.toggle('on', i === learnIdx)); }
-  else if (e.key === 'Enter' && learnIdx >= 0) { e.preventDefault(); e.stopImmediatePropagation(); learnPick(items[learnIdx]); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); learnMoved = true; learnIdx = (learnIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((x, i) => x.classList.toggle('on', i === learnIdx)); }
+  else if (e.key === 'Enter' && learnMoved && learnIdx >= 0) { e.preventDefault(); e.stopImmediatePropagation(); learnPick(items[learnIdx]); }
+  // Tab übernimmt den markierten Vorschlag; der Browser springt danach wie gewohnt ins nächste Feld
+  else if (e.key === 'Tab' && !e.shiftKey && learnIdx >= 0 && items[learnIdx]) { learnPick(items[learnIdx]); inp.parentElement.querySelector('.learn-sg')?.remove(); }
   else if (e.key === 'Escape') { e.stopImmediatePropagation(); box.remove(); }
 }, true);
 
@@ -3847,16 +3848,16 @@ async function renderPlan(sid, fid) {
   const fine = FINE.matches;
   const tabs = fl.slice().reverse().map(x => `<button class="pv-tab ${x.id === f.id ? 'on' : ''} ${x.map ? '' : 'nomap'}" data-act="planGo" data-site="${sid}" data-id="${x.id}">${esc(x.name)}</button>`).join('');
   const ctrls = fine ? `<div class="pv-ui pv-tools">
-      <button class="pv-b" data-act="pvZoom" data-d="-1" title="Verkleinern ( − )">−</button><span class="pv-val" id="pvZ">100 %</span><button class="pv-b" data-act="pvZoom" data-d="1" title="Vergrößern ( + )">＋</button>
+      <button class="pv-b" data-act="pvZoom" data-d="-1" title="Verkleinern">−</button><span class="pv-val" id="pvZ">100 %</span><button class="pv-b" data-act="pvZoom" data-d="1" title="Vergrößern">＋</button>
       <span class="pv-sep"></span>
-      <button class="pv-b" data-act="pvRot" data-d="-15" title="Nach links drehen ( Q )">⟲</button><span class="pv-val" id="pvR">0°</span><button class="pv-b" data-act="pvRot" data-d="15" title="Nach rechts drehen ( E )">⟳</button>
+      <button class="pv-b" data-act="pvRot" data-d="-15" title="Nach links drehen">⟲</button><span class="pv-val" id="pvR">0°</span><button class="pv-b" data-act="pvRot" data-d="15" title="Nach rechts drehen">⟳</button>
       <span class="pv-sep"></span>
-      <button class="pv-b wide" data-act="pvNorth" title="Drehung auf 0° ( R )">⬆ Gerade</button><button class="pv-b wide" data-act="pvFit" title="Ganzen Plan zeigen ( 0 )">⤢ Ganz</button><button class="pv-b" data-act="pvKeys" title="Tastenkürzel ( ? )">?</button></div>`
+      <button class="pv-b wide" data-act="pvNorth" title="Drehung auf 0°">⬆ Gerade</button><button class="pv-b wide" data-act="pvFit" title="Ganzen Plan zeigen">⤢ Ganz</button><button class="pv-b" data-act="pvKeys" title="Maus-Hilfe">?</button></div>`
     : `<div class="pv-ui pv-fab"><button class="pv-round place" data-act="pvPlace" aria-label="Türen platzieren">📍</button><button class="pv-round" data-act="pvNorth" aria-label="Drehung auf 0°"><span class="pv-compass" id="pvC">⬆</span></button><button class="pv-round" data-act="pvFit" aria-label="Ganzen Plan zeigen">⤢</button></div>`;
   const vis = planCtx.vid && await db.get('visits', planCtx.vid);
   $app.innerHTML = `<div class="pv ${fine ? 'fine' : 'touch'}">
     <header class="pv-ui pv-top">
-      <button class="pv-b" data-act="menuGo" data-href="${esc(planBack || `#/o/${sid}`)}" aria-label="Zurück" title="Zurück ( Esc )">‹</button>
+      <button class="pv-b" data-act="menuGo" data-href="${esc(planBack || `#/o/${sid}`)}" aria-label="Zurück" title="Zurück">‹</button>
       <div class="pv-title"><b>${esc(f.name)}</b><span>${esc(sname(st))}${vis ? ` · Termin ${esc(vis.datum || '')}` : ''}</span></div>
       ${ph ? `<button class="pv-b" data-act="planMenu" data-site="${sid}" data-id="${f.id}" aria-label="Plan ändern" title="Plan ersetzen oder entfernen">⋯</button>` : ''}
     </header>
@@ -4439,10 +4440,9 @@ async function planMenu(sid, fid, confirm = false) {
   sheet.classList.add('show');
 }
 function planKeys() {
-  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Umschalt + Doppelklick', 'weiter weg'],
-    ['+ / −', 'zoomen'], ['Q / E', 'um 15° drehen (mit Umschalt: 1°)'], ['R', 'gerade (0°)'], ['0 / F', 'ganzen Plan zeigen'], ['← ↑ → ↓', 'verschieben'], ['Bild ↑ / Bild ↓', 'Etage höher / tiefer'], ['Esc', 'zurück zum Objekt']];
+  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Umschalt + Doppelklick', 'weiter weg']];
   const sheet = document.getElementById('sheet');
-  sheet.innerHTML = `<div class="sheet-inner keys"><div class="sheet-grab"></div><h2 class="sheet-h">Plan: Maus und Tasten</h2>
+  sheet.innerHTML = `<div class="sheet-inner keys"><div class="sheet-grab"></div><h2 class="sheet-h">Plan: Maus</h2>
     <table class="keys-t">${K.map(([k, d]) => `<tr><td>${esc(k)}</td><td>${esc(d)}</td></tr>`).join('')}</table>
     <button class="big-btn" data-act="cancelDel">Schließen</button></div>`;
   sheet.classList.add('show');
@@ -4459,19 +4459,13 @@ window.addEventListener('keydown', (e) => {
   }
   if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') return;
   if (document.getElementById('sheet').classList.contains('show')) return;
-  const k = e.key, c = planCtl, step = e.shiftKey ? 1 : 15;
-  const floor = async (d) => { const st = await db.get('sites', planCur.sid), fl = floorsOf(st), i = fl.findIndex(f => f.id === planCur.fid), n = fl[i + d]; if (n) location.replace(`#/plan/${planCur.sid}/${n.id}${planSuffix()}`); };
-  const act = {
-    Escape: () => { if (PS?.find) return closeFind(); if (PS?.sel) { closeCard(); return drawPins(); } if (PS?.armed || PS?.place) { PS.armed = null; PS.place = false; return setPlaceHint(); } location.hash = planBack || `#/o/${planCur.sid}`; },
-    Delete: () => PS?.sel && document.querySelector(`[data-act=pvUnpin][data-id="${PS.sel}"]`)?.click(),
-    Backspace: () => PS?.sel && document.querySelector(`[data-act=pvUnpin][data-id="${PS.sel}"]`)?.click(),
-    PageUp: () => floor(1), PageDown: () => floor(-1), '?': planKeys,
-    ...(c ? { '+': c.zoomIn, '=': c.zoomIn, '-': c.zoomOut, '_': c.zoomOut, q: () => c.rotate(-step), Q: () => c.rotate(-step), e: () => c.rotate(step), E: () => c.rotate(step),
-      r: () => c.setRot(0), R: () => c.setRot(0), 0: c.fit, f: c.fit, F: c.fit,
-      ArrowLeft: () => c.pan(80, 0), ArrowRight: () => c.pan(-80, 0), ArrowUp: () => c.pan(0, 80), ArrowDown: () => c.pan(0, -80) } : {}),
-  }[k];
-  if (!act) return;
-  e.preventDefault(); e.stopImmediatePropagation(); act();
+  // Nur Esc: Suche, Auswahl oder Platzieren abbrechen (keine weiteren Tastenkürzel)
+  if (e.key !== 'Escape') return;
+  if (PS?.find) closeFind();
+  else if (PS?.sel) { closeCard(); drawPins(); }
+  else if (PS?.armed || PS?.place) { PS.armed = null; PS.place = false; setPlaceHint(); }
+  else return;
+  e.preventDefault(); e.stopImmediatePropagation();
 }, true);
 
 // ---------- Druckansicht (wie das Papierformular) ----------
@@ -4742,7 +4736,6 @@ document.addEventListener('click', async (e) => {
     case 'openItem': return openItem(await db.get('inspections', b.dataset.id));
     case 'editItem': await saveVisit(); return (location.hash = `#/p/${b.dataset.id}/0`);
     case 'menu': return openMenu(b.dataset.for, b.dataset.id);
-    case 'keys': return openKeys();
     case 'sendVisit': return sendVisit(b.dataset.id);
     case 'backupAll': return backupAll();
     case 'confirmRestore': return confirmRestore();
@@ -4936,102 +4929,14 @@ document.addEventListener('change', (e) => {
   if (f && e.target.files?.[0]) { addPhoto(f, e.target.files[0]); e.target.value = ''; return; }
   if (e.target.type === 'checkbox') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
 
-// ---------- Tastenkürzel (für Tastatur am Rechner) ----------
-const KEYS = [
-  ['1 / O', 'o.B.'], ['2 / B', 'B. (Befund), danach direkt Notiz tippen'], ['3 / V', 'n.v. (Türen)'],
-  ['↓ / J', 'nächste Zeile'], ['↑ / K', 'vorige Zeile'], ['N', 'Notiz zur Zeile'],
-  ['→', 'nächster Abschnitt'], ['←', 'voriger Abschnitt'],
-  ['A', 'Ganze Spalte o.B. (nochmal: leeren)'], ['G', 'Abschnitt als geprüft markieren'], ['L', 'Wie letztes Mal'], ['P', 'Drucken / PDF'],
-  ['H', 'Feldhandbuch'], ['Esc', 'Feld verlassen / Fenster schließen'], ['?', 'diese Hilfe'],
-];
-function openKeys() {
-  const sheet = document.getElementById('sheet');
-  sheet.innerHTML = `<div class="sheet-inner keys">
-    <div class="sheet-grab"></div>
-    <h2 class="sheet-h">Tastenkürzel</h2>
-    <table class="keys-t">${KEYS.map(([k, d]) => `<tr><td>${k.split(' / ').map(x => `<kbd>${esc(x)}</kbd>`).join(' ')}</td><td>${esc(d)}</td></tr>`).join('')}</table>
-    <p class="muted small">Gilt beim Ausfüllen der Prüfpunkte. In Textfeldern wird normal getippt, Esc springt zurück.</p>
-    <button class="big-btn" data-act="cancelDel">Schließen</button>
-  </div>`;
-  sheet.classList.add('show');
-}
-let kbIdx = -1;
-const kbRows = () => [...document.querySelectorAll('main.step .row')];
-function kbSelect(i, scroll = true) {
-  const rows = kbRows();
-  if (!rows.length) return;
-  kbIdx = Math.max(0, Math.min(rows.length - 1, i));
-  rows.forEach((r, j) => r.classList.toggle('kb-cur', j === kbIdx));
-  if (scroll) rows[kbIdx].scrollIntoView({ block: 'center', behavior: 'smooth' });
-  const sec = DESK && rows[kbIdx].closest('.dk-sec');
-  if (sec) { if (scroll) spyLock = Date.now() + 800; spySet(+sec.dataset.step); }
-}
-function kbCurId() { return kbRows()[kbIdx]?.id?.replace(/^r-/, ''); }
+// Esc schließt offene Fenster (Bild, Blatt, Handbuch). Sonst keine eigenen Tastenkürzel.
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target;
   const typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable;
-  const sheetOpen = document.getElementById('sheet').classList.contains('show');
-  if (e.key === 'Escape') {
-    if (closeZoom()) { e.preventDefault(); return; }
-    if (sheetOpen) { e.preventDefault(); return closeJump(); }
-    if (!typing && isGuide(location.hash)) { e.preventDefault(); return document.querySelector('[data-act=guideClose]')?.click(); }
-    if (typing) { e.preventDefault(); const row = t.closest('.row'); t.blur(); if (row) kbSelect(kbRows().indexOf(row), false); }
-    return;
-  }
-  if (typing || sheetOpen) return;
-  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (k === '?') { e.preventDefault(); return openKeys(); }
-  if (k === '/') { const sb = document.getElementById('visitSearch') || document.getElementById('homeSearch') || document.getElementById('regSearch') || document.getElementById('kSearch') || document.getElementById('oSearch'); if (sb) { e.preventDefault(); sb.focus(); sb.select(); return; } }
-  if (k === 'h' && !isGuide(location.hash)) {
-    e.preventDefault();
-    const gl = insp && (document.getElementById('r-' + kbCurId())?.querySelector('[data-act=guidePop]') || document.querySelector('.row.kb-cur [data-act=guidePop]'));
-    return gl ? openGuidePop(gl.dataset.href) : (location.hash = '#/handbuch');
-  }
-  if (!insp || !tpl) return;
-  if (viewMode) { if (k === 'e' || k === 'Enter') { e.preventDefault(); location.hash = `#/p/${insp.id}/0`; } else if (k === 'p') { e.preventDefault(); location.hash = `#/druck/${insp.id}`; } return; }
-  const all = DESK && document.querySelector('main.dk-all');
-  const inSection = all || (step > 0 && step < stepCount() - 1);
-  const click = (sel) => { const el = document.querySelector(sel); if (el && !el.disabled) { el.click(); return true; } return false; };
-  if (all) {
-    if (k === 'ArrowRight') { e.preventDefault(); return go(stepBy(1)); }
-    if (k === 'ArrowLeft') { e.preventDefault(); return go(stepBy(-1)); }
-    const sec = kbRows()[kbIdx]?.closest('.dk-sec') || document.getElementById(`sec-${step}`);
-    if (k === 'a' || k === 'l') { e.preventDefault(); const b = sec?.querySelector(k === 'a' ? '[data-act=colSet][data-v=ok]' : '[data-act=asLast]'); if (b && !b.disabled) b.click(); return; }
-  }
-  if (k === 'ArrowRight') { e.preventDefault(); return click('.bottom [data-act=next], .bottom [data-act=protoDone], .bottom [data-act=nextInVisit], .bottom [data-act=nextGate]'); }
-  if (k === 'ArrowLeft') { e.preventDefault(); return click('.bottom [data-act=prev]'); }
-  if (k === 'p') { e.preventDefault(); saveNow(); return (location.hash = `#/druck/${insp.id}`); }
-  if (k === 'g') { // Abschnitt als geprüft markieren / zurücknehmen
-    const root = all ? (kbRows()[kbIdx]?.closest('.dk-sec') || document.getElementById(`sec-${step}`)) : document;
-    const b = root?.querySelector('[data-act=secCheck]'); if (b && !b.disabled) { e.preventDefault(); b.click(); }
-    return;
-  }
-  if (!inSection) return;
-  if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); return kbSelect(kbIdx + 1); }
-  if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); return kbSelect(kbIdx - 1); }
-  if (k === 'a') { e.preventDefault(); return click('[data-act=colSet][data-v=ok]'); }
-  if (k === 'l') { e.preventDefault(); return click('[data-act=asLast]'); }
-  if (kbIdx < 0) kbSelect(0, false);
-  const id = kbCurId();
-  const row = kbRows()[kbIdx];
-  if (!id || !row) return;
-  if (k === 'Enter' && row.classList.contains('info')) { e.preventDefault(); return row.querySelector('input, .chip')?.focus(); }
-  const state = { '1': 'ok', o: 'ok', '2': 'b', b: 'b', '3': 'nv', v: 'nv' }[k];
-  if (state && row.querySelector(`[data-act=set][data-v=${state}]`)) {
-    e.preventDefault();
-    const was = insp.answers[id]?.s;
-    setAnswer(id, state);
-    kbSelect(kbIdx, false);
-    if (insp.answers[id]?.s) kbSelect(kbIdx + 1);
-    return;
-  }
-  if (k === 'n') {
-    e.preventDefault();
-    const inp = row.querySelector('[data-note]');
-    if (inp) return inp.focus();
-    row.querySelector('[data-act=noteOpen]')?.click();
-  }
+  if (closeZoom()) { e.preventDefault(); return; }
+  if (document.getElementById('sheet').classList.contains('show')) { e.preventDefault(); return closeJump(); }
+  if (!typing && isGuide(location.hash)) { e.preventDefault(); return document.querySelector('[data-act=guideClose]')?.click(); }
 });
 
 // Enter springt ins nächste Feld (schnelles Tippen mit Handschuh)
@@ -5071,7 +4976,7 @@ async function renderNav() {
   const h = location.hash;
   if (insp && tpl && /^#\/p\//.test(h)) {
     const u = unitOf(insp);
-    if (viewMode) { nav.innerHTML = `<button class="dn-back" data-act="menuGo" data-href="${esc(viewBack)}">‹ Zurück</button><div class="dn-title"><span class="dn-h">${unitHead(u)}</span><span>${esc(u.noun)} · ${esc(inspTitle(insp))}</span></div><button class="tb-btn primary dn-edit" data-act="viewEdit">✎ Bearbeiten <kbd>E</kbd></button><div class="dn-foot"><a class="tb-btn sm" href="#/handbuch">📖 Handbuch</a><button class="tb-btn sm" data-act="lang">${LANG === 'en' ? 'DE' : 'EN'}</button></div>`; return; }
+    if (viewMode) { nav.innerHTML = `<button class="dn-back" data-act="menuGo" data-href="${esc(viewBack)}">‹ Zurück</button><div class="dn-title"><span class="dn-h">${unitHead(u)}</span><span>${esc(u.noun)} · ${esc(inspTitle(insp))}</span></div><button class="tb-btn primary dn-edit" data-act="viewEdit">✎ Bearbeiten</button><div class="dn-foot"><a class="tb-btn sm" href="#/handbuch">📖 Handbuch</a><button class="tb-btn sm" data-act="lang">${LANG === 'en' ? 'DE' : 'EN'}</button></div>`; return; }
     nav.innerHTML = `
       <button class="dn-back" data-act="home">‹ ${/^#\/plan\//.test(protoFrom) ? 'Zum Plan' : /^#\/t\//.test(protoFrom) || (!protoFrom && ctxVid()) ? 'Zum Termin' : protoFrom || insp.gateId ? 'Zurück' : 'Übersicht'}</button>
       <div class="dn-title"><span class="dn-h">${unitHead(u)}</span><span>${esc(u.noun)} · ${esc(inspTitle(insp))}</span></div>
@@ -5103,7 +5008,6 @@ async function renderNav() {
       <button class="tb-btn sm" data-act="lang" title="Sprache">${LANG === 'en' ? 'DE' : 'EN'}</button>
       <button class="tb-btn sm" data-act="theme" title="Darstellung">${{ auto: '<small>Auto</small>', hell: '☀︎', sonne: '◐', dunkel: '☾' }[settings.get('theme', 'auto')]}</button>
       <button class="tb-btn sm" data-act="size" title="Schriftgröße">A<small>A</small></button>
-      <button class="tb-btn sm" data-act="keys" title="Tastenkürzel">?</button>
     </div>`;
 }
 
@@ -5128,7 +5032,7 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
       <button class="tb-btn primary" data-act="newVisit">＋ Neuer Termin</button>
       <label class="tb-btn">⇅ Termin empfangen<input type="file" accept=".json,application/json" data-import hidden></label>
       <button class="tb-btn${backupDue(all.length + visits.length > 0) ? ' due' : ''}" data-act="backupAll" title="${esc(backupLast())}">💾 Alles sichern</button>
-      ${all.length ? searchBox('homeSearch', homeQuery, 'Tür suchen: Tür-Nr., Standort, Objekt …  ( / )') : ''}
+      ${all.length ? searchBox('homeSearch', homeQuery, 'Tür suchen: Tür-Nr., Standort, Objekt …') : ''}
     </header>
     <main class="dk-page">
       ${sr ? `<section class="dk-panel"><h2>Treffer <span class="muted">${sr.hits.length}</span></h2>${sr.hits.length ? `<table class="dt">
@@ -5204,7 +5108,7 @@ async function renderVisitDesk() {
       ${multi ? pairChips(v, V.R.doors) : ''}
       <div class="dk-sum">
         ${one ? `<span>${esc([one.kunde?.name, [one.objekt?.name, one.objekt?.strasse, one.objekt?.plzOrt].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span>` : `<span>${v.pairs.length} Paare aus Kunde und Objekt</span>`}
-        ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …  ( / )') : ''}
+        ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
         ${doors.length > 1 ? `<label class="vg-lbl muted">Gruppieren ${vGroupSel('field sm')}</label>` : ''}
         <span class="dk-sum-r">${progBar(V.done, V.todos.length)} <b>${V.done} von ${V.todos.length} erledigt</b>${V.def ? ` · <b class="red">${V.def} mit Mängeln</b>` : ''}</span>
       </div>

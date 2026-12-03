@@ -256,8 +256,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 5px; border: 1px sol
 .keys-t { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
 .keys-t td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .keys-t td:first-child { white-space: nowrap; width: 1%; padding-right: 14px; }
-.row.kb-cur { outline: 3px solid color-mix(in srgb, var(--brand) 55%, transparent); outline-offset: 2px; }
-.kb-hint, .side-steps { display: none; }
+.side-steps { display: none; }
 
 /* ---------- Großer Bildschirm (Rechner, Tablet quer) ----------
    Handy bleibt unverändert. Hier: normale Schriftgröße, kompakte Zeilen,
