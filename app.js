@@ -774,11 +774,11 @@ function renderStep() {
 
 // ---------- Schritt 0: Stammdaten ----------
 const openGrps = new Set(); // aufgeklappte Türdaten-Gruppen (nur für diese Sitzung)
-const grpFoldable = (g) => g.scope === 'gate' && !!insp.gateId && !insp.freshGate && insp.live !== false
-  && g.fields.some(f => !f.perInspection && !blank(insp.gateBase?.[g.id]?.[f.key]));
+const grpFoldable = (g) => g.scope === 'gate' && !!insp.gateId && !insp.freshGate
+  && g.fields.some(f => !f.perInspection && !blank(insp.live === false ? insp.header?.[g.id]?.[f.key] : insp.gateBase?.[g.id]?.[f.key]));
 function grpSummary(g, vals) {
   const items = g.fields.filter(f => !f.perInspection && !blank(vals[f.key])).map(f => {
-    const note = openTodos(`h:${g.id}.${f.key}`).length, diff = doorDiffers(g.id, f.key);
+    const note = openTodos(`h:${g.id}.${f.key}`).length, diff = doorDiffers(g.id, f.key) || oldDoorDiffs().some(c => c.gid === g.id && c.key === f.key);
     return `<span class="gs-i"><span class="muted">${esc(f.label)}</span> <b>${esc(vals[f.key])}${f.unit ? ` ${esc(f.unit)}` : ''}</b>${diff ? ' <span class="gs-diff" title="weicht von der Tür ab">●</span>' : ''}${note ? ' <span title="Notiz: zu prüfen">📌</span>' : ''}</span>`;
   });
   const empty = g.fields.filter(f => !f.perInspection && blank(vals[f.key])).length;
@@ -1366,7 +1366,14 @@ async function upsertMasterData() {
   // Gibt es schon ein jüngeres Protokoll dieser Tür? Dann nur Lücken füllen, nichts überschreiben.
   const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && isReal(x) && isBefore(insp, x));
   // Ändert keine Werte der Tür, füllt dort nur leere Felder (ändern nur mit „→ An Tür übernehmen“)
-  const changes = applyDoorData(g, doorData(insp), { fillOnly: true });
+  // Ältere Protokolle füllen nichts mehr (sonst käme ein an der Tür gelöschter Wert zurück). Beim neuesten zählt ein Wert
+  // nicht, der nur von der Tür kam und dort inzwischen gelöscht ist.
+  const dd = newer ? {} : doorData(insp);
+  if (!isNew) for (const [gid, f] of doorFields(tpl)) {
+    const v = dd[gid]?.[f.key], b = insp.gateBase?.[gid]?.[f.key];
+    if (!blank(v) && v === b && !insp.own?.[ownKey(gid, f.key)] && blank(g.data?.[gid]?.[f.key])) delete dd[gid][f.key];
+  }
+  const changes = applyDoorData(g, dd, { fillOnly: true });
   if (!g.siteId) { g.siteId = insp.siteId; g.customerId = insp.customerId; }
   if (!newer && insp.secOn) g.secOn = { ...insp.secOn };
   g.templateId ||= tpl.id;
@@ -2842,11 +2849,13 @@ async function refreshFromDoor(i) {
     i.ownInit = true;
   }
   // Gesperrte Felder zeigen immer den aktuellen Stand der Tür
+  // Auch Löschen zählt: war der Wert von der Tür und ist er dort jetzt leer, wird er auch hier leer.
   for (const [gid, f] of doorFields(TEMPLATES[i.templateId])) {
-    const gv = g.data?.[gid]?.[f.key];
+    const gv = g.data?.[gid]?.[f.key], before = i.gateBase[gid]?.[f.key];
     (i.gateBase[gid] ||= {})[f.key] = blank(gv) ? '' : gv;
     if (i.own?.[ownKey(gid, f.key)]) continue;
     if (!blank(gv)) (i.header[gid] ||= {})[f.key] = gv;
+    else if (!blank(before) && i.header[gid]?.[f.key] === before) i.header[gid][f.key] = '';
   }
   await refreshPrev(i);
 }
@@ -2936,14 +2945,14 @@ async function doorTakeProto(iid, gateId) {
   snack(`Übernommen: ${changeText(d)}.`);
 }
 // Ältere Protokolle behalten die Türdaten von damals. Hat die Tür inzwischen andere Daten (z. B. nach dem Duplizieren
-// geändert), gleicht „Türdaten übernehmen“ das Protokoll an. Leere Felder der Tür überschreiben nichts.
+// geändert oder gelöscht), gleicht „Türdaten übernehmen“ das Protokoll an.
 let doorNow = null;
 function oldDoorDiffs() {
   if (!insp || insp.live !== false || !doorNow || doorNow.id !== insp.gateId) return [];
   const out = [];
   for (const [gid, f] of doorFields(tpl)) {
     const dv = doorNow.data?.[gid]?.[f.key], pv = insp.header?.[gid]?.[f.key];
-    if (!blank(dv) && dv !== pv) out.push({ gid, key: f.key, field: f.label, from: blank(pv) ? '(leer)' : pv, to: dv });
+    if (blank(dv) ? !blank(pv) : dv !== pv) out.push({ gid, key: f.key, field: f.label, from: blank(pv) ? '(leer)' : pv, to: blank(dv) ? '(leer)' : dv, val: blank(dv) ? '' : dv });
   }
   return out;
 }
@@ -2956,8 +2965,8 @@ function takeDoorBox(cls = '') {
 async function takeDoor() {
   const d = oldDoorDiffs(); if (!d.length) return;
   for (const c of d) {
-    (insp.header[c.gid] ||= {})[c.key] = c.to;
-    ((insp.gateBase ||= {})[c.gid] ||= {})[c.key] = c.to;
+    (insp.header[c.gid] ||= {})[c.key] = c.val;
+    ((insp.gateBase ||= {})[c.gid] ||= {})[c.key] = c.val;
     delete insp.own?.[ownKey(c.gid, c.key)];
   }
   await saveNow(); buzz();
