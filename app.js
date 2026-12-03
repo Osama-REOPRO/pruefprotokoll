@@ -1781,9 +1781,12 @@ async function deletePlan(kind, id) {
     }
     p.aufgaben = [...A];
   }
-  // Eine Tür, die nur mit diesem (noch offenen) Protokoll angelegt wurde, verschwindet mit ihm
+  // Ein einzelnes Protokoll löschen entfernt nur das Protokoll, nie seine Tür: die Tür bleibt im Register
+  // (runDelete löst nur ihre Bindung an das Protokoll). Nur eine völlig leere Tür, die mit diesem Protokoll angelegt
+  // wurde und sonst nichts hat, verschwindet mit ihm.
   const I = new Set(p.inspections);
-  for (const g of gates) if (g.createdFrom && I.has(g.createdFrom) && !p.gates.includes(g.id) && !inspections.some(i => i.gateId === g.id && !I.has(i.id) && !i.kopie)) {
+  for (const g of gates) if (g.createdFrom && I.has(g.createdFrom) && !p.gates.includes(g.id) && !inspections.some(i => i.gateId === g.id && !I.has(i.id))
+    && (kind !== 'inspection' || gateIsEmpty(g))) {
     p.gates.push(g.id);
     p.inspections.push(...kopienOf(g.id, inspections).filter(i => !I.has(i.id)).map(i => i.id));
     for (const t of todos) if (t.gateId === g.id && !p.aufgaben.includes(t.id)) p.aufgaben.push(t.id);
@@ -1798,6 +1801,10 @@ async function deletePlan(kind, id) {
     : unitOf(inspections.find(x => x.id === id) || {}).standort;
   return p;
 }
+// Tür ohne jede Angabe (keine Daten, kein Etagenplatz, kein Verlauf): bleibt nicht als leerer Eintrag zurück
+function gateIsEmpty(g) {
+  return !g.etageId && !g.pos && !(g.log || []).length && !Object.values(g.data || {}).some(sec => Object.values(sec || {}).some(x => !blank(x)));
+}
 async function runDelete(p) {
   if (!p) return;
   const I = new Set(p.inspections);
@@ -1809,6 +1816,10 @@ async function runDelete(p) {
   for (const id of p.inspections) await db.del('inspections', id);
   for (const id of p.aufgaben || []) await db.del('aufgaben', id);
   for (const store of ['visits', 'gates', 'sites', 'customers']) for (const id of p[store]) await db.del(store, id);
+  // Türen, die mit einem der gelöschten Protokolle angelegt wurden und bleiben: ab jetzt eigenständig
+  if (I.size) for (const g of await db.all('gates')) if ((g.createdFrom && I.has(g.createdFrom)) || I.has(g.lastInspectionId)) {
+    delete g.createdFrom; await saveGate(g, { last: true });
+  }
   for (const pr of p.pairRemovals || []) {
     const v = await db.get('visits', pr.visitId); if (!v) continue;
     ensurePairs(v); v.pairs = v.pairs.filter(x => !pr.pairIds.includes(x.id));
