@@ -626,7 +626,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     lastStep: startStep, own: {}, ownInit: true,
   };
   await db.put('inspections', rec);
-  if (open) { insp = rec; tpl = tplNew; location.hash = `#/p/${rec.id}/${startStep}`; }
+  if (open) { insp = rec; tpl = tplNew; await loadCtxNotes(); location.hash = `#/p/${rec.id}/${startStep}`; }
   return rec;
 }
 
@@ -731,8 +731,7 @@ function renderView() {
   const kv = (label, val) => val ? `<div class="vw-kv"><span>${esc(label)}</span><b>${esc(val)}</b></div>` : '';
   const groups = tpl.header.map(g => {
     const vals = h[g.id] || {};
-    const rows = g.fields.filter(f => !f.showIf || vals[f.showIf[0]] === f.showIf[1]).map(f => kv(f.label, vals[f.key])).join('')
-      + (g.id === tpl.unit.group && ctxSite && ctxEtage ? kv('Etage', floorsOf(ctxSite).find(f => f.id === ctxEtage)?.name) : '');
+    const rows = g.fields.filter(f => !f.showIf || vals[f.showIf[0]] === f.showIf[1]).map(f => kv(f.label, fmtDoorVal(f.key, vals[f.key]))).join('');
     return rows ? `<div class="vw-grp"><h3>${esc(g.title)}</h3>${rows}</div>` : '';
   }).join('');
   const val = (it, a) => {
@@ -794,7 +793,7 @@ const grpFoldable = (g) => g.scope === 'gate' && !!insp.gateId && !insp.freshGat
 function grpSummary(g, vals) {
   const items = g.fields.filter(f => !f.perInspection && !blank(vals[f.key])).map(f => {
     const note = openTodos(`h:${g.id}.${f.key}`).length, diff = doorDiffers(g.id, f.key) || oldDoorDiffs().some(c => c.gid === g.id && c.key === f.key);
-    return `<span class="gs-i"><span class="muted">${esc(f.label)}</span> <b>${esc(vals[f.key])}${f.unit ? ` ${esc(f.unit)}` : ''}</b>${diff ? ' <span class="gs-diff" title="weicht von der Tür ab">●</span>' : ''}${note ? ' <span title="Notiz: zu prüfen">📌</span>' : ''}</span>`;
+    return `<span class="gs-i"><span class="muted">${esc(f.label)}</span> <b>${esc(fmtDoorVal(f.key, vals[f.key]))}${f.unit ? ` ${esc(f.unit)}` : ''}</b>${diff ? ' <span class="gs-diff" title="weicht von der Tür ab">●</span>' : ''}${note ? ' <span title="Notiz: zu prüfen">📌</span>' : ''}</span>`;
   });
   const empty = g.fields.filter(f => !f.perInspection && blank(vals[f.key])).length;
   return `<button type="button" class="grp-line" data-act="grpOpen" data-g="${g.id}"><span class="gs-items">${items.join('<span class="gs-sep"> · </span>')}${empty ? ` <span class="muted small">(${empty} leer)</span>` : ''}</span> <span class="link-ish nw">ändern ›</span></button>`;
@@ -812,7 +811,13 @@ function renderHeader() {
       <h2>${esc(g.title)} <span class="muted small">${filled}/${g.fields.length}</span>${canFold && !fold ? `<button type="button" class="mini-link push-r" data-act="grpFold" data-g="${g.id}">▴ einklappen</button>` : ''}</h2>
       ${fold ? grpSummary(g, vals) : ''}
       <div class="grid">
-      ${shown.map(f => f.type === 'choice' ? `
+      ${shown.map(f => f.type === 'etage' ? (insp.siteId ? `
+        <label class="fld half">
+          <span class="lbl">${esc(f.label)}${pinBtn(`h:${g.id}.${f.key}`, f.label)}${unlockBtn(g.id, f.key)}</span>
+          <select class="field ${doorLocked(g.id, f.key) ? 'locked' : ''}" data-hsel="${g.id}.${f.key}" ${doorLocked(g.id, f.key) ? 'disabled' : ''}><option value="">– keine Etage –</option>${floorsOf(ctxSite).reverse().map(o => `<option value="${o.id}" ${o.id === vals[f.key] ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}${!blank(vals[f.key]) && !floorName(ctxSite, vals[f.key]) ? `<option value="${esc(vals[f.key])}" selected>(gelöschte Etage)</option>` : ''}<option value="__new">＋ Neue Etage …</option></select>
+          ${planBtnInsp()}
+          ${chgNote(g.id, f.key)}
+        </label>` : '') : f.type === 'choice' ? `
         <div class="fld">
           <span class="lbl">${esc(f.label)}${pinBtn(`h:${g.id}.${f.key}`, f.label)}${unlockBtn(g.id, f.key)}</span>
           <span class="chips opt ${doorLocked(g.id, f.key) ? 'locked' : ''}">${f.options.map(o => `<button type="button" class="chip ${vals[f.key] === o ? 'on' : ''}" data-act="hchoice" data-h="${g.id}.${f.key}" data-v="${esc(o)}" ${doorLocked(g.id, f.key) ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</span>
@@ -829,7 +834,6 @@ function renderHeader() {
           ${g.scope === 'gate' && !f.perInspection ? chgNote(g.id, f.key) : ''}
           ${f.suggest && !DESK && !doorLocked(g.id, f.key) ? `<span class="chips">${f.suggest.map(s => `<button type="button" class="chip" data-act="fill" data-h="${g.id}.${f.key}" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</span>` : ''}
         </label>`).join('')}
-      ${!fold && g.id === tpl.unit.group && insp.gateId && insp.siteId ? `<label class="fld half"><span class="lbl">Etage</span>${etageSelect(ctxSite, ctxEtage, insp.gateId)}${planBtnInsp()}</label>` : ''}
       </div>
     </section>`;
   }).join('');
@@ -1384,9 +1388,10 @@ async function upsertMasterData() {
   // Ältere Protokolle füllen nichts mehr (sonst käme ein an der Tür gelöschter Wert zurück). Beim neuesten zählt ein Wert
   // nicht, der nur von der Tür kam und dort inzwischen gelöscht ist.
   const dd = newer ? {} : doorData(insp);
+  { const ug = tpl.unit.group, ev = insp.header?.[ug]?.etageId; if (!newer && !blank(ev) && floorName(ctxSite?.id === insp.siteId ? ctxSite : await db.get('sites', insp.siteId), ev)) (dd[ug] ||= {}).etageId = ev; }
   if (!isNew) for (const [gid, f] of doorFields(tpl)) {
     const v = dd[gid]?.[f.key], b = insp.gateBase?.[gid]?.[f.key];
-    if (!blank(v) && v === b && !insp.own?.[ownKey(gid, f.key)] && blank(g.data?.[gid]?.[f.key])) delete dd[gid][f.key];
+    if (!blank(v) && v === b && !insp.own?.[ownKey(gid, f.key)] && blank(gateVal(g, gid, f.key))) delete dd[gid][f.key];
   }
   const changes = applyDoorData(g, dd, { fillOnly: true });
   if (!g.siteId) { g.siteId = insp.siteId; g.customerId = insp.customerId; }
@@ -1408,7 +1413,7 @@ async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
   // „Letztes Mal“ = jüngstes Protokoll dieser Tür mit einem Datum vor diesem
   const last = await latestProto(gateId, null, { datum });
   return { gateId, datum, siteId: g.siteId, customerId: g.customerId, templateId: g.templateId,
-    header: { kunde: strip(cust), objekt: strip(site), ...structuredClone(g.data || {}) }, gateBase: structuredClone(g.data || {}),
+    header: { kunde: strip(cust), objekt: strip(site), ...gateDataFull(g) }, gateBase: gateDataFull(g),
     secOn: g.secOn ? structuredClone(g.secOn) : last ? secOnFrom(TEMPLATES[g.templateId], last.answers) : null,
     prev: last ? structuredClone(last.answers) : null, prevDatum: last?.datum || null, prevRemarks: last?.remarks || '', prevId: last?.id || null };
 }
@@ -1703,9 +1708,9 @@ async function duplicateGate(gateId, srcInspId = null) {
     // Werte, die nur von der alten Tür kamen, folgen ab jetzt der neuen Tür (nur das neueste Protokoll folgt ohnehin)
     c.own ||= {}; c.gateBase ||= {};
     for (const [gid, f] of doorFields(t)) {
-      const v = c.header?.[gid]?.[f.key], sv = srcGate.data?.[gid]?.[f.key], k = ownKey(gid, f.key);
+      const v = c.header?.[gid]?.[f.key], sv = gateVal(srcGate, gid, f.key), k = ownKey(gid, f.key);
       if (!c.ownInit ? (!blank(v) && v !== sv && v !== c.gateBase[gid]?.[f.key]) : c.own[k] && v !== sv) c.own[k] = true; else delete c.own[k];
-      (c.gateBase[gid] ||= {})[f.key] = g.data?.[gid]?.[f.key] ?? '';
+      (c.gateBase[gid] ||= {})[f.key] = gateVal(g, gid, f.key) ?? '';
     }
     c.ownInit = true;
     await db.put('inspections', c);
@@ -2750,11 +2755,23 @@ async function nextInVisit() {
 // Ein altes Protokoll nachtragen = Termin mit dem alten Datum, Tür dazu, ausfüllen, als unterschrieben markieren.
 const gateUnit = (g) => unitOf({ templateId: g.templateId, header: g.data || {} });
 const gateKind = (g) => TEMPLATES[g.templateId]?.kind || 'tor';
+// Etage ist ein Türfeld wie die anderen, liegt an der Tür aber als gate.etageId (Pläne, Listen und Filter lesen es dort).
+// gateVal/setGateVal lesen und schreiben jedes Türfeld an der richtigen Stelle; fmtDoorVal zeigt die Etage mit Namen.
+const isEtF = (key) => key === 'etageId';
+const gateVal = (g, gid, key) => isEtF(key) ? (g?.etageId || '') : g?.data?.[gid]?.[key];
+function setGateVal(g, gid, key, v) { if (isEtF(key)) g.etageId = blank(v) ? null : v; else ((g.data ||= {})[gid] ||= {})[key] = v; }
+const fmtDoorVal = (key, v, site = ctxSite) => isEtF(key) && !blank(v) ? (floorName(site, v) || '(gelöschte Etage)') : v;
+// Alle Türfelder einer Tür als Kopie (mit Etage), z. B. für ein neues Protokoll
+function gateDataFull(g) {
+  const d = structuredClone(g?.data || {}), ug = (TEMPLATES[g?.templateId] || TEMPLATE_TORE).unit.group;
+  if (g?.etageId) (d[ug] ||= {}).etageId = g.etageId;
+  return d;
+}
 const doorFields = (t) => (t || TEMPLATE_TORE).header.filter(g => g.scope === 'gate').flatMap(g => g.fields.filter(f => !f.perInspection).map(f => [g.id, f]));
 const blank = (x) => x === undefined || x === null || x === '';
 function doorData(i) {
   const d = {};
-  for (const [gid, f] of doorFields(TEMPLATES[i.templateId])) { const v = i.header?.[gid]?.[f.key]; if (!blank(v)) (d[gid] ||= {})[f.key] = v; }
+  for (const [gid, f] of doorFields(TEMPLATES[i.templateId])) { const v = i.header?.[gid]?.[f.key]; if (!blank(v) && !isEtF(f.key)) (d[gid] ||= {})[f.key] = v; }
   return d;
 }
 const protoAt = (i) => String(i?.finishedAt || i?.createdAt || '');
@@ -2826,10 +2843,10 @@ function applyDoorData(g, data, { fillOnly = false } = {}) {
   const changes = [];
   g.data ||= {};
   for (const [gid, f] of doorFields(TEMPLATES[g.templateId])) {
-    const nv = data[gid]?.[f.key], ov = g.data[gid]?.[f.key];
+    const nv = data[gid]?.[f.key], ov = gateVal(g, gid, f.key);
     if (blank(nv) || nv === ov || (!blank(ov) && fillOnly)) continue;
-    (g.data[gid] ||= {})[f.key] = nv;
-    if (!blank(ov)) changes.push({ field: f.label, from: ov, to: nv });
+    setGateVal(g, gid, f.key, nv);
+    if (!blank(ov)) changes.push({ field: f.label, from: fmtDoorVal(f.key, ov), to: fmtDoorVal(f.key, nv) });
   }
   return changes;
 }
@@ -2870,7 +2887,7 @@ async function refreshFromDoor(i) {
   // Gesperrte Felder zeigen immer den aktuellen Stand der Tür
   // Auch Löschen zählt: war der Wert von der Tür und ist er dort jetzt leer, wird er auch hier leer.
   for (const [gid, f] of doorFields(TEMPLATES[i.templateId])) {
-    const gv = g.data?.[gid]?.[f.key], before = i.gateBase[gid]?.[f.key];
+    const gv = gateVal(g, gid, f.key), before = i.gateBase[gid]?.[f.key];
     (i.gateBase[gid] ||= {})[f.key] = blank(gv) ? '' : gv;
     if (i.own?.[ownKey(gid, f.key)]) continue;
     if (!blank(gv)) (i.header[gid] ||= {})[f.key] = gv;
@@ -2909,7 +2926,7 @@ function doorDiffers(gid, key) {
 const unlockBtn = (gid, key) => doorLocked(gid, key) ? `<button type="button" class="unlock-btn" data-act="doorUnlock" data-h="${gid}.${key}" title="Kommt ${tpl.kind === 'tuer' ? 'von der Tür' : 'vom Tor'}. Antippen, um es in diesem Protokoll zu ändern." aria-label="Ändern">✎</button>` : '';
 function chgNote(gid, key) {
   const show = doorDiffers(gid, key), b = insp.gateBase?.[gid]?.[key];
-  return `<span class="chg-note ${show ? '' : 'hidden'}" id="cn-${gid}-${key}">${show ? `ⓘ ${blank(b) ? `${anDer(tpl.kind).replace(/^a/, 'A')} noch leer` : `${anDer(tpl.kind).replace(/^a/, 'A')}: „${esc(b)}“`}
+  return `<span class="chg-note ${show ? '' : 'hidden'}" id="cn-${gid}-${key}">${show ? `ⓘ ${blank(b) ? `${anDer(tpl.kind).replace(/^a/, 'A')} noch leer` : `${anDer(tpl.kind).replace(/^a/, 'A')}: „${esc(fmtDoorVal(key, b))}“`}
     ${blank(b) ? '' : `<button type="button" class="mini-link" data-act="doorReset" data-h="${gid}.${key}">↺ Türwert</button>`}
     <button type="button" class="mini-link" data-act="doorPush" data-h="${gid}.${key}">→ An ${tpl.kind === 'tuer' ? 'Tür' : 'Tor'} übernehmen</button>` : ''}</span>`;
 }
@@ -2930,10 +2947,11 @@ async function doorPush(h) {
   g.data ||= {};
   for (const k of keys) {
     const [gid, key] = k.split('.'), f = doorFields(tpl).find(([x, ff]) => x === gid && ff.key === key)?.[1];
-    const nv = insp.header[gid]?.[key] ?? '', ov = g.data[gid]?.[key];
+    const nv = insp.header[gid]?.[key] ?? '', ov = gateVal(g, gid, key);
     if (nv === (ov ?? '')) { delete insp.own?.[k]; continue; }
-    (g.data[gid] ||= {})[key] = nv;
-    changes.push({ field: f?.label || key, from: blank(ov) ? '(leer)' : ov, to: blank(nv) ? '(leer)' : nv });
+    setGateVal(g, gid, key, nv);
+    if (isEtF(key) && insp.gateId === g.id) ctxEtage = g.etageId;
+    changes.push({ field: f?.label || key, from: blank(ov) ? '(leer)' : fmtDoorVal(key, ov), to: blank(nv) ? '(leer)' : fmtDoorVal(key, nv) });
     (insp.gateBase[gid] ||= {})[key] = nv;
     delete insp.own?.[k];
   }
@@ -2945,20 +2963,20 @@ async function doorPush(h) {
   snack(`${tpl.kind === 'tuer' ? 'An der Tür' : 'Am Tor'} gespeichert: ${changeText(changes)}.`);
 }
 // Türseite: Werte aus dem jüngsten Protokoll übernehmen
-function protoDiffs(g, i) {
+function protoDiffs(g, i, site = null) {
   const out = [];
   for (const [gid, f] of doorFields(TEMPLATES[g.templateId])) {
-    const nv = i.header?.[gid]?.[f.key], ov = g.data?.[gid]?.[f.key];
-    if (!blank(nv) && nv !== ov) out.push({ gid, key: f.key, field: f.label, from: blank(ov) ? '(leer)' : ov, to: nv });
+    const nv = i.header?.[gid]?.[f.key], ov = gateVal(g, gid, f.key);
+    if (!blank(nv) && nv !== ov) out.push({ gid, key: f.key, field: f.label, from: blank(ov) ? '(leer)' : fmtDoorVal(f.key, ov, site), to: fmtDoorVal(f.key, nv, site), val: nv });
   }
   return out;
 }
 async function doorTakeProto(iid, gateId) {
   const g = await db.get('gates', gateId), i = await db.get('inspections', iid); if (!g || !i) return;
-  const d = protoDiffs(g, i); if (!d.length) return;
-  for (const c of d) ((g.data ||= {})[c.gid] ||= {})[c.key] = c.to;
+  const d = protoDiffs(g, i, await db.get('sites', g.siteId)); if (!d.length) return;
+  for (const c of d) setGateVal(g, c.gid, c.key, c.val);
   logDoor(g, d.map(({ field, from, to }) => ({ field, from, to })), `Protokoll vom ${i.datum || '–'} übernommen`);
-  { for (const c of d) { (i.gateBase ||= {})[c.gid] ||= {}; i.gateBase[c.gid][c.key] = c.to; delete i.own?.[ownKey(c.gid, c.key)]; } await db.put('inspections', i); }
+  { for (const c of d) { (i.gateBase ||= {})[c.gid] ||= {}; i.gateBase[c.gid][c.key] = c.val; delete i.own?.[ownKey(c.gid, c.key)]; } await db.put('inspections', i); }
   await saveGate(g); buzz();
   const y = scrollY; await renderDoor(g.id); window.scrollTo(0, y);
   snack(`Übernommen: ${changeText(d)}.`);
@@ -2970,8 +2988,8 @@ function oldDoorDiffs() {
   if (!insp || insp.live !== false || !doorNow || doorNow.id !== insp.gateId) return [];
   const out = [];
   for (const [gid, f] of doorFields(tpl)) {
-    const dv = doorNow.data?.[gid]?.[f.key], pv = insp.header?.[gid]?.[f.key];
-    if (blank(dv) ? !blank(pv) : dv !== pv) out.push({ gid, key: f.key, field: f.label, from: blank(pv) ? '(leer)' : pv, to: blank(dv) ? '(leer)' : dv, val: blank(dv) ? '' : dv });
+    const dv = gateVal(doorNow, gid, f.key), pv = insp.header?.[gid]?.[f.key];
+    if (blank(dv) ? !blank(pv) : dv !== pv) out.push({ gid, key: f.key, field: f.label, from: blank(pv) ? '(leer)' : fmtDoorVal(f.key, pv), to: blank(dv) ? '(leer)' : fmtDoorVal(f.key, dv), val: blank(dv) ? '' : dv });
   }
   return out;
 }
@@ -3361,7 +3379,7 @@ function beFields(units) {
   const kinds = new Map();
   for (const u of units) { const t = TEMPLATES[u.templateId] || TEMPLATE_TORE; if (!kinds.has(t.id)) kinds.set(t.id, t); }
   const out = [];
-  for (const t of kinds.values()) for (const gr of t.header.filter(x => x.scope === 'gate')) for (const f of gr.fields.filter(f => !f.perInspection))
+  for (const t of kinds.values()) for (const gr of t.header.filter(x => x.scope === 'gate')) for (const f of gr.fields.filter(f => !f.perInspection && f.type !== 'etage'))
     out.push({ k: `${t.id}|${gr.id}|${f.key}`, t, gr, f });
   return out;
 }
@@ -3501,7 +3519,7 @@ async function renderDoor(id) {
   const vals = g.data || {};
   const groups = t.header.filter(x => x.scope === 'gate').map(gr => {
     const v = vals[gr.id] || {};
-    const fields = gr.fields.filter(f => !f.perInspection && (!f.showIf || v[f.showIf[0]] === f.showIf[1]));
+    const fields = gr.fields.filter(f => !f.perInspection && f.type !== 'etage' && (!f.showIf || v[f.showIf[0]] === f.showIf[1]));
     return panel(esc(gr.title), `<div class="grid ${DESK ? 'dk-form' : ''}">${fields.map(f => f.type === 'choice' ? `
       <div class="fld"><span class="lbl">${esc(f.label)}</span><span class="chips opt">${f.options.map(o => `<button type="button" class="chip ${v[f.key] === o ? 'on' : ''}" data-act="gdchoice" data-h="${gr.id}.${f.key}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</span></div>` : `
       <label class="fld ${f.half ? 'half' : ''}"><span class="lbl">${esc(f.label)}</span><span class="inwrap">
@@ -3551,7 +3569,7 @@ async function renderDoor(id) {
         : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Mit „＋ Protokoll“ eins anlegen, für heute oder ein früheres vom Papier (dessen Datum eintragen).</p><button class="big-btn primary" data-act="fromGate" data-id="${g.id}">＋ Protokoll</button>`))}
       ${(() => {
         // Nur Werte, die im Protokoll selbst geändert wurden (✎); gesperrte Felder folgen ohnehin der Tür
-        const lp = protos.filter(isReal)[0], d = lp ? protoDiffs(g, lp).filter(c => !lp.ownInit || lp.own?.[ownKey(c.gid, c.key)]) : [];
+        const lp = protos.filter(isReal)[0], d = lp ? protoDiffs(g, lp, st).filter(c => !lp.ownInit || lp.own?.[ownKey(c.gid, c.key)]) : [];
         return d.length ? `<div class="chg-box door-take"><b>ⓘ Protokoll vom ${esc(lp.datum || '–')} weicht ab:</b> ${d.map(c => `${esc(c.field)} <s>${esc(c.from)}</s> → <b>${esc(c.to)}</b>`).join(', ')}
           <button class="tb-btn sm primary" data-act="doorTakeProto" data-id="${lp.id}" data-gid="${g.id}">Übernehmen</button></div>` : '';
       })()}
@@ -3856,23 +3874,24 @@ async function setDoorEtage(gid, eid) {
   if (insp?.gateId === gid) ctxEtage = g.etageId;
 }
 let ctxSite = null, ctxEtage = null;
-function askNewEtage(siteId, gid) {
+function askNewEtage(siteId, gid, h = '') {
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
     <div class="sheet-grab"></div>
     <h2 class="sheet-h">Neue Etage</h2>
     <input class="field" id="etName" placeholder="z. B. 1. OG, Zwischengeschoss, Halle 2" autocomplete="off">
     <div class="chips">${FLOOR_QUICK.map(n => `<button class="chip" data-act="etQuick" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>
-    <button class="big-btn primary" data-act="etSave" data-site="${siteId}" data-gid="${gid || ''}">Anlegen</button>
+    <button class="big-btn primary" data-act="etSave" data-site="${siteId}" data-gid="${gid || ''}" data-h="${h}">Anlegen</button>
     <button class="big-btn" data-act="etCancel">Abbrechen</button>
   </div>`;
   sheet.classList.add('show');
   setTimeout(() => document.getElementById('etName')?.focus(), 50);
 }
-async function etSave(siteId, gid, name) {
+async function etSave(siteId, gid, name, h = '') {
   const st = await db.get('sites', siteId); if (!st || !name.trim()) return;
   const f = addFloor(st, name); await db.put('sites', st);
   if (gid) await setDoorEtage(gid, f.id);
+  if (h && insp) { const [g, k] = h.split('.'); (insp.header[g] ||= {})[k] = f.id; await saveNow(); }
   closeJump();
   if (insp) { await loadCtxNotes(); renderStepKeepScroll(); } else route();
 }
@@ -4673,7 +4692,7 @@ document.addEventListener('click', async (e) => {
     case 'inoteOpen': { openINotes.add(b.dataset.key); const [st, id] = b.dataset.key.split(':'); const d = document.createElement('div'); d.innerHTML = noteSection(st, id, ''); b.replaceWith(d.firstElementChild); return document.querySelector(`textarea[data-inote="${b.dataset.key}"]`)?.focus(); }
     case 'kundeDone': await inoteChain; await ckChain; await flChain; closeJump(); if (insp) { await loadCtxNotes(); return renderStepKeepScroll(); } return route();
     case 'etQuick': { const i = document.getElementById('etName'); if (i) i.value = b.dataset.v; return; }
-    case 'etSave': return etSave(b.dataset.site, b.dataset.gid, document.getElementById('etName')?.value || '');
+    case 'etSave': return etSave(b.dataset.site, b.dataset.gid, document.getElementById('etName')?.value || '', b.dataset.h);
     case 'etCancel': closeJump(); return;
     case 'flAdd': return flUpdate(b.dataset.site, (st) => addFloor(st, b.dataset.v));
     case 'flAddAsk': { const name = (document.querySelector('.fl-new')?.value) || ''; if (name) return flUpdate(b.dataset.site, (st) => addFloor(st, name));
@@ -5011,6 +5030,11 @@ document.addEventListener('change', (e) => {
   if (e.target.matches?.('input[data-date]')) dateFix(e.target);
   if (!insp && visit && e.target.dataset?.vf === 'datum') saveVisit().then(syncVisitDatum);
   if (insp && e.target.dataset?.f === 'datum') onInspDatum();
+  if (insp && e.target.dataset?.hsel) {
+    const [g, k] = e.target.dataset.hsel.split('.'), v = e.target.value;
+    if (v === '__new') { e.target.value = insp.header[g]?.[k] || ''; return askNewEtage(insp.siteId, '', e.target.dataset.hsel); }
+    (insp.header[g] ||= {})[k] = v; buzz(); saveNow(); return renderStepKeepScroll();
+  }
   if (e.target.dataset?.etage) {
     const gid = e.target.dataset.etage, v = e.target.value;
     if (v === '__new') { e.target.value = (insp ? ctxEtage : curDoor?.etageId) || ''; const sid = insp ? insp.siteId : curDoor?.siteId; return askNewEtage(sid, gid); }

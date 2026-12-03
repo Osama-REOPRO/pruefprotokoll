@@ -38,6 +38,7 @@ export const TEMPLATE_TORE = {
         // Tor-Nr. steht nicht auf dem Papierformular: im Druck in der Zelle rechts neben Standort/Lage
         { key: 'torNr', label: 'Tor-Nr.', half: true },
         { key: 'standort', label: 'Standort / Lage', required: true, hint: 'z. B. Hofeinfahrt, EG Flur zum Büro' },
+        { key: 'etageId', label: 'Etage', type: 'etage', half: true }, // Etage des Objekts (Id aus site.etagen), an der Tür als gate.etageId
         { key: 'typ', label: 'Typ', suggest: ['Sektionaltor', 'Rolltor', 'Schiebetor', 'Stahlschiebetor', 'Drehflügeltor', 'Falttor', 'Schnelllauftor', 'T30', 'T90'] },
         { key: 'fabrNr', label: 'Fabr.-Nr.', half: true },
         { key: 'bj', label: 'Baujahr', inputmode: 'numeric', half: true },
