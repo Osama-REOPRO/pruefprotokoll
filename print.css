@@ -137,4 +137,3 @@
 .ptuer .paddr { margin-bottom: 1.2mm; }
 .popt.psonst { display: flex; align-items: flex-end; gap: 1mm; }
 .psonst .pfill { flex: 1; min-width: 20mm; border-bottom: .2mm solid #000; height: 3.6mm; padding-left: 1mm; line-height: 1; }
-.pkopie { border: 0.4mm solid #b45309; color: #b45309; font-weight: 700; padding: 1mm 2mm; margin: 1mm 0 2mm; font-size: 10pt; }
