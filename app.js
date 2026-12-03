@@ -669,6 +669,8 @@ function topBar() {
         <span class="t"><span class="t-main">${unitHead(unitOf(insp))}</span> <span class="caret">▾</span></span>
       </button>
       <span id="saved" class="saved ok">✓ gespeichert</span>
+      ${DESK ? `<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
+      <button class="icon-btn danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}" aria-label="Dieses Protokoll löschen" title="Dieses Protokoll löschen">🗑</button>` : ''}
       <button class="icon-btn" data-act="menu" data-for="insp" data-id="${insp.id}" aria-label="Mehr">⋯</button>
       ${xBtn()}
     </header>
@@ -788,8 +790,12 @@ function renderStep() {
 
 // ---------- Schritt 0: Stammdaten ----------
 const openGrps = new Set(); // aufgeklappte Türdaten-Gruppen (nur für diese Sitzung)
+// Einklappbar, sobald die Gruppe irgendeinen Wert hat (von der Tür oder in diesem Protokoll)
 const grpFoldable = (g) => g.scope === 'gate' && !!insp.gateId && !insp.freshGate
-  && g.fields.some(f => !f.perInspection && !blank(insp.live === false ? insp.header?.[g.id]?.[f.key] : insp.gateBase?.[g.id]?.[f.key]));
+  && g.fields.some(f => !f.perInspection && (!blank(insp.header?.[g.id]?.[f.key]) || (insp.live !== false && !blank(insp.gateBase?.[g.id]?.[f.key]))));
+// Weicht in dieser Gruppe etwas von der Tür ab? Dann „↺ Tordaten“ für die ganze Gruppe
+const grpDiffers = (g) => g.scope === 'gate' && g.fields.some(f => !f.perInspection && doorDiffers(g.id, f.key));
+const grpResetBtn = (g) => grpDiffers(g) ? `<button type="button" class="mini-link push-r" data-act="doorResetGrp" data-g="${g.id}" title="Alle Felder dieses Abschnitts auf die Daten ${tpl.kind === 'tuer' ? 'der Tür' : 'des Tors'} zurücksetzen (auch leere)">↺ ${tpl.kind === 'tuer' ? 'Tür' : 'Tor'}daten</button>` : '';
 function grpSummary(g, vals) {
   const items = g.fields.filter(f => !f.perInspection && !blank(vals[f.key])).map(f => {
     const note = openTodos(`h:${g.id}.${f.key}`).length, diff = doorDiffers(g.id, f.key) || oldDoorDiffs().some(c => c.gid === g.id && c.key === f.key);
@@ -808,7 +814,7 @@ function renderHeader() {
     const canFold = grpFoldable(g), fold = canFold && !openGrps.has(`${insp.id}:${g.id}`);
     const shown = g.fields.filter(f => (!f.showIf || vals[f.showIf[0]] === f.showIf[1]) && (!fold || f.perInspection));
     return `<section class="card form-group ${fold ? 'grp-folded' : ''}">
-      <h2>${esc(g.title)} <span class="muted small">${filled}/${g.fields.length}</span>${canFold && !fold ? `<button type="button" class="mini-link push-r" data-act="grpFold" data-g="${g.id}">▴ einklappen</button>` : ''}</h2>
+      <h2>${esc(g.title)} <span class="muted small">${filled}/${g.fields.length}</span>${grpResetBtn(g)}${canFold && !fold ? `<button type="button" class="mini-link ${grpDiffers(g) ? '' : 'push-r'}" data-act="grpFold" data-g="${g.id}">▴ einklappen</button>` : ''}</h2>
       ${fold ? grpSummary(g, vals) : ''}
       <div class="grid">
       ${shown.map(f => f.type === 'etage' ? (insp.siteId ? `
@@ -1267,14 +1273,11 @@ function renderFinish() {
         ${sigPadHTML('an')}
         <label class="toggle"><input type="checkbox" id="rememberSig" ${settings.get('rememberSig', true) ? 'checked' : ''}><span>Name und Unterschrift für nächste Prüfungen merken</span></label>
       </section>
-      <button class="big-btn" data-act="print">🖨 Protokoll ansehen / drucken / PDF</button>
-      ${insp.gateId ? `<button class="big-btn ghost" data-act="duplicate" data-id="${insp.id}">⧉ ${esc(unitOf(insp).noun)} duplizieren</button>` : ''}
       <p class="disclaimer">${tpl.disclaimer.map(esc).join(' ')}</p>
-      <button class="big-btn danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}">🗑 Dieses Protokoll löschen</button>
     </main>
     <nav class="bottom">
       <button class="nav-btn" data-act="prev">‹ Zurück</button>
-      ${ctxVid() ? `<button class="nav-btn next ready" data-act="nextInVisit">Weiter im Termin ›</button>` : `<button class="nav-btn next ready" data-act="protoDone">Fertig ›</button>`}
+      <button class="nav-btn next ready" data-act="protoDone">Fertig ›</button>
     </nav>`)) return;
   initSigPad('ag'); initSigPad('an');
   saveSoon();
@@ -2930,6 +2933,15 @@ function chgNote(gid, key) {
 async function doorUnlock(h) {
   (insp.own ||= {})[h] = true; buzz(); await saveNow(); renderStepKeepScroll();
   setTimeout(() => { const el = document.querySelector(`input[data-h="${h}"]`); if (el) { el.focus(); el.select?.(); } }, 30);
+}
+async function doorResetGrp(grp) {
+  const g = tpl.header.find(x => x.id === grp); if (!g) return;
+  for (const f of g.fields.filter(f => !f.perInspection)) {
+    (insp.header[grp] ||= {})[f.key] = insp.gateBase?.[grp]?.[f.key] ?? '';
+    delete insp.own?.[ownKey(grp, f.key)];
+  }
+  buzz(); await saveNow(); renderStepKeepScroll();
+  snack(`${g.title}: Daten ${tpl.kind === 'tuer' ? 'der Tür' : 'des Tors'} wiederhergestellt.`);
 }
 async function doorReset(h) {
   const [gid, key] = h.split('.');
@@ -4734,6 +4746,7 @@ document.addEventListener('click', async (e) => {
     case 'grpFold': openGrps.delete(`${insp.id}:${b.dataset.g}`); return renderStepKeepScroll();
     case 'doorUnlock': return doorUnlock(b.dataset.h);
     case 'doorReset': return doorReset(b.dataset.h);
+    case 'doorResetGrp': return doorResetGrp(b.dataset.g);
     case 'doorPush': return doorPush(b.dataset.h);
     case 'doorPushAll': return doorPush(null);
     case 'takeDoor': return takeDoor();
