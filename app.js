@@ -1507,25 +1507,22 @@ async function visitInfos() {
   return { infos, visits, inspections };
 }
 // Stand des Protokolls einer Tür als kurzer Text (für die Zeile im Termin)
-// Stand eines Protokolls, nur aus seinen Daten: Mängel, alle Punkte ausgefüllt (o.B.), teilweise, leer
+// Stand eines Protokolls, nur aus seinen Daten
 function protoLabel(p) {
   if (!p) return ['', 'noch kein Protokoll'];
-  const d = p.datum || 'ohne Datum', m = defectCount(p);
-  if (m) return ['red', `${d} · ${m} ${m === 1 ? 'Mangel' : 'Mängel'}`];
-  if (!Object.values(p.answers || {}).some(a => a.s)) return ['', `${d} · ${isReal(p) ? 'eingetragen' : 'angelegt'}`];
-  return openCount(p) ? ['', `${d} · in Arbeit`] : ['green', `${d} · o.B.`];
+  const d = p.datum || 'ohne Datum', [c, l] = protoState(p);
+  return [c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : '', `${d} · ${l}`];
 }
+// Nur zwei Stände: fertig (alle Punkte ausgefüllt) oder in Arbeit. Mängel färben „fertig“ rot, ohne eigenen Text.
 function protoState(i) {
-  const defects = defectCount(i);
-  if (defects) return ['maengel', `${defects} ${defects === 1 ? 'Mangel' : 'Mängel'}`];
-  if (!Object.values(i.answers || {}).some(a => a.s)) return isReal(i) ? ['fertig', 'eingetragen'] : ['offen', 'offen'];
-  return openCount(i) ? ['arbeit', 'in Arbeit'] : ['fertig', 'o.B.'];
+  if (!Object.values(i.answers || {}).some(a => a.s) || openCount(i)) return ['arbeit', 'in Arbeit'];
+  return [defectCount(i) ? 'maengel' : 'fertig', 'fertig'];
 }
 const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : ''}">${esc(l)}</span>`; };
 // Stand einer Zeile im Termin: abgehakt = fertig (rot, wenn das Protokoll Mängel hat), sonst nach dem Protokoll
 function rowState(r) {
   const p = r.proto, m = p ? defectCount(p) : 0;
-  if (r.todos.length && r.todos.every(t => t.done)) return m ? ['maengel', `erledigt · ${m} ${m === 1 ? 'Mangel' : 'Mängel'}`] : ['fertig', 'erledigt'];
+  if (r.todos.length && r.todos.every(t => t.done)) return [m ? 'maengel' : 'fertig', 'erledigt'];
   if (p && Object.values(p.answers || {}).some(a => a.s)) return ['arbeit', 'in Arbeit'];
   return ['offen', 'offen'];
 }
