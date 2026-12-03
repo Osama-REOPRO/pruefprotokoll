@@ -349,6 +349,7 @@ async function routeInner() {
         if (v?.agName) insp.sig.ag.name = v.agName;
       }
     }
+    doorNow = insp.gateId && insp.live === false ? await db.get('gates', insp.gateId) : null;
     // Ansicht (nur lesen) nur auf Wunsch; sonst öffnet jedes Protokoll zum Bearbeiten
     if (parts[2] === 'v') {
       viewBack = protoFrom || '';
@@ -597,7 +598,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     id: uid(), templateId: tplNew.id, templateVersion: tplNew.version, status: 'draft',
     header: { ...Object.fromEntries(tplNew.header.map(g => [g.id, {}])), ...structuredClone(prefill.header || {}) },
     customerId: prefill.customerId || null, siteId: prefill.siteId || null, gateId: prefill.gateId || null,
-    prev, prevDatum: prefill.prevDatum || null, prevRemarks: prefill.prevRemarks || '', prevId: prefill.prevId || null, prevKopie: prefill.prevKopie || null,
+    prev, prevDatum: prefill.prevDatum || null, prevRemarks: prefill.prevRemarks || '', prevId: prefill.prevId || null,
     gateBase: prefill.gateBase || null,
     secOn: structuredClone(prefill.secOn || defaultSecOn(tplNew)),
     answers, remarks: '', angebot: false, ort: '', datum: prefill.datum ?? todayDE(),
@@ -695,6 +696,7 @@ async function renderViewPaper(u, edit) {
     ${regBar(viewBack, unitHead(u), `${esc(u.noun)} · ${esc(inspTitle(insp))}`, `${planBtnInsp()}<button class="tb-btn" data-act="menuGo" data-href="#/druck/${insp.id}">🖨 Drucken</button>${edit}<button class="tb-btn icon" data-act="menu" data-for="insp" data-id="${insp.id}" aria-label="Mehr">⋯</button>`)}
     <main class="dk-page vw-paper">
       ${insp.intNote ? `<section class="dk-panel inote-card vw-inote"><span class="lbl">📝 Interne Notiz <span class="muted small">nur für uns, nicht im Protokoll</span></span><p>${esc(insp.intNote)}</p></section>` : ''}
+      ${takeDoorBox('dk-take')}
       <div class="print-stage"><div class="print-scale">${pages}</div></div>
     </main>`;
   fitPaper();
@@ -747,11 +749,12 @@ function renderView() {
           <span class="vw-t v-ok"><b>${st.ok}</b> o.B.</span><span class="vw-t v-b"><b>${st.b}</b> B.</span>
           ${tpl.states?.includes('nv') ? `<span class="vw-t v-nv"><b>${st.nv}</b> n.v.</span>` : ''}${st.open ? `<span class="vw-t"><b>${st.open}</b> leer</span>` : ''}
         </div>
-        <div class="vw-meta">${protoPill(insp)} ${isSigned(insp) ? '<span class="pill green">unterschrieben</span>' : '<span class="pill paper">nicht unterschrieben</span>'}${insp.kopie ? ` <span class="pill kopie">⧉ ${esc(kopieOf(insp))}</span>` : ''}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
+        <div class="vw-meta">${protoPill(insp)} ${isSigned(insp) ? '<span class="pill green">unterschrieben</span>' : '<span class="pill paper">nicht unterschrieben</span>'}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
           <span>${esc([insp.ort, insp.datum].filter(Boolean).join(', '))}</span>${planBtnInsp()}${insp.sig?.an?.name ? `<span class="muted">Prüfer: ${esc(insp.sig.an.name)}</span>` : ''}</div>
       </section>
       ${insp.remarks ? P('Bemerkungen / Festgestellte Mängel', `<p class="vw-rem">${esc(insp.remarks).replace(/\n/g, '<br>')}</p>`) : ''}
       ${insp.doorChanges?.length ? `<div class="chg-box"><b>ⓘ ${tpl.kind === 'tuer' ? 'An der Tür' : 'Am Tor'} geändert:</b> ${insp.doorChanges.map(c => `${esc(c.field)} <s>${esc(c.from)}</s> → <b>${esc(c.to)}</b>`).join(', ')}</div>` : ''}
+      ${takeDoorBox()}
       ${P('Daten', `<div class="vw-grps">${groups || '<p class="muted">Keine Angaben</p>'}</div>`)}
       ${P('Prüfung', `<div class="vw-secs">${secs}</div>${off.length ? `<p class="muted small vw-off">Nicht vorhanden: ${off.map(x => esc(x.title)).join(' · ')}</p>` : ''}`)}
       ${P('Unterschriften', `<div class="vw-sigs">${sig('ag', 'Auftraggeber')}${sig('an', 'Auftragnehmer (Prüfer)')}</div>`)}
@@ -809,7 +812,6 @@ function renderHeader() {
             ${f.unit ? `<span class="unit">${esc(f.unit)}</span>` : ''}
           </span>
           ${g.scope === 'gate' && !f.perInspection ? chgNote(g.id, f.key) : ''}
-          ${g.id === tpl.unit.group && f.key === tpl.unit.nr && insp.nrNext && !vals[f.key] ? `<span class="chips nr-next"><button type="button" class="chip on" data-act="nrNext" data-h="${g.id}.${f.key}" data-v="${esc(insp.nrNext)}">＋ ${esc(insp.nrNext)}</button><span class="muted small nw">nach ${esc(insp.nrFrom || '')}</span></span>` : ''}
           ${f.suggest && !DESK && !doorLocked(g.id, f.key) ? `<span class="chips">${f.suggest.map(s => `<button type="button" class="chip" data-act="fill" data-h="${g.id}.${f.key}" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</span>` : ''}
         </label>`).join('')}
       ${!fold && g.id === tpl.unit.group && insp.gateId && insp.siteId ? `<label class="fld half"><span class="lbl">Etage</span>${etageSelect(ctxSite, ctxEtage, insp.gateId)}${planBtnInsp()}</label>` : ''}
@@ -824,10 +826,10 @@ function renderHeader() {
       ${insp.prev ? `<section class="card copy-last">
           <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b><br>Alle Häkchen, Angaben und Mängelbeschreibungen übernehmen und direkt ans Ende.</p>
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
-          ${kopieHint()}
         </section>
         <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.live !== false && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">Daten der ${esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.</p>` : '')}
       ${todoListCard()}
+      ${takeDoorBox()}
       <div id="dupWarn" class="dup-warn"></div>
       ${fromDoor ? `<button class="hint pair-line" data-act="${insp.gateId ? 'openDoor' : 'openSite'}" data-id="${insp.gateId || insp.siteId}"><span>Kunde und Objekt kommen von der ${esc(unitOf(insp).noun)}:</span> <b>${esc(pairLabel({ objekt: insp.header.objekt, kunde: insp.header.kunde }))}</b> <span class="link-ish">ändern ›</span></button>` : ''}
       ${groups}
@@ -879,7 +881,8 @@ async function checkDupes() {
     markNrField('twin');
     return;
   }
-  const g = await findKnownGate(insp, inspections);
+  // Ältere Protokolle tragen die Nummer von damals; dort nicht anbieten, sie an eine andere Tür zu hängen
+  const g = insp.live === false ? null : await findKnownGate(insp, inspections);
   box.innerHTML = g ? `<div class="dup-box info"><p><b>${esc(u.nrLabel)} ${esc(u.nr)} ist an diesem Objekt schon bekannt</b> (${esc(g.standort || '')}${g.lastInspected ? `, zuletzt geprüft ${esc(g.lastInspected)}` : ''}). Übernehmen, damit es keine doppelte ${esc(u.noun)} gibt. Die letzte Prüfung steht dann zum Vergleich bereit.</p>
     <div class="dup-acts"><button class="dup-b primary" data-act="linkGate" data-id="${g.id}">Als diese ${esc(u.noun)} übernehmen</button></div></div>` : '';
   markNrField(g ? 'known' : null);
@@ -889,8 +892,7 @@ async function linkGate(gid) {
   // die eben erst mit diesem Protokoll angelegte Tür ist dann überflüssig
   const old = insp.gateId && insp.gateId !== gid ? await db.get('gates', insp.gateId) : null;
   const allI = await db.all('inspections');
-  if (old?.createdFrom === insp.id && !allI.some(x => x.id !== insp.id && x.gateId === old.id && !x.kopie)) {
-    for (const x of kopienOf(old.id, allI)) await db.del('inspections', x.id);
+  if (old?.createdFrom === insp.id && !allI.some(x => x.id !== insp.id && x.gateId === old.id)) {
     await db.del('gates', old.id);
   }
   if (old) await repointTodos(old.id, gid);
@@ -1047,7 +1049,7 @@ function renderSection(sec) {
     </button>
     ${insp.prev && nothingYet ? `<section class="card copy-last">
       <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b></p>
-      <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>${kopieHint()}</section>` : ''}` : '';
+      <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button></section>` : ''}` : '';
   if (paint(`${topBar()}
     <main class="step">
       ${summary}
@@ -1225,7 +1227,7 @@ function renderFinish() {
           <label class="fld half"><span class="lbl">Ort</span><input class="field" data-f="ort" value="${esc(insp.ort)}"></label>
           <label class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
         </div>
-        <p class="muted small">${insp.prevDatum ? `Letztes Mal: Protokoll vom ${esc(insp.prevDatum)}${insp.prevKopie ? ` (⧉ kopiert von ${esc(insp.prevKopie)})` : ''}.` : 'Kein früheres Protokoll vor diesem Datum.'}</p>
+        <p class="muted small">${insp.prevDatum ? `Letztes Mal: Protokoll vom ${esc(insp.prevDatum)}.` : 'Kein früheres Protokoll vor diesem Datum.'}</p>
       </section>
 
       <section class="card sig-card ${isSigned(insp) ? 'signed' : ''}">
@@ -1247,7 +1249,7 @@ function renderFinish() {
         <label class="toggle"><input type="checkbox" id="rememberSig" ${settings.get('rememberSig', true) ? 'checked' : ''}><span>Name und Unterschrift für nächste Prüfungen merken</span></label>
       </section>
       <button class="big-btn" data-act="print">🖨 Protokoll ansehen / drucken / PDF</button>
-      <button class="big-btn ghost" data-act="duplicate" data-id="${insp.id}">⧉ ${esc(unitOf(insp).noun)} duplizieren (gleiche Häkchen)</button>
+      ${insp.gateId ? `<button class="big-btn ghost" data-act="duplicate" data-id="${insp.id}">⧉ ${esc(unitOf(insp).noun)} duplizieren</button>` : ''}
       <p class="disclaimer">${tpl.disclaimer.map(esc).join(' ')}</p>
       <button class="big-btn danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}">🗑 Dieses Protokoll löschen</button>
     </main>
@@ -1347,11 +1349,11 @@ async function upsertMasterData() {
   const h = insp.header, all = await db.all('inspections');
   let g = insp.gateId ? await db.get('gates', insp.gateId) : null;
   // Neue Tür mit einer Nummer, die es an diesem Objekt schon gibt: mit der vorhandenen verknüpfen statt doppelt anlegen
-  const fresh = !g || (g.createdFrom === insp.id && !all.some(x => x.id !== insp.id && x.gateId === g.id && isReal(x) && !x.kopie));
+  const fresh = !g || (g.createdFrom === insp.id && !all.some(x => x.id !== insp.id && x.gateId === g.id && isReal(x)));
   if (fresh) {
     const known = await findKnownGate(insp, all);
     if (known) {
-      if (g) { for (const x of kopienOf(g.id, all)) await db.del('inspections', x.id); await db.del('gates', g.id); await repointTodos(g.id, known.id); }
+      if (g) { await db.del('gates', g.id); await repointTodos(g.id, known.id); }
       g = known; insp.gateId = known.id;
     }
   }
@@ -1362,7 +1364,7 @@ async function upsertMasterData() {
   if (!g) { g = { id: insp.gateId ||= uid(), templateId: tpl.id, data: {} }; }
   const isNew = !g.siteId;
   // Gibt es schon ein jüngeres Protokoll dieser Tür? Dann nur Lücken füllen, nichts überschreiben.
-  const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && isReal(x) && !x.kopie && isBefore(insp, x));
+  const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && isReal(x) && isBefore(insp, x));
   // Ändert keine Werte der Tür, füllt dort nur leere Felder (ändern nur mit „→ An Tür übernehmen“)
   const changes = applyDoorData(g, doorData(insp), { fillOnly: true });
   if (!g.siteId) { g.siteId = insp.siteId; g.customerId = insp.customerId; }
@@ -1386,7 +1388,7 @@ async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
   return { gateId, datum, siteId: g.siteId, customerId: g.customerId, templateId: g.templateId,
     header: { kunde: strip(cust), objekt: strip(site), ...structuredClone(g.data || {}) }, gateBase: structuredClone(g.data || {}),
     secOn: g.secOn ? structuredClone(g.secOn) : last ? secOnFrom(TEMPLATES[g.templateId], last.answers) : null,
-    prev: last ? structuredClone(last.answers) : null, prevDatum: last?.datum || null, prevRemarks: last?.remarks || '', prevId: last?.id || null, prevKopie: last?.kopie?.label || null };
+    prev: last ? structuredClone(last.answers) : null, prevDatum: last?.datum || null, prevRemarks: last?.remarks || '', prevId: last?.id || null };
 }
 async function fromGate(gateId) { await newInspection(await prefillFromGate(gateId)); }
 async function nextGateSameSite() {
@@ -1604,9 +1606,8 @@ async function migrateTodos() {
   }
 }
 
-// Tür/Tor duplizieren: gleiche Häkchen und Angaben, aber Standort und Nummer leer,
-// damit die Kopie nicht versehentlich als dasselbe Element durchgeht. Notizen und Fotos gehören zum Original.
-// Die alten Daten der Tür kommen mit, aber als Kopie gekennzeichnet (copyHistory).
+// Tür/Tor duplizieren: eine ganz normale neue Tür mit allen Daten, Notizen, offenen 📌-Einträgen und allen Protokollen
+// (samt Fotos). Nichts daran ist als Kopie gekennzeichnet. Nur die Tür-Nr. zählt weiter, damit sie nicht doppelt ist.
 // Tür-Nr. weiterzählen: letzte Zahl um 1 erhöhen, führende Nullen bleiben (OG1-02 → OG1-03).
 // Ist die Nummer am Objekt schon vergeben, die nächste freie nehmen.
 function nextNr(nr, used) {
@@ -1620,75 +1621,85 @@ function nextNr(nr, used) {
   }
   return '';
 }
+// Ein Protokoll mit neuer Id kopieren, Fotos gleich mit (eigene Fotos, damit Löschen der einen Tür die andere nicht trifft)
+async function cloneProto(p, patch) {
+  const c = structuredClone(p);
+  delete c.updatedAt; delete c.kopie; delete c.prevKopie; delete c.copiedFrom; delete c.nrNext; delete c.nrFrom;
+  delete c.visitId; delete c.pairId; delete c.nachgetragen; delete c.fromVisit; delete c.order;
+  Object.assign(c, { id: uid(), ...patch });
+  for (const a of Object.values(c.answers || {})) {
+    if (!a.photos?.length) continue;
+    const ids = [];
+    for (const pid of a.photos) {
+      const ph = await db.get('photos', pid); if (!ph) continue;
+      const np = { ...ph, id: uid(), inspectionId: c.id }; delete np.createdAt; delete np.updatedAt;
+      await db.put('photos', np); ids.push(np.id);
+    }
+    a.photos = ids;
+  }
+  return c;
+}
 async function duplicateItem(id) {
   const src = await db.get('inspections', id);
   if (!src) return;
-  const t = TEMPLATES[src.templateId];
-  const header = structuredClone(src.header || {});
-  const u = t.unit;
-  if (header[u.group]) { delete header[u.group][u.standort]; delete header[u.group][u.nr]; }
-  const answers = {};
-  for (const [k, a] of Object.entries(src.answers || {})) {
-    const c = {};
-    if (a.s) c.s = a.s;
-    if (a.x !== undefined && a.x !== '') c.x = structuredClone(a.x);
-    if (Object.keys(c).length) answers[k] = c;
-  }
   const srcGate = src.gateId && await db.get('gates', src.gateId);
-  const rec = await newInspection({
-    templateId: src.templateId, header, customerId: src.customerId, siteId: src.siteId, gateId: null, etageId: srcGate?.etageId || null,
-    agName: src.sig?.ag?.name || '', secOn: src.secOn || null,
-  }, { open: false });
-  // Aus einem Termin heraus kopiert: die neue Tür kommt als Wartung in denselben Termin
-  const vid = ctxVid(src), cv = vid && await db.get('visits', vid);
-  if (cv && rec.gateId) {
-    const st = (await todosOf(cv.id)).find(x => x.gateId === src.gateId);
-    await addTodo(cv, { typ: 'wartung', gateId: rec.gateId, pairId: st?.pairId || null });
-    setCtx(rec.id, cv.id);
+  // Protokoll ohne Tür (kein Objekt): nur das Protokoll kopieren
+  if (!srcGate) {
+    const c = await cloneProto(src, {}); delete c.createdAt;
+    await db.put('inspections', c); buzz();
+    location.hash = `#/p/${c.id}/0`;
+    return;
   }
-  // Vorschlag für die Tür-Nr. (wird nicht eingetragen, nur als Knopf angeboten)
-  const srcNr = src.header?.[u.group]?.[u.nr];
+  return duplicateGate(srcGate.id, src.id);
+}
+async function duplicateGate(gateId, srcInspId = null) {
+  const srcGate = await db.get('gates', gateId); if (!srcGate) return;
+  const src = srcInspId ? await db.get('inspections', srcInspId) : null;
+  const t = TEMPLATES[srcGate.templateId] || TEMPLATE_TORE, u = t.unit;
+  const g = structuredClone(srcGate);
+  for (const k of ['createdAt', 'updatedAt', 'createdFrom', 'pos', 'log', 'lastInspectionId', 'lastInspected']) delete g[k];
+  g.id = uid();
+  g.todos = (srcGate.todos || []).filter(x => !x.done).map(x => ({ ...x, id: uid() }));
+  // Tür-Nr.: nächste freie am Objekt
+  const srcNr = srcGate.data?.[u.group]?.[u.nr];
   if (u.nr && srcNr) {
     const kind = t.kind, [gates, its] = await Promise.all([db.all('gates'), db.all('inspections')]);
-    const used = new Set([...gates.filter(g => g.siteId === src.siteId && gateKind(g) === kind).map(g => normNr(gateUnit(g).nr)),
-      ...its.filter(i => i.siteId === src.siteId && TEMPLATES[i.templateId]?.kind === kind).map(i => normNr(unitOf(i).nr))].filter(Boolean));
-    rec.nrNext = nextNr(srcNr, used); rec.nrFrom = srcNr;
+    const used = new Set([...gates.filter(x => x.siteId === srcGate.siteId && gateKind(x) === kind).map(x => normNr(gateUnit(x).nr)),
+      ...its.filter(i => i.siteId === srcGate.siteId && TEMPLATES[i.templateId]?.kind === kind).map(i => normNr(unitOf(i).nr))].filter(Boolean));
+    g.data[u.group][u.nr] = nextNr(srcNr, used);
   }
-  Object.assign(rec, { answers, angebot: !!src.angebot, ort: src.ort || '', copiedFrom: src.id, maxStep: t.sections.length, checked: Object.fromEntries(Object.entries(src.checked || {}).filter(([k]) => k !== 'head')) });
-  if (srcGate && rec.gateId) { await copyHistory(src, srcGate, rec); await refreshPrev(rec); }
-  const kopieN = rec.kopieN; delete rec.kopieN;
-  await db.put('inspections', rec);
-  buzz();
-  location.hash = `#/p/${rec.id}/0`;
-  const hist = kopieN ? ` ${kopieN} alte ${kopieN === 1 ? 'Protokoll' : 'Protokolle'} als Kopie mitgenommen.` : '';
-  setTimeout(() => snack((rec.nrNext ? `Kopie angelegt. Bitte Standort eintragen. ${u.nrLabel}: Vorschlag ${rec.nrNext} antippen.` : `Kopie angelegt. Bitte Standort${u.nr ? ' und ' + u.nrLabel : ''} eintragen.`) + hist), 250);
-}
-
-// Alte Daten der Tür mit in die Kopie nehmen: ihre Protokolle (damit „letztes Mal“ da ist)
-// und die offenen 📌-Einträge. Alles bekommt den Vermerk „Kopie von …“ (Protokolle: kopie = { gateId, inspId, label, datum }).
-// Fotos bleiben beim Original. Solange die neue Tür nur aus der Kopie besteht, verschwinden die Kopien mit ihr.
-const kopieHint = () => insp?.prevKopie ? `<p class="kopie-hint">⧉ „Letztes Mal“ ist kopiert von ${esc(insp.prevKopie)}, nicht an dieser ${esc(unitOf(insp).noun)} geprüft.</p>` : '';
-const kopieOf = (i) => i?.kopie ? `Kopie von ${i.kopie.label}` : '';
-async function copyHistory(src, srcGate, rec) {
-  const su = unitOf(src);
-  const label = [su.nr && `${su.nrLabel} ${su.nr}`, su.standort].filter(Boolean).join(', ') || `${su.noun} ohne Standort`;
-  const base = { gateId: srcGate.id, label, datum: todayDE() };
-  const protos = protosOf(srcGate.id, await db.all('inspections')).filter(p => p.id !== src.id);
+  await saveGate(g);
+  // Alle Protokolle der Tür mitnehmen (Datum und Reihenfolge bleiben)
+  const protos = (await db.all('inspections')).filter(p => p.gateId === srcGate.id);
+  const idMap = new Map(protos.map(p => [p.id, uid()]));
+  let copyOfSrc = null;
   for (const p of protos) {
-    const c = structuredClone(p);
-    delete c.createdAt; delete c.updatedAt;
-    for (const a of Object.values(c.answers || {})) delete a.photos;
-    delete c.visitId; delete c.pairId; delete c.nachgetragen; delete c.fromVisit; delete c.order;
-    Object.assign(c, { id: uid(), gateId: rec.gateId, siteId: rec.siteId, customerId: rec.customerId, kopie: p.kopie ? { ...p.kopie, datum: base.datum } : { ...base, inspId: p.id } });
+    const c = await cloneProto(p, { id: idMap.get(p.id), gateId: g.id, siteId: g.siteId, customerId: g.customerId });
+    if (c.prevId) c.prevId = idMap.get(c.prevId) || null;
+    // Werte, die nur von der alten Tür kamen, folgen ab jetzt der neuen Tür (nur das neueste Protokoll folgt ohnehin)
+    c.own ||= {}; c.gateBase ||= {};
+    for (const [gid, f] of doorFields(t)) {
+      const v = c.header?.[gid]?.[f.key], sv = srcGate.data?.[gid]?.[f.key], k = ownKey(gid, f.key);
+      if (!c.ownInit ? (!blank(v) && v !== sv && v !== c.gateBase[gid]?.[f.key]) : c.own[k] && v !== sv) c.own[k] = true; else delete c.own[k];
+      (c.gateBase[gid] ||= {})[f.key] = g.data?.[gid]?.[f.key] ?? '';
+    }
+    c.ownInit = true;
     await db.put('inspections', c);
+    if (p.id === src?.id) copyOfSrc = c;
   }
-  const todos = (srcGate.todos || []).filter(t => !t.done).map(t => ({ ...t, id: uid(), src: `${t.src || ''} · kopiert von ${label}`.replace(/^ · /, '') }));
-  const g = await db.get('gates', rec.gateId);
-  if (g && todos.length) { g.todos = [...(g.todos || []), ...todos]; await saveGate(g); }
-  rec.kopieN = protos.length;
+  await saveGate(g, { last: true });
+  // Aus einem Termin heraus: die neue Tür kommt als Wartung in denselben Termin
+  const vid = src ? ctxVid(src) : (/^#\/t\//.test(location.hash) && visit?.id), cv = vid && await db.get('visits', vid);
+  if (cv) {
+    const st = (await todosOf(cv.id)).find(x => x.gateId === srcGate.id);
+    await addTodo(cv, { typ: 'wartung', gateId: g.id, pairId: st?.pairId || null });
+    if (copyOfSrc) setCtx(copyOfSrc.id, cv.id);
+  }
+  buzz();
+  location.hash = `#/d/${g.id}`;
+  const n = protos.length;
+  setTimeout(() => snack(`${u.noun} dupliziert${n ? ` mit ${n} ${n === 1 ? 'Protokoll' : 'Protokollen'}` : ''}.`), 250);
 }
-// Kopierte Protokolle einer Tür (für das Wegräumen einer Tür, die nur aus einer Kopie besteht)
-const kopienOf = (gid, all) => all.filter(x => x.gateId === gid && x.kopie);
 
 // ---------- Löschen ----------
 // Was mitgelöscht wird: Kunde -> seine Objekte, Türen/Tore, Termine, Protokolle; Objekt -> seine Türen/Tore, Termine,
@@ -1751,7 +1762,6 @@ async function deletePlan(kind, id) {
   for (const g of gates) if (g.createdFrom && I.has(g.createdFrom) && !p.gates.includes(g.id) && !inspections.some(i => i.gateId === g.id && !I.has(i.id))
     && (kind !== 'inspection' || gateIsEmpty(g))) {
     p.gates.push(g.id);
-    p.inspections.push(...kopienOf(g.id, inspections).filter(i => !I.has(i.id)).map(i => i.id));
     for (const t of todos) if (t.gateId === g.id && !p.aufgaben.includes(t.id)) p.aufgaben.push(t.id);
   }
   if (kind === 'pair') return p;
@@ -2097,7 +2107,7 @@ async function openMenu(forWhat, id) {
     const g = await db.get('gates', id); if (!g) return;
     title = g.standort || g.label || 'Tür / Tor';
     const gst = await db.get('sites', g.siteId);
-    rows = [...(/^#\/d\//.test(location.hash) ? [] : [go(`#/d/${g.id}`, '🚪 Öffnen')]), ...(floorsOf(gst).some(f => f.map) ? [btn('planFor', g.id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []), btn('moveDoorsAsk', g.id, '⇄ Kunde ändern'), del('gate', g.id, `${gateUnit(g).noun} löschen`)];
+    rows = [...(/^#\/d\//.test(location.hash) ? [] : [go(`#/d/${g.id}`, '🚪 Öffnen')]), ...(floorsOf(gst).some(f => f.map) ? [btn('planFor', g.id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []), btn('moveDoorsAsk', g.id, '⇄ Kunde ändern'), btn('dupGate', g.id, `⧉ ${gateUnit(g).noun} duplizieren`), del('gate', g.id, `${gateUnit(g).noun} löschen`)];
   } else if (forWhat === 'vdoor') {
     // Tür in einem Termin
     const g = await db.get('gates', id); if (!g || !visit) return;
@@ -2110,7 +2120,7 @@ async function openMenu(forWhat, id) {
       ...(p ? [btn('vNewProto', id, '📄 Neues Protokoll anlegen')] : []),
       go(`#/d/${id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`),
       ...(floorsOf(await db.get('sites', g.siteId)).some(f => f.map) ? [btn('planFor', id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
-      ...(p ? [btn('dupInVisit', p.id, '⧉ Kopie anlegen (gleiche Häkchen)'), go(`#/druck/${p.id}`, `🖨 Neuestes Protokoll drucken (${esc(p.datum || 'ohne Datum')})`)] : []),
+      ...(p ? [btn('dupInVisit', p.id, `⧉ ${u.noun} duplizieren`), go(`#/druck/${p.id}`, `🖨 Neuestes Protokoll drucken (${esc(p.datum || 'ohne Datum')})`)] : []),
       del('vdoor', `${visit.id}:${id}`, 'Aus diesem Termin entfernen'),
       del('gate', id, `${u.noun} löschen (aus dem Register)`),
     ];
@@ -2128,7 +2138,7 @@ async function openMenu(forWhat, id) {
       ...(forWhat === 'item' ? [go(`#/p/${i.id}/0`, '✎ Daten bearbeiten')] : [go(`#/p/${i.id}/0`, '✎ Stammdaten')]),
       ...(gate ? [go(`#/d/${gate.id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
-      btn('duplicate', i.id, `⧉ Kopie anlegen (gleiche Häkchen)`),
+      ...(gate ? [btn('duplicate', i.id, `⧉ ${u.noun} duplizieren`)] : []),
       go(`#/druck/${i.id}`, '🖨 Drucken / PDF'),
       del('inspection', i.id, 'Protokoll löschen'),
       ...(gate ? [del('gate', gate.id, `${u.noun} löschen (aus dem Register)`)] : []),
@@ -2723,13 +2733,13 @@ function doorData(i) {
 }
 const protoAt = (i) => String(i?.finishedAt || i?.createdAt || '');
 const protoSort = (a, b) => dateKey(b.datum).localeCompare(dateKey(a.datum)) || protoAt(b).localeCompare(protoAt(a));
-// Etwas eingetragen? (Häkchen, Bemerkungen, Unterschrift; alte abgeschlossene Protokolle und Kopien zählen immer)
-const isReal = (i) => !!(i && (i.kopie || i.status === 'done' || i.status === 'wartet' || isSigned(i) || (i.remarks || '').trim() || Object.values(i.answers || {}).some(a => a.s)));
+// Etwas eingetragen? (Häkchen, Bemerkungen, Unterschrift; alte abgeschlossene Protokolle zählen immer)
+const isReal = (i) => !!(i && (i.status === 'done' || i.status === 'wartet' || isSigned(i) || (i.remarks || '').trim() || Object.values(i.answers || {}).some(a => a.s)));
 const protosOf = (gid, inspections) => inspections.filter(i => i.gateId === gid && isReal(i)).sort(protoSort);
 // Offene Prüfpunkte (ohne o.B./B./n.v.) in den eingeschalteten Abschnitten
 function openCount(i) { const t = TEMPLATES[i.templateId] || TEMPLATE_TORE; return t.sections.filter(x => !secOff(x, i)).flatMap(x => x.items).filter(isCheck).filter(it => !i.answers?.[it.id]?.s).length; }
 // Folgt das Protokoll der Tür? Nur das neueste einer Tür; ältere behalten ihre Werte von damals.
-async function isLive(i) { return !i.gateId || !(await db.all('inspections')).some(x => x.id !== i.id && x.gateId === i.gateId && !x.kopie && isBefore(i, x)); }
+async function isLive(i) { return !i.gateId || !(await db.all('inspections')).some(x => x.id !== i.id && x.gateId === i.gateId && isBefore(i, x)); }
 const isSigned = (i) => !!(i?.sig?.ag?.img || i?.sig?.ag?.paper || i?.legacyDone);
 // Umstellung (v77): alte Papierprotokolle werden normale Protokolle, „Auf Papier unterschrieben“.
 // Was vorher schon abgeschlossen war, bleibt abgeschlossen, auch ohne Unterschrift. Läuft beim Start und nach dem Einspielen; doppelt schadet nicht.
@@ -2746,6 +2756,20 @@ async function migrateSigned() {
   }
   for (const g of await db.all('gates')) if (touched.has(g.id) || 'lastPaper' in g) await saveGate(g, { last: true });
 }
+// Umstellung (v101): Kopierte Türen sind ganz normale Türen. Alte Vermerke „Kopie von …“ an Protokollen und
+// „kopiert von …“ an 📌-Einträgen entfernen. Doppelt laufen schadet nicht.
+async function migrateKopie() {
+  for (const i of await db.all('inspections')) {
+    if (!('kopie' in i || 'prevKopie' in i || 'copiedFrom' in i || 'nrNext' in i || 'nrFrom' in i)) continue;
+    for (const k of ['kopie', 'prevKopie', 'copiedFrom', 'nrNext', 'nrFrom']) delete i[k];
+    await db.put('inspections', i);
+  }
+  for (const g of await db.all('gates')) {
+    if (!(g.todos || []).some(t => /kopiert von /.test(t.src || ''))) continue;
+    g.todos = g.todos.map(t => ({ ...t, src: (t.src || '').replace(/\s*·?\s*kopiert von .*$/, '') }));
+    await db.put('gates', g);
+  }
+}
 // Liegt Protokoll x vor ref? Nach dem Datum der Prüfung, am selben Tag nach dem Zeitpunkt des Abschlusses.
 function isBefore(x, ref) {
   const a = dateKey(x.datum), b = dateKey(ref.datum);
@@ -2760,7 +2784,7 @@ const changeText = (list) => list.map(c => `${c.field} ${c.from} → ${c.to}`).j
 
 // Tür speichern; Anzeige- und Suchtext neu berechnen, bei last: true auch „zuletzt geprüft“
 async function saveGate(g, { last = false } = {}) {
-  if (last) { const lp = protosOf(g.id, await db.all('inspections')).find(i => !i.kopie); g.lastInspectionId = lp?.id || null; g.lastInspected = lp?.datum || ''; delete g.lastPaper; }
+  if (last) { const lp = protosOf(g.id, await db.all('inspections'))[0]; g.lastInspectionId = lp?.id || null; g.lastInspected = lp?.datum || ''; delete g.lastPaper; }
   const site = (g.siteId && await db.get('sites', g.siteId)) || {}, cust = (g.customerId && await db.get('customers', g.customerId)) || {};
   const u = gateUnit(g);
   Object.assign(g, {
@@ -2833,7 +2857,7 @@ async function refreshPrev(i) {
   const lp = await latestProto(i.gateId, i.id, i);
   if ((lp?.id || null) === (i.prevId || null) && (lp || !i.prev)) return false;
   const old = i.prev || {};
-  Object.assign(i, { prev: lp ? structuredClone(lp.answers || {}) : null, prevDatum: lp?.datum || null, prevRemarks: lp?.remarks || '', prevId: lp?.id || null, prevKopie: lp?.kopie?.label || null });
+  Object.assign(i, { prev: lp ? structuredClone(lp.answers || {}) : null, prevDatum: lp?.datum || null, prevRemarks: lp?.remarks || '', prevId: lp?.id || null });
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   for (const id of new Set([...Object.keys(old), ...Object.keys(i.prev || {})])) {
     const a = i.answers[id], ox = old[id]?.x, nx = i.prev?.[id]?.x;
@@ -2909,6 +2933,36 @@ async function doorTakeProto(iid, gateId) {
   { for (const c of d) { (i.gateBase ||= {})[c.gid] ||= {}; i.gateBase[c.gid][c.key] = c.to; delete i.own?.[ownKey(c.gid, c.key)]; } await db.put('inspections', i); }
   await saveGate(g); buzz();
   const y = scrollY; await renderDoor(g.id); window.scrollTo(0, y);
+  snack(`Übernommen: ${changeText(d)}.`);
+}
+// Ältere Protokolle behalten die Türdaten von damals. Hat die Tür inzwischen andere Daten (z. B. nach dem Duplizieren
+// geändert), gleicht „Türdaten übernehmen“ das Protokoll an. Leere Felder der Tür überschreiben nichts.
+let doorNow = null;
+function oldDoorDiffs() {
+  if (!insp || insp.live !== false || !doorNow || doorNow.id !== insp.gateId) return [];
+  const out = [];
+  for (const [gid, f] of doorFields(tpl)) {
+    const dv = doorNow.data?.[gid]?.[f.key], pv = insp.header?.[gid]?.[f.key];
+    if (!blank(dv) && dv !== pv) out.push({ gid, key: f.key, field: f.label, from: blank(pv) ? '(leer)' : pv, to: dv });
+  }
+  return out;
+}
+function takeDoorBox(cls = '') {
+  const d = oldDoorDiffs(); if (!d.length) return '';
+  const n = tpl.kind === 'tuer' ? 'Tür' : 'Tor';
+  return `<div class="chg-box take-door ${cls}"><b>ⓘ ${tpl.kind === 'tuer' ? 'Die Tür' : 'Das Tor'} hat jetzt andere Daten:</b> ${d.map(c => `${esc(c.field)} <s>${esc(c.from)}</s> → <b>${esc(c.to)}</b>`).join(', ')}
+    <button class="tb-btn sm primary" data-act="takeDoor">${n}daten übernehmen</button></div>`;
+}
+async function takeDoor() {
+  const d = oldDoorDiffs(); if (!d.length) return;
+  for (const c of d) {
+    (insp.header[c.gid] ||= {})[c.key] = c.to;
+    ((insp.gateBase ||= {})[c.gid] ||= {})[c.key] = c.to;
+    delete insp.own?.[ownKey(c.gid, c.key)];
+  }
+  await saveNow(); buzz();
+  if (viewMode) renderView(); else renderStepKeepScroll();
+  refreshChrome();
   snack(`Übernommen: ${changeText(d)}.`);
 }
 function updChgNote(gid, key) { const el = document.getElementById(`cn-${gid}-${key}`); if (el) el.outerHTML = chgNote(gid, key); }
@@ -3435,7 +3489,7 @@ async function renderDoor(id) {
     return `<a class="link" href="#/t/${v.id}">${esc(v.datum || 'ohne Datum')}</a>${ok ? ' ✓' : ''}`; }).join(' · ')}</p>` : '';
   const protoRow = (i) => {
     const [cls, label] = itemState(i);
-    const src = i.kopie ? `<span class="pill kopie" title="Beim Kopieren mitgenommen am ${esc(i.kopie.datum || '')}">⧉ ${esc(kopieOf(i))}</span>` : i.sig?.ag?.paper ? 'auf Papier unterschrieben' : '';
+    const src = i.sig?.ag?.paper ? 'auf Papier unterschrieben' : '';
     const act = `data-act="open" data-id="${i.id}"`;
     return DESK ? `<tr class="dt-click" ${act}><td class="nw"><b>${esc(i.datum || '–')}</b></td><td>${src}</td><td>${esc(i.header?.kunde?.name || '')}</td>
         <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></td><td class="muted">${esc((i.remarks || '').split('\n')[0].slice(0, 80))}</td></tr>`
@@ -3468,7 +3522,8 @@ async function renderDoor(id) {
       ${panel(`Protokolle <span class="muted small">${protos.length}</span><button class="mini-link push-r" data-act="fromGate" data-id="${g.id}" title="Neues Protokoll für diese ${esc(u.noun)}. Für ein früheres (z. B. vom Papier) einfach dessen Datum eintragen.">＋ Protokoll</button>`, vLine + (protos.length ? (DESK ? `<table class="dt"><thead><tr><th>Datum</th><th>Herkunft</th><th>Kunde</th><th>Ergebnis</th><th>Bemerkungen</th></tr></thead><tbody>${protos.map(protoRow).join('')}</tbody></table>` : protos.map(protoRow).join(''))
         : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Ein früheres Protokoll vom Papier: „＋ Protokoll“, dessen Datum eintragen und ausfüllen. Danach ist es beim nächsten Mal „letztes Mal“.</p>`))}
       ${(() => {
-        const lp = protos.filter(i => !i.kopie).sort(protoSort)[0], d = lp ? protoDiffs(g, lp) : [];
+        // Nur Werte, die im Protokoll selbst geändert wurden (✎); gesperrte Felder folgen ohnehin der Tür
+        const lp = protos.filter(isReal)[0], d = lp ? protoDiffs(g, lp).filter(c => !lp.ownInit || lp.own?.[ownKey(c.gid, c.key)]) : [];
         return d.length ? `<div class="chg-box door-take"><b>ⓘ Protokoll vom ${esc(lp.datum || '–')} weicht ab:</b> ${d.map(c => `${esc(c.field)} <s>${esc(c.from)}</s> → <b>${esc(c.to)}</b>`).join(', ')}
           <button class="tb-btn sm primary" data-act="doorTakeProto" data-id="${lp.id}" data-gid="${g.id}">Übernehmen</button></div>` : '';
       })()}
@@ -3934,7 +3989,7 @@ async function planLoad(sid) {
 function pinStatus(g) {
   const it = PS.inV.get(g.id); if (it) return itemState(it)[0];
   const ps = PS.protos.get(g.id) || [];
-  const d = ps.filter(i => isReal(i) && !i.kopie).sort(protoSort)[0];
+  const d = ps.filter(i => isReal(i)).sort(protoSort)[0];
   return !d ? 'nie' : hasDefects(d) ? 'maengel' : openCount(d) && Object.values(d.answers || {}).some(a => a.s) ? 'arbeit' : 'fertig';
 }
 const PIN_ST = { offen: 'offen', arbeit: 'in Arbeit', fertig: 'ohne Mängel', maengel: 'mit Mängeln', nie: 'noch nie geprüft' };
@@ -4635,6 +4690,7 @@ document.addEventListener('click', async (e) => {
     case 'doorReset': return doorReset(b.dataset.h);
     case 'doorPush': return doorPush(b.dataset.h);
     case 'doorPushAll': return doorPush(null);
+    case 'takeDoor': return takeDoor();
     case 'doorTakeProto': return doorTakeProto(b.dataset.id, b.dataset.gid);
     case 'todoAdd': return todoAddSheet(b.dataset.ref, b.dataset.label, b.dataset.gid || null);
     case 'todoSave': return todoSave(b);
@@ -4659,11 +4715,6 @@ document.addEventListener('click', async (e) => {
       saveNow(); return rerenderRow(b.dataset.id);
     }
     case 'undo': { const f = undoState; undoState = null; clearTimeout(undoTimer); return f?.(); }
-    case 'nrNext': {
-      const inp = document.querySelector(`input[data-h="${b.dataset.h}"]`); if (!inp) return;
-      inp.value = b.dataset.v; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
-      b.closest('.nr-next')?.remove(); buzz(); return;
-    }
     case 'fill': {
       const [g, k] = b.dataset.h.split('.');
       (insp.header[g] ||= {})[k] = b.dataset.v;
@@ -4861,6 +4912,7 @@ document.addEventListener('click', async (e) => {
     case 'printBack': return (location.hash = b.dataset.href || '#/');
     case 'doPrint': return window.print();
     case 'nextGate': return nextGateSameSite();
+    case 'dupGate': { closeJump(); return duplicateGate(b.dataset.id); }
     case 'duplicate': { closeJump(); if (insp) await saveNow(); return duplicateItem(b.dataset.id); }
   }
 });
@@ -5250,7 +5302,7 @@ async function confirmRestore() {
     const mm = await mergeMemory();
     const r = await restoreAll(data);
     await reconcileMerges(mm);
-    await migrateSigned(); await migrateTodos();
+    await migrateSigned(); await migrateKopie(); await migrateTodos();
     insp = null; tpl = null; visit = null;
     buzz([20, 40, 20]);
     if (location.hash === '#/' || !location.hash) await route(); else location.hash = '#/';
@@ -5283,7 +5335,7 @@ async function receiveFile(file) {
     const mm = await mergeMemory();
     const r = await importFile(file);
     await reconcileMerges(mm);
-    await migrateSigned(); await migrateTodos();
+    await migrateSigned(); await migrateKopie(); await migrateTodos();
     insp = null; tpl = null;
     const parts = [];
     if (r.isNew) parts.push('Neuer Termin übernommen.');
@@ -5343,7 +5395,7 @@ async function showVersion() {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
   showVersion();
-  try { await migrateSigned(); await migrateTodos(); } catch (e) { console.warn('Umstellung', e); }
+  try { await migrateSigned(); await migrateKopie(); await migrateTodos(); } catch (e) { console.warn('Umstellung', e); }
   // Nach Unterbrechung direkt dort weitermachen, wo man war (innerhalb von 12 Stunden)
   const last = settings.get('last', null);
   if ((!location.hash || location.hash === '#/') && last && Date.now() - last.at < 12 * 3600e3) {

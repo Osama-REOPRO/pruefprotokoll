@@ -1,5 +1,5 @@
 // Druckansicht: "Abnahme- / Inbetriebnahme- & Prüfprotokoll" für Türen, wie das Papierformular.
-import { esc, box, mini, ink, pnote, printDefectLines, shadeRows, kopieLine } from './print-tore.js';
+import { esc, box, mini, ink, pnote, printDefectLines, shadeRows } from './print-tore.js';
 
 const SIG_AND_HEAD = {
   head: (title, angebot) => `
@@ -74,7 +74,6 @@ export function printTuer(insp, tpl, photos = []) {
   const page1 = `
   <section class="ppage ptuer">
     ${SIG_AND_HEAD.head(tpl.title, insp.angebot)}
-    ${kopieLine(insp)}
     <table class="paddr">
       <tr><td><b>Objekt:</b> ${objLines[0] ? ink(objLines[0]) : ''}</td><td><b>Kunde:</b> ${kundeLines[0] ? ink(kundeLines[0]) : ''}</td></tr>
       ${[1, 2, 3].map(i => `<tr><td>${objLines[i] ? ink(objLines[i]) : ''}</td><td>${kundeLines[i] ? ink(kundeLines[i]) : ''}</td></tr>`).join('')}
