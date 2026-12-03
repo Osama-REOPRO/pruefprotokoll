@@ -615,7 +615,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     secOn: structuredClone(prefill.secOn || defaultSecOn(tplNew)),
     answers, remarks: '', angebot: false, ort: '', datum: prefill.datum ?? todayDE(),
     sig: { ag: { name: prefill.agName || '', img: null, absent: false }, an: { name: settings.get('techName', ''), img: null } },
-    lastStep: startStep,
+    lastStep: startStep, own: {}, ownInit: true,
   };
   // Neue Tür / neues Tor: sofort als eigener Datensatz im Register anlegen (nicht erst beim Abschließen)
   if (!rec.gateId && rec.siteId) {
@@ -796,21 +796,21 @@ function renderHeader() {
       <div class="grid">
       ${g.fields.filter(f => !f.showIf || vals[f.showIf[0]] === f.showIf[1]).map(f => f.type === 'choice' ? `
         <div class="fld">
-          <span class="lbl">${esc(f.label)}${pinBtn(`h:${g.id}.${f.key}`, f.label)}</span>
-          <span class="chips opt">${f.options.map(o => `<button type="button" class="chip ${vals[f.key] === o ? 'on' : ''}" data-act="hchoice" data-h="${g.id}.${f.key}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</span>
+          <span class="lbl">${esc(f.label)}${pinBtn(`h:${g.id}.${f.key}`, f.label)}${unlockBtn(g.id, f.key)}</span>
+          <span class="chips opt ${doorLocked(g.id, f.key) ? 'locked' : ''}">${f.options.map(o => `<button type="button" class="chip ${vals[f.key] === o ? 'on' : ''}" data-act="hchoice" data-h="${g.id}.${f.key}" data-v="${esc(o)}" ${doorLocked(g.id, f.key) ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</span>
           ${g.scope === 'gate' && !f.perInspection ? chgNote(g.id, f.key) : ''}
         </div>` : `
         <label class="fld ${f.half ? 'half' : ''}">
-          <span class="lbl">${esc(f.label)}${f.required ? ' <i class="req">*</i>' : ''}${pinBtn(`h:${g.id}.${f.key}`, f.label)}</span>
+          <span class="lbl">${esc(f.label)}${f.required ? ' <i class="req">*</i>' : ''}${pinBtn(`h:${g.id}.${f.key}`, f.label)}${unlockBtn(g.id, f.key)}</span>
           <span class="inwrap">
-            <input class="field" data-h="${g.id}.${f.key}" value="${esc(vals[f.key])}"
+            <input class="field ${doorLocked(g.id, f.key) ? 'locked' : ''}" data-h="${g.id}.${f.key}" value="${esc(vals[f.key])}" ${doorLocked(g.id, f.key) ? 'readonly tabindex="-1"' : ''}
               ${f.inputmode ? `inputmode="${f.inputmode}"` : ''} enterkeyhint="next" autocomplete="off"
               ${f.hint ? `placeholder="${esc(f.hint)}"` : ''} ${learnable(g, f, tpl) ? `data-learn="${g.id}.${f.key}"` : ''}>
             ${f.unit ? `<span class="unit">${esc(f.unit)}</span>` : ''}
           </span>
           ${g.scope === 'gate' && !f.perInspection ? chgNote(g.id, f.key) : ''}
           ${g.id === tpl.unit.group && f.key === tpl.unit.nr && insp.nrNext && !vals[f.key] ? `<span class="chips nr-next"><button type="button" class="chip on" data-act="nrNext" data-h="${g.id}.${f.key}" data-v="${esc(insp.nrNext)}">＋ ${esc(insp.nrNext)}</button><span class="muted small nw">nach ${esc(insp.nrFrom || '')}</span></span>` : ''}
-          ${f.suggest && !DESK ? `<span class="chips">${f.suggest.map(s => `<button type="button" class="chip" data-act="fill" data-h="${g.id}.${f.key}" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</span>` : ''}
+          ${f.suggest && !DESK && !doorLocked(g.id, f.key) ? `<span class="chips">${f.suggest.map(s => `<button type="button" class="chip" data-act="fill" data-h="${g.id}.${f.key}" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</span>` : ''}
         </label>`).join('')}
       ${g.id === tpl.unit.group && insp.gateId && insp.siteId ? `<label class="fld half"><span class="lbl">Etage</span>${etageSelect(ctxSite, ctxEtage, insp.gateId)}${planBtnInsp()}</label>` : ''}
       </div>
@@ -1201,6 +1201,11 @@ function renderFinish() {
 
       </section>
 
+      ${(() => {
+        const d = insp.status === 'done' ? [] : doorFields(tpl).filter(([gid, f]) => doorDiffers(gid, f.key));
+        return d.length ? `<section class="card chg-box"><b>ⓘ Weicht ${anDer(tpl.kind).replace(/^an der/, 'von der').replace(/^am/, 'vom')} ab:</b> ${d.map(([gid, f]) => `${esc(f.label)} <s>${esc(insp.gateBase?.[gid]?.[f.key] || '(leer)')}</s> → <b>${esc(insp.header[gid]?.[f.key] || '(leer)')}</b>`).join(', ')}
+          <button class="tb-btn sm primary" data-act="doorPushAll">→ Alle an ${tpl.kind === 'tuer' ? 'Tür' : 'Tor'} übernehmen</button></section>` : '';
+      })()}
       <section class="card">
         <h2>Bemerkungen / Festgestellte Mängel</h2>
         <textarea class="field" rows="3" data-f="remarks" placeholder="${defects.length ? 'Bemerkungen für das Protokoll' : 'z. B. Ohne Mängel'}">${esc(insp.remarks)}</textarea>
@@ -1391,7 +1396,8 @@ async function upsertMasterData() {
   const isNew = !g.siteId;
   // Gibt es schon ein jüngeres Protokoll dieser Tür? Dann nur Lücken füllen, nichts überschreiben.
   const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && x.status === 'done' && !x.kopie && dateKey(x.datum) > dateKey(insp.datum));
-  const changes = applyDoorData(g, doorData(insp), { fillOnly: newer });
+  // Abschließen ändert keine Werte der Tür, es füllt dort nur leere Felder (ändern nur mit „→ An Tür übernehmen“)
+  const changes = applyDoorData(g, doorData(insp), { fillOnly: true });
   if (!newer && g.customerId && insp.customerId && g.customerId !== insp.customerId) {
     changes.push({ field: 'Kunde', from: (await db.get('customers', g.customerId))?.name || '–', to: h.kunde?.name || '–' });
   }
@@ -1399,7 +1405,7 @@ async function upsertMasterData() {
   g.templateId ||= tpl.id;
   delete g.createdFrom;
   insp.freshGate = false;
-  insp.doorChanges = isNew ? [] : changes;
+  insp.doorChanges = isNew ? (insp.doorChanges || []) : [...(insp.doorChanges || []), ...changes];
   if (!isNew) logDoor(g, changes, `Prüfung vom ${insp.datum}`);
   await saveNow();
   await saveGate(g, { last: true });
@@ -2807,10 +2813,21 @@ async function refreshFromDoor(i) {
     if (x.always || g.secOn[x.id] === undefined) continue;
     if (!x.items.some(it => i.answers[it.id])) i.secOn[x.id] = g.secOn[x.id];
   }
+  // Umstellung: Felder, die in diesem Protokoll schon von Hand anders eingetragen wurden, bleiben freigegeben
+  if (!i.ownInit) {
+    i.own ||= {};
+    for (const [gid, f] of doorFields(TEMPLATES[i.templateId])) {
+      const v = i.header[gid]?.[f.key];
+      if (!blank(v) && v !== i.gateBase[gid]?.[f.key]) i.own[ownKey(gid, f.key)] = true;
+    }
+    i.ownInit = true;
+  }
+  // Gesperrte Felder zeigen immer den aktuellen Stand der Tür
   for (const [gid, f] of doorFields(TEMPLATES[i.templateId])) {
-    const gv = g.data?.[gid]?.[f.key]; if (blank(gv)) continue;
-    if (blank(i.header[gid]?.[f.key])) (i.header[gid] ||= {})[f.key] = gv;
-    if (blank(i.gateBase[gid]?.[f.key])) (i.gateBase[gid] ||= {})[f.key] = gv;
+    const gv = g.data?.[gid]?.[f.key];
+    (i.gateBase[gid] ||= {})[f.key] = blank(gv) ? '' : gv;
+    if (i.own?.[ownKey(gid, f.key)]) continue;
+    if (!blank(gv)) (i.header[gid] ||= {})[f.key] = gv;
   }
   await refreshPrev(i);
 }
@@ -2831,12 +2848,73 @@ async function refreshPrev(i) {
   }
   return true;
 }
-// Hinweis unter einem Türfeld, wenn der Wert vor Ort vom gespeicherten abweicht
+// Türdaten im offenen Protokoll: Die Werte kommen von der Tür und sind gesperrt (grau).
+// ✎ gibt ein Feld für dieses Protokoll frei (insp.own). Weicht es dann von der Tür ab: ↺ zurück auf den Türwert,
+// „→ An Tür“ schreibt den Wert in die Tür. Nur dieser Knopf ändert die Tür, Abschließen füllt dort nur leere Felder.
+const ownKey = (gid, key) => `${gid}.${key}`;
+const doorLocked = (gid, key) => !!insp && insp.status !== 'done' && !!insp.gateId && !insp.freshGate
+  && !insp.own?.[ownKey(gid, key)] && !blank(insp.gateBase?.[gid]?.[key]);
+function doorDiffers(gid, key) {
+  if (!insp || insp.status === 'done' || !insp.gateId || insp.freshGate) return false;
+  const b = insp.gateBase?.[gid]?.[key], v = insp.header[gid]?.[key];
+  return !blank(v) && v !== b || (!blank(b) && blank(v) && !!insp.own?.[ownKey(gid, key)]);
+}
+const unlockBtn = (gid, key) => doorLocked(gid, key) ? `<button type="button" class="unlock-btn" data-act="doorUnlock" data-h="${gid}.${key}" title="Kommt ${tpl.kind === 'tuer' ? 'von der Tür' : 'vom Tor'}. Antippen, um es in diesem Protokoll zu ändern." aria-label="Ändern">✎</button>` : '';
 function chgNote(gid, key) {
-  if (insp.status === 'done' || !insp.gateBase) return '';
-  const b = insp.gateBase[gid]?.[key], v = insp.header[gid]?.[key];
-  const show = !blank(b) && v !== b;
-  return `<span class="chg-note ${show ? '' : 'hidden'}" id="cn-${gid}-${key}">ⓘ Wird ${anDer(tpl.kind)} gespeichert. Vorher: „${esc(b)}“</span>`;
+  const show = doorDiffers(gid, key), b = insp.gateBase?.[gid]?.[key];
+  return `<span class="chg-note ${show ? '' : 'hidden'}" id="cn-${gid}-${key}">${show ? `ⓘ ${blank(b) ? `${anDer(tpl.kind).replace(/^a/, 'A')} noch leer` : `${anDer(tpl.kind).replace(/^a/, 'A')}: „${esc(b)}“`}
+    ${blank(b) ? '' : `<button type="button" class="mini-link" data-act="doorReset" data-h="${gid}.${key}">↺ Türwert</button>`}
+    <button type="button" class="mini-link" data-act="doorPush" data-h="${gid}.${key}">→ An ${tpl.kind === 'tuer' ? 'Tür' : 'Tor'} übernehmen</button>` : ''}</span>`;
+}
+async function doorUnlock(h) {
+  (insp.own ||= {})[h] = true; buzz(); await saveNow(); renderStepKeepScroll();
+  setTimeout(() => { const el = document.querySelector(`input[data-h="${h}"]`); if (el) { el.focus(); el.select?.(); } }, 30);
+}
+async function doorReset(h) {
+  const [gid, key] = h.split('.');
+  (insp.header[gid] ||= {})[key] = insp.gateBase?.[gid]?.[key] ?? '';
+  delete insp.own?.[h]; buzz(); await saveNow(); renderStepKeepScroll();
+}
+// Geänderte Werte dieses Protokolls in die Tür schreiben (ein Feld, oder alle mit h = null)
+async function doorPush(h) {
+  const g = await db.get('gates', insp.gateId); if (!g) return;
+  const keys = h ? [h] : doorFields(tpl).map(([gid, f]) => ownKey(gid, f.key)).filter(k => doorDiffers(...k.split('.')));
+  const changes = [];
+  g.data ||= {};
+  for (const k of keys) {
+    const [gid, key] = k.split('.'), f = doorFields(tpl).find(([x, ff]) => x === gid && ff.key === key)?.[1];
+    const nv = insp.header[gid]?.[key] ?? '', ov = g.data[gid]?.[key];
+    if (nv === (ov ?? '')) { delete insp.own?.[k]; continue; }
+    (g.data[gid] ||= {})[key] = nv;
+    changes.push({ field: f?.label || key, from: blank(ov) ? '(leer)' : ov, to: blank(nv) ? '(leer)' : nv });
+    (insp.gateBase[gid] ||= {})[key] = nv;
+    delete insp.own?.[k];
+  }
+  if (!changes.length) return snack('Nichts zu übernehmen.');
+  logDoor(g, changes, `Protokoll vom ${insp.datum || todayDE()}`);
+  insp.doorChanges = [...(insp.doorChanges || []), ...changes];
+  await saveGate(g); await saveNow(); buzz();
+  renderStepKeepScroll();
+  snack(`${tpl.kind === 'tuer' ? 'An der Tür' : 'Am Tor'} gespeichert: ${changeText(changes)}.`);
+}
+// Türseite: Werte aus dem jüngsten Protokoll übernehmen
+function protoDiffs(g, i) {
+  const out = [];
+  for (const [gid, f] of doorFields(TEMPLATES[g.templateId])) {
+    const nv = i.header?.[gid]?.[f.key], ov = g.data?.[gid]?.[f.key];
+    if (!blank(nv) && nv !== ov) out.push({ gid, key: f.key, field: f.label, from: blank(ov) ? '(leer)' : ov, to: nv });
+  }
+  return out;
+}
+async function doorTakeProto(iid, gateId) {
+  const g = await db.get('gates', gateId), i = await db.get('inspections', iid); if (!g || !i) return;
+  const d = protoDiffs(g, i); if (!d.length) return;
+  for (const c of d) ((g.data ||= {})[c.gid] ||= {})[c.key] = c.to;
+  logDoor(g, d.map(({ field, from, to }) => ({ field, from, to })), `Protokoll vom ${i.datum || '–'} übernommen`);
+  if (i.status !== 'done') { for (const c of d) { (i.gateBase ||= {})[c.gid] ||= {}; i.gateBase[c.gid][c.key] = c.to; delete i.own?.[ownKey(c.gid, c.key)]; } await db.put('inspections', i); }
+  await saveGate(g); buzz();
+  const y = scrollY; await renderDoor(g.id); window.scrollTo(0, y);
+  snack(`Übernommen: ${changeText(d)}.`);
 }
 function updChgNote(gid, key) { const el = document.getElementById(`cn-${gid}-${key}`); if (el) el.outerHTML = chgNote(gid, key); }
 
@@ -3394,6 +3472,11 @@ async function renderDoor(id) {
       })()}
       ${panel(`Protokolle <span class="muted small">${protos.length}</span><button class="mini-link push-r" data-act="fromGate" data-id="${g.id}" title="Neues Protokoll für diese ${esc(u.noun)}. Für ein früheres (z. B. vom Papier) einfach dessen Datum eintragen.">＋ Protokoll</button>`, vLine + (protos.length ? (DESK ? `<table class="dt"><thead><tr><th>Datum</th><th>Herkunft</th><th>Kunde</th><th>Ergebnis</th><th>Bemerkungen</th></tr></thead><tbody>${protos.map(protoRow).join('')}</tbody></table>` : protos.map(protoRow).join(''))
         : `<p class="${DESK ? 'dk-empty' : 'muted'}">Noch keine Protokolle. Ein früheres Protokoll vom Papier: „＋ Protokoll“, dessen Datum eintragen, ausfüllen und als „Auf Papier unterschrieben“ abschließen. Danach ist es beim nächsten Mal „letztes Mal“.</p>`))}
+      ${(() => {
+        const lp = protos.filter(i => !i.kopie).sort(protoSort)[0], d = lp ? protoDiffs(g, lp) : [];
+        return d.length ? `<div class="chg-box door-take"><b>ⓘ Protokoll vom ${esc(lp.datum || '–')} weicht ab:</b> ${d.map(c => `${esc(c.field)} <s>${esc(c.from)}</s> → <b>${esc(c.to)}</b>`).join(', ')}
+          <button class="tb-btn sm primary" data-act="doorTakeProto" data-id="${lp.id}" data-gid="${g.id}">Übernehmen</button></div>` : '';
+      })()}
       <div class="door-groups">${groups}</div>
       ${log.length ? panel(`Änderungen <span class="muted small">${log.length}</span>`, `<ul class="door-log">${log.slice(0, 50).map(l => `<li><span class="muted">${esc(l.datum)} · ${esc(l.src)}:</span> ${esc(l.field)} <s>${esc(l.from)}</s> → <b>${esc(l.to)}</b></li>`).join('')}</ul>`) : ''}
     </main>`;
@@ -3595,8 +3678,9 @@ function learnPick(btn) {
 // ein Klick irgendwo ins Label (Feldname, Vorschlag, der dabei verschwindet) würde „Vor Ort prüfen“ öffnen.
 // Das verhindern; ein Klick auf den Feldnamen setzt stattdessen den Cursor ins Feld.
 document.addEventListener('click', (e) => {
-  const lb = e.target.closest?.('label'); if (!lb || !lb.querySelector('.pin-btn')) return;
-  if (e.target.closest('.pin-btn, input, textarea, select')) return;
+  if (e.target.matches?.('input.field.locked[data-h]')) { e.preventDefault(); return doorUnlock(e.target.dataset.h); }
+  const lb = e.target.closest?.('label'); if (!lb || !lb.querySelector('.pin-btn, .unlock-btn')) return;
+  if (e.target.closest('.pin-btn, .unlock-btn, input, textarea, select')) return;
   e.preventDefault();
   if (!e.target.closest('button, a')) lb.querySelector('input, textarea, select')?.focus();
 }, true);
@@ -4556,6 +4640,11 @@ document.addEventListener('click', async (e) => {
     case 'pvFit': return planCtl?.fit();
     case 'pvKeys': return planKeys();
     case 'learnPick': return learnPick(b);
+    case 'doorUnlock': return doorUnlock(b.dataset.h);
+    case 'doorReset': return doorReset(b.dataset.h);
+    case 'doorPush': return doorPush(b.dataset.h);
+    case 'doorPushAll': return doorPush(null);
+    case 'doorTakeProto': return doorTakeProto(b.dataset.id, b.dataset.gid);
     case 'finishPaper': closeJump(); insp.sig.ag.paper = true; return finish({ asked: true });
     case 'finishWait': closeJump(); return finish({ asked: true });
     case 'todoAdd': return todoAddSheet(b.dataset.ref, b.dataset.label, b.dataset.gid || null);
