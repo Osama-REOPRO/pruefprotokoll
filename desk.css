@@ -279,7 +279,7 @@ html.desk .col-rs { position: absolute; top: 0; right: -4px; width: 9px; height:
 html.desk .col-rs::after { content: ''; position: absolute; left: 4px; top: 25%; height: 50%; width: 1px; background: var(--line); }
 html.desk .col-rs:hover::after, body.col-resizing .col-rs::after { background: var(--brand); width: 2px; }
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none; }
-html.desk .dk-panel:has(.dt-items.fixed) { overflow-x: auto; }
+html.desk .dk-panel:has(.dt-items) { overflow-x: auto; } /* nie abschneiden: lieber seitlich scrollen */
 html.desk .dk-tb .search-box { margin: 0 0 0 auto; width: 340px; }
 html.desk .dk-sum .search-box { margin: 0; width: 300px; }
 html.desk .search-box .field { min-height: 30px; height: 30px; padding: 0 30px 0 10px; border-radius: 6px; }
@@ -353,7 +353,15 @@ html.desk tr.dt-group.vg-h.lvl2 td { padding-left: 28px; background: none; font-
 /* Termin: Häkchen der Wartung und weitere Aufgaben in der Tabelle */
 html.desk .dt td.wcb, html.desk .dt th.wcb { width: 1%; text-align: center; }
 html.desk .vt-cb { flex-basis: 24px; width: 24px; min-height: 24px; height: 24px; border-radius: 6px; font-size: .95em; border-width: 2px; }
-html.desk .dt .vt-subs { min-width: 160px; }
+html.desk .dt .vt-subs { min-width: 120px; }
+/* Termin-Tabelle schmal halten, damit die Knöpfe rechts sichtbar bleiben: Stand darf umbrechen */
+html.desk .dt-items:not(.fixed) .pill { white-space: normal; display: inline-block; border-radius: 8px; line-height: 1.35; }
+html.desk .dt-items td.acts { padding: 3px 4px; }
+html.desk .dt-items td.acts .ib { width: 26px; }
+/* Ist das Fenster doch zu schmal, bleibt die Spalte mit den Knöpfen rechts stehen, der Rest scrollt darunter */
+html.desk .dt-items td.acts, html.desk .dt-items th[data-k="acts"] { position: sticky; right: 0; z-index: 1; }
+html.desk .dt-items td.acts { background: var(--card); box-shadow: -8px 0 8px -8px rgb(0 0 0 / .2); }
+html.desk .dt-items tr.dt-click:hover td.acts { background: var(--hover); }
 html.desk .dt .vt-sub { padding: 2px 0; gap: 6px; }
 html.desk .dt .vt-sub .vt-cb { flex-basis: 20px; width: 20px; min-height: 20px; height: 20px; font-size: .8em; }
 html.desk .dt .vt-sub .dup-btn { width: 22px; height: 22px; flex-basis: 22px; min-height: 22px; }
