@@ -785,16 +785,31 @@ function renderStep() {
 }
 
 // ---------- Schritt 0: Stammdaten ----------
+const openGrps = new Set(); // aufgeklappte Türdaten-Gruppen (nur für diese Sitzung)
+const grpFoldable = (g) => g.scope === 'gate' && !!insp.gateId && !insp.freshGate && insp.live !== false
+  && g.fields.some(f => !f.perInspection && !blank(insp.gateBase?.[g.id]?.[f.key]));
+function grpSummary(g, vals) {
+  const items = g.fields.filter(f => !f.perInspection && !blank(vals[f.key])).map(f => {
+    const note = openTodos(`h:${g.id}.${f.key}`).length, diff = doorDiffers(g.id, f.key);
+    return `<span class="gs-i"><span class="muted">${esc(f.label)}</span> <b>${esc(vals[f.key])}${f.unit ? ` ${esc(f.unit)}` : ''}</b>${diff ? ' <span class="gs-diff" title="weicht von der Tür ab">●</span>' : ''}${note ? ' <span title="Notiz: zu prüfen">📌</span>' : ''}</span>`;
+  });
+  const empty = g.fields.filter(f => !f.perInspection && blank(vals[f.key])).length;
+  return `<button type="button" class="grp-line" data-act="grpOpen" data-g="${g.id}"><span class="gs-items">${items.join('<span class="gs-sep"> · </span>')}${empty ? ` <span class="muted small">(${empty} leer)</span>` : ''}</span> <span class="link-ish nw">ändern ›</span></button>`;
+}
 function renderHeader() {
   // Kunde und Objekt kommen von der Tür (gepflegt auf der Seite von Objekt und Kunde); nur ohne Objekt hier eintragen
   const fromDoor = !!insp.siteId;
   const groups = tpl.header.filter(g => !(fromDoor && (g.scope === 'customer' || g.scope === 'site'))).map(g => {
     const vals = insp.header[g.id] || {};
     const filled = g.fields.filter(f => vals[f.key]).length;
-    return `<section class="card form-group">
-      <h2>${esc(g.title)} <span class="muted small">${filled}/${g.fields.length}</span></h2>
+    // Türdaten schon vorhanden: eingeklappt als eine Zeile (wie Kunde und Objekt), „ändern ›“ klappt auf
+    const canFold = grpFoldable(g), fold = canFold && !openGrps.has(`${insp.id}:${g.id}`);
+    const shown = g.fields.filter(f => (!f.showIf || vals[f.showIf[0]] === f.showIf[1]) && (!fold || f.perInspection));
+    return `<section class="card form-group ${fold ? 'grp-folded' : ''}">
+      <h2>${esc(g.title)} <span class="muted small">${filled}/${g.fields.length}</span>${canFold && !fold ? `<button type="button" class="mini-link push-r" data-act="grpFold" data-g="${g.id}">▴ einklappen</button>` : ''}</h2>
+      ${fold ? grpSummary(g, vals) : ''}
       <div class="grid">
-      ${g.fields.filter(f => !f.showIf || vals[f.showIf[0]] === f.showIf[1]).map(f => f.type === 'choice' ? `
+      ${shown.map(f => f.type === 'choice' ? `
         <div class="fld">
           <span class="lbl">${esc(f.label)}${pinBtn(`h:${g.id}.${f.key}`, f.label)}${unlockBtn(g.id, f.key)}</span>
           <span class="chips opt ${doorLocked(g.id, f.key) ? 'locked' : ''}">${f.options.map(o => `<button type="button" class="chip ${vals[f.key] === o ? 'on' : ''}" data-act="hchoice" data-h="${g.id}.${f.key}" data-v="${esc(o)}" ${doorLocked(g.id, f.key) ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</span>
@@ -812,7 +827,7 @@ function renderHeader() {
           ${g.id === tpl.unit.group && f.key === tpl.unit.nr && insp.nrNext && !vals[f.key] ? `<span class="chips nr-next"><button type="button" class="chip on" data-act="nrNext" data-h="${g.id}.${f.key}" data-v="${esc(insp.nrNext)}">＋ ${esc(insp.nrNext)}</button><span class="muted small nw">nach ${esc(insp.nrFrom || '')}</span></span>` : ''}
           ${f.suggest && !DESK && !doorLocked(g.id, f.key) ? `<span class="chips">${f.suggest.map(s => `<button type="button" class="chip" data-act="fill" data-h="${g.id}.${f.key}" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</span>` : ''}
         </label>`).join('')}
-      ${g.id === tpl.unit.group && insp.gateId && insp.siteId ? `<label class="fld half"><span class="lbl">Etage</span>${etageSelect(ctxSite, ctxEtage, insp.gateId)}${planBtnInsp()}</label>` : ''}
+      ${!fold && g.id === tpl.unit.group && insp.gateId && insp.siteId ? `<label class="fld half"><span class="lbl">Etage</span>${etageSelect(ctxSite, ctxEtage, insp.gateId)}${planBtnInsp()}</label>` : ''}
       </div>
     </section>`;
   }).join('');
@@ -822,13 +837,11 @@ function renderHeader() {
       ${secTitle()}
       ${noteSection('inspections', insp.id, insp.intNote)}
       ${insp.prev ? `<section class="card copy-last">
-          <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b><br>Alle Häkchen, Angaben und Mängelbeschreibungen übernehmen und direkt zum Abschluss.</p>
+          <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b><br>Alle Häkchen, Angaben und Mängelbeschreibungen übernehmen und direkt ans Ende.</p>
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
           ${kopieHint()}
         </section>
         <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.live !== false && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">Daten der ${esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.</p>` : '')}
-      ${true ? `<section class="card date-card"><label class="fld half"><span class="lbl">Datum der Prüfung</span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
-        <p class="muted small">„Letztes Mal“ ist das jüngste Protokoll ${esc(unitOf(insp).noun === 'Tür' ? 'dieser Tür' : 'dieses Tors')} vor diesem Datum.</p></section>` : ''}
       ${todoListCard()}
       <div id="dupWarn" class="dup-warn"></div>
       ${fromDoor ? `<button class="hint pair-line" data-act="${insp.gateId ? 'openDoor' : 'openSite'}" data-id="${insp.gateId || insp.siteId}"><span>Kunde und Objekt kommen von der ${esc(unitOf(insp).noun)}:</span> <b>${esc(pairLabel({ objekt: insp.header.objekt, kunde: insp.header.kunde }))}</b> <span class="link-ish">ändern ›</span></button>` : ''}
@@ -1226,7 +1239,7 @@ function renderFinish() {
       <section class="card">
         <div class="grid">
           <label class="fld half"><span class="lbl">Ort</span><input class="field" data-f="ort" value="${esc(insp.ort)}"></label>
-          <div class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><button type="button" class="link" data-act="goto" data-step="0">${insp.datum ? esc(insp.datum) : 'fehlt, oben eintragen'} <span class="link-ish">ändern ›</span></button></div>
+          <label class="fld half"><span class="lbl">Datum der Prüfung <i class="req">*</i></span><input class="field" data-f="datum" data-date value="${esc(insp.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label>
         </div>
         <p class="muted small">${insp.prevDatum ? `Letztes Mal: Protokoll vom ${esc(insp.prevDatum)}${insp.prevKopie ? ` (⧉ kopiert von ${esc(insp.prevKopie)})` : ''}.` : 'Kein früheres Protokoll vor diesem Datum.'}</p>
       </section>
@@ -4614,6 +4627,8 @@ document.addEventListener('click', async (e) => {
     case 'pvFit': return planCtl?.fit();
     case 'pvKeys': return planKeys();
     case 'learnPick': return learnPick(b);
+    case 'grpOpen': openGrps.add(`${insp.id}:${b.dataset.g}`); return renderStepKeepScroll();
+    case 'grpFold': openGrps.delete(`${insp.id}:${b.dataset.g}`); return renderStepKeepScroll();
     case 'doorUnlock': return doorUnlock(b.dataset.h);
     case 'doorReset': return doorReset(b.dataset.h);
     case 'doorPush': return doorPush(b.dataset.h);

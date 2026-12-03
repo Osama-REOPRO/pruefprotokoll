@@ -787,3 +787,12 @@ th.cb, td.cb { width: 34px; text-align: center; }
 /* Versionsnummer unten rechts, klein und grau; nicht klickbar, nicht auf dem Ausdruck (print.css) */
 #appver { position: fixed; right: calc(4px + env(safe-area-inset-right)); bottom: calc(1px + env(safe-area-inset-bottom)); z-index: 45;
   font: 10px/1 system-ui, sans-serif; color: var(--muted); opacity: .6; pointer-events: none; user-select: none; -webkit-user-select: none; }
+
+/* Türdaten eingeklappt: eine Zeile wie „Kunde und Objekt“ */
+.grp-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 0; border-radius: 10px; padding: 10px 12px; background: color-mix(in srgb, var(--muted) 8%, var(--card)); color: var(--ink); font: inherit; cursor: pointer; }
+.grp-line:hover { background: color-mix(in srgb, var(--brand) 8%, var(--card)); }
+.gs-items { line-height: 1.6; }
+.gs-i { white-space: nowrap; }
+.gs-sep { color: var(--muted); }
+.gs-diff { color: var(--brand); font-size: .8em; }
+.grp-folded .grid { margin-top: 8px; }
