@@ -152,7 +152,7 @@ const EN = {
   'Handauslöser': 'Manual release', 'Anordnung': 'Arrangement', 'Haltemagnet': 'Holding magnet', 'Befestigung': 'Fixing',
 
   // Abschluss
-  'Abschluss': 'Finish', 'leer': 'empty', 'Bemerkungen / Festgestellte Mängel': 'Remarks / defects found', 'Weitere Bemerkungen': 'Further remarks',
+  'Abschluss': 'Finish', 'Bemerkungen & Unterschrift': 'Remarks & signature', 'Noch nicht unterschrieben (hier oder auf Papier).': 'Not signed yet (here or on paper).', '✓ Vom Kunden unterschrieben.': '✓ Signed by the customer.', 'Weiter im Termin ›': 'Next in appointment ›', 'Fertig ›': 'Done ›', 'leer': 'empty', 'Bemerkungen / Festgestellte Mängel': 'Remarks / defects found', 'Weitere Bemerkungen': 'Further remarks',
   'z. B. Ohne Mängel': 'e.g. No defects', 'Ohne Mängel': 'No defects', 'Kunde bittet um Angebot': 'Customer requests a quote', 'Ort': 'Place',
   'Unterschrift Auftraggeber': 'Customer signature', 'Unterschrift Auftragnehmer (Prüfer)': 'Contractor signature (inspector)',
   'Niemand vor Ort zum Unterschreiben': 'Nobody on site to sign', 'Name (z. B. i.A. Müller)': 'Name (e.g. p.p. Müller)', 'Ihr Name': 'Your name',
