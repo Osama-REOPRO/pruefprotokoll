@@ -24,6 +24,7 @@ export const TEMPLATE_TUER = {
         // Papier: Tür-Nr. (neben dem Kunden) · Standort/Lage · dann die Ankreuz-Zeilen
         { key: 'tuerNr', label: 'Tür-Nr.', half: true },
         { key: 'standort', label: 'Standort / Lage', required: true, hint: 'z. B. 1. OG Treppenhaus Nord' },
+        { key: 'etageId', label: 'Etage', type: 'etage', half: true }, // Etage des Objekts (Id aus site.etagen), an der Tür als gate.etageId
         { key: 'art', label: 'Art der Prüfung', type: 'choice', options: ['Inbetriebnahme', 'Abnahme', 'Wartung'], perInspection: true },
         { key: 'bauart', label: 'Bauart', type: 'choice', options: ['Rohrrahmen-Türen', 'Stahlblechtüren', 'Holztür'] },
         { key: 'funktion', label: 'Funktion', type: 'choice', options: ['Brandschutztür', 'Rauchschutztür', 'Kombiniert RS/BS'] },
