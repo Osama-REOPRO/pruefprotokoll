@@ -2296,7 +2296,7 @@ const pinLine = (gid, t) => `<div class="vt-sub pin"><span class="vt-txt">📌 $
 function vDoorRow(r, dup = false, pin = false) {
   const [cls] = rowState(r), u = unitOf(r), w = r.wartung, [pc, pl] = protoLabel(r.proto);
   const pins = (r.gate.todos || []).filter(t => !t.done);
-  return `<div class="vt-item"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
+  return `<div class="vt-item vt-card st-${cls}"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
     <button class="gate-row vt-main st-${cls}" data-act="rowOpen" data-id="${r.id}">
     <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>
     ${w ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="Neuestes Protokoll dieser ${esc(u.noun)}">${esc(pl)}</span></span>` : ''}</span>
