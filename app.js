@@ -111,6 +111,12 @@ let undoState = null;
 const stepCount = () => tpl.sections.length + 2;
 // Abschnitt ausgeschaltet (betrifft diese Tür nicht)? Ältere Protokolle ohne Schalter: alles an.
 const secOff = (sec, i = insp) => !!sec && i?.secOn?.[sec.id] === false;
+// Datengruppen, die nicht jede Tür hat (Antrieb, Fangvorrichtung, Grunddaten Tür): Schalter wie bei Abschnitten.
+// Gespeichert in secOn unter „h.<Gruppe>“; aus = ausgeblendet und im Ausdruck leer, Eingetragenes bleibt erhalten.
+const grpSwitchable = (t, g) => g.scope === 'gate' && g.id !== t.unit.group;
+const grpOff = (g, so) => so?.['h.' + g.id] === false;
+const grpSwitch = (g, on, act) => `<button type="button" class="sec-sw grp-sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-act="${act}" data-g="${g.id}" title="${on ? 'Hat diese Tür das nicht? Ausschalten' : 'Wieder einschalten'}"><span class="sw"><i></i></span>${on ? 'an' : 'aus'}</button>`;
+const grpOffNote = (noun) => `<p class="muted small off-note">Aus: hat ${noun === 'Tor' ? 'dieses Tor' : 'diese ' + esc(noun)} nicht. Bleibt im Ausdruck leer; mit dem Schalter wieder einschalten.</p>`;
 const stepOff = (n) => n > 0 && n < stepCount() - 1 && secOff(tpl.sections[n - 1]);
 const defaultSecOn = (t) => Object.fromEntries(t.sections.map(x => [x.id, !!x.always]));
 // Für eine Tür ohne gespeicherte Schalter: an, wenn im letzten Protokoll dort etwas eingetragen war
@@ -783,7 +789,7 @@ function fitPaper() {
 function renderView() {
   const u = unitOf(insp), st = stats(), h = insp.header || {};
   const kv = (label, val) => val ? `<div class="vw-kv"><span>${esc(label)}</span><b>${esc(val)}</b></div>` : '';
-  const groups = tpl.header.map(g => {
+  const groups = tpl.header.filter(g => !(grpSwitchable(tpl, g) && grpOff(g, insp.secOn))).map(g => {
     const vals = h[g.id] || {};
     const rows = g.fields.filter(f => !f.showIf || vals[f.showIf[0]] === f.showIf[1]).map(f => kv(f.label, fmtDoorVal(f.key, vals[f.key]))).join('');
     return rows ? `<div class="vw-grp"><h3>${esc(g.title)}</h3>${rows}</div>` : '';
@@ -863,10 +869,12 @@ function renderHeader() {
     const vals = insp.header[g.id] || {};
     const filled = g.fields.filter(f => vals[f.key]).length;
     // Türdaten schon vorhanden: eingeklappt als eine Zeile (wie Kunde und Objekt), „ändern ›“ klappt auf
+    const sw = grpSwitchable(tpl, g), off = sw && grpOff(g, insp.secOn);
+    if (off) return `<section class="card form-group grp-off"><h2>${esc(g.title)} ${grpSwitch(g, false, 'grpToggle')}</h2>${grpOffNote(unitOf(insp).noun)}</section>`;
     const canFold = grpFoldable(g), fold = canFold && !openGrps.has(`${insp.id}:${g.id}`);
     const shown = g.fields.filter(f => (!f.showIf || vals[f.showIf[0]] === f.showIf[1]) && (!fold || f.perInspection));
     return `<section class="card form-group ${fold ? 'grp-folded' : ''}">
-      <h2>${esc(g.title)} <span class="muted small">${filled}/${g.fields.length}</span>${grpResetBtn(g)}${canFold && !fold ? `<button type="button" class="mini-link ${grpDiffers(g) ? '' : 'push-r'}" data-act="grpFold" data-g="${g.id}">▴ einklappen</button>` : ''}</h2>
+      <h2>${esc(g.title)} <span class="muted small">${filled}/${g.fields.length}</span>${sw ? grpSwitch(g, true, 'grpToggle') : ''}${grpResetBtn(g)}${canFold && !fold ? `<button type="button" class="mini-link ${grpDiffers(g) ? '' : 'push-r'}" data-act="grpFold" data-g="${g.id}">▴ einklappen</button>` : ''}</h2>
       ${fold ? grpSummary(g, vals) : ''}
       <div class="grid">
       ${shown.map(f => f.type === 'etage' ? (insp.siteId ? `
@@ -2927,6 +2935,7 @@ async function refreshFromDoor(i) {
     if (g.secOn[x.id] === undefined) continue;
     if (!x.items.some(it => i.answers[it.id])) i.secOn[x.id] = g.secOn[x.id];
   }
+  if (g.secOn && i.secOn) for (const [k, v] of Object.entries(g.secOn)) if (k.startsWith('h.')) i.secOn[k] = v;
   // Umstellung: Felder, die in diesem Protokoll schon von Hand anders eingetragen wurden, bleiben freigegeben
   if (!i.ownInit) {
     i.own ||= {};
@@ -3579,9 +3588,10 @@ async function renderDoor(id) {
   const twins = nr ? R.gates.filter(x => x.id !== id && x.siteId === g.siteId && gateKind(x) === gateKind(g) && normNr(gateUnit(x).nr) === nr) : [];
   const vals = g.data || {};
   const groups = t.header.filter(x => x.scope === 'gate').map(gr => {
-    const v = vals[gr.id] || {};
+    const v = vals[gr.id] || {}, sw = grpSwitchable(t, gr);
+    if (sw && grpOff(gr, g.secOn)) return panel(`${esc(gr.title)} ${grpSwitch(gr, false, 'gdToggle')}`, grpOffNote(u.noun), 'grp-off');
     const fields = gr.fields.filter(f => !f.perInspection && f.type !== 'etage' && (!f.showIf || v[f.showIf[0]] === f.showIf[1]));
-    return panel(esc(gr.title), `<div class="grid ${DESK ? 'dk-form' : ''}">${fields.map(f => f.type === 'choice' ? `
+    return panel(`${esc(gr.title)}${sw ? ' ' + grpSwitch(gr, true, 'gdToggle') : ''}`, `<div class="grid ${DESK ? 'dk-form' : ''}">${fields.map(f => f.type === 'choice' ? `
       <div class="fld"><span class="lbl">${esc(f.label)}</span><span class="chips opt">${f.options.map(o => `<button type="button" class="chip ${v[f.key] === o ? 'on' : ''}" data-act="gdchoice" data-h="${gr.id}.${f.key}" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</span></div>` : `
       <label class="fld ${f.half ? 'half' : ''}"><span class="lbl">${esc(f.label)}</span><span class="inwrap">
         <input class="field" data-gd="${gr.id}.${f.key}" ${learnable(gr, f, t) ? `data-learn="${gr.id}.${f.key}"` : ''} value="${esc(v[f.key])}" ${f.inputmode ? `inputmode="${f.inputmode}"` : ''} enterkeyhint="next" autocomplete="off" ${f.hint ? `placeholder="${esc(f.hint)}"` : ''}>
@@ -5020,6 +5030,16 @@ document.addEventListener('click', async (e) => {
     case 'kpPick': return kpApply(b.dataset.id);
     case 'kpNew': { const name = document.getElementById('kpSearch')?.value.trim(); if (!name) return; const c = { id: uid(), name }; await db.put('customers', c); return kpApply(c.id); }
     case 'editKunde': return editKunde(b.dataset.id);
+    case 'grpToggle': {
+      const k = 'h.' + b.dataset.g, on = insp.secOn?.[k] !== false;
+      insp.secOn = { ...(insp.secOn || defaultSecOn(tpl)), [k]: !on };
+      buzz(15); await saveNow(); syncSecOn(); return renderStepKeepScroll();
+    }
+    case 'gdToggle': {
+      const k = 'h.' + b.dataset.g;
+      curDoor.secOn = { ...(curDoor.secOn || {}), [k]: curDoor.secOn?.[k] === false };
+      buzz(15); await saveGate(curDoor); const y = scrollY; await renderDoor(curDoor.id); return window.scrollTo(0, y);
+    }
     case 'gdchoice': {
       const [g, k] = b.dataset.h.split('.'), grp = (curDoor.data ||= {})[g] ||= {};
       grp[k] = grp[k] === b.dataset.v ? '' : b.dataset.v;

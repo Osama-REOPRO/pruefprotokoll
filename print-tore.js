@@ -120,7 +120,7 @@ export function printDefectLines(insp, tpl) {
 
 export function printTore(insp, tpl, photos = []) {
   const h = insp.header, ans = insp.answers;
-  const k = h.kunde || {}, o = h.objekt || {}, t = h.tor || {}, an = h.antrieb || {}, f = h.fang || {};
+  const k = h.kunde || {}, o = h.objekt || {}, t = h.tor || {}, an = insp.secOn?.['h.antrieb'] === false ? {} : h.antrieb || {}, f = insp.secOn?.['h.fang'] === false ? {} : h.fang || {};
   const kundeLines = [k.name, k.zusatz, k.strasse, k.plzOrt].filter(Boolean);
   const objLines = [o.name, o.strasse, o.plzOrt].filter(Boolean);
   const pad = (arr, n) => [...arr, ...Array(Math.max(0, n - arr.length)).fill('')].slice(0, Math.max(n, arr.length));

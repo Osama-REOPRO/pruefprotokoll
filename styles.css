@@ -808,3 +808,10 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .gs-sep { color: var(--muted); }
 .gs-diff { color: var(--brand); font-size: .8em; }
 .grp-folded .grid { margin-top: 8px; }
+/* Schalter für Datengruppen (Antrieb, Fangvorrichtung, Grunddaten Tür) in der Überschrift */
+.sec-sw.grp-sw { margin: 0 0 0 10px; padding: 0; gap: 6px; font-size: .78rem; font-weight: 600; text-transform: none; letter-spacing: 0; vertical-align: middle; }
+html.desk .sec-sw.grp-sw .sw { width: 32px; height: 18px; }
+html.desk .sec-sw.grp-sw .sw i { top: 2px; left: 2px; width: 12px; height: 12px; }
+html.desk .sec-sw.grp-sw.on .sw i { left: 16px; }
+.grp-off .off-note { margin: 4px 0 0; }
+html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }

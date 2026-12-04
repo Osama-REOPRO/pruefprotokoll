@@ -30,7 +30,7 @@ const trow = (label, val, cls = 'b') => `<tr class="pt"><td colspan="4"><span cl
 
 export function printTuer(insp, tpl, photos = []) {
   const h = insp.header, ans = insp.answers;
-  const k = h.kunde || {}, o = h.objekt || {}, t = h.tuer || {}, g = h.grund || {};
+  const k = h.kunde || {}, o = h.objekt || {}, t = h.tuer || {}, g = insp.secOn?.['h.grund'] === false ? {} : h.grund || {};
   const A = (id) => ans[id] || {};
   const X = (id) => A(id).x;
   const kundeLines = [k.name, k.zusatz, k.strasse, k.plzOrt].filter(Boolean);
