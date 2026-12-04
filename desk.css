@@ -409,3 +409,4 @@ html.desk .dk-tb .search-box { flex: 0 1 340px; width: auto; min-width: 120px; }
   html.desk .guide.has-toc { margin-left: auto; }
   html.desk .bar [data-act=guideToc] { display: inline-flex; }
 }
+html.desk .sec-sw.grp-sw { margin: 0 0 0 8px; }
