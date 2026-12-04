@@ -5,13 +5,13 @@
 html.desk {
   --fs: 13.5px; --tap: 30px; --radius: 6px;
   --bg: #f3f4f6; --card: #fff; --line: #dfe3e8; --muted: #667085; --nav: #f8f9fb; --hover: #eef2f7;
-  --nav-w: 236px;
+  --nav-w: 236px; --nav-off: var(--nav-w);
 }
 html.desk[data-size="gross"] { --fs: 15px; --tap: 34px; }
 @media screen { html.desk[data-theme="dunkel"] { --bg: #0e1117; --card: #161b22; --line: #2b323c; --muted: #9aa4b2; --nav: #11151b; --hover: #1d2430; } }
 @media screen and (prefers-color-scheme: dark) { html.desk[data-theme="auto"] { --bg: #0e1117; --card: #161b22; --line: #2b323c; --muted: #9aa4b2; --nav: #11151b; --hover: #1d2430; } }
 html.desk[data-theme="sonne"] { --bg: #fff; --nav: #fff; --hover: #eee; }
-html.desk body { font: var(--fs)/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-left: var(--nav-w); }
+html.desk body { font: var(--fs)/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-left: var(--nav-off); }
 
 /* ---------- linke Leiste ---------- */
 html.desk #dknav { display: flex; flex-direction: column; position: fixed; inset: 0 auto 0 0; width: var(--nav-w); z-index: 25;
@@ -213,7 +213,7 @@ html.desk canvas.sig { height: 130px; }
 html.desk .sigwrap { max-width: 560px; }
 
 /* Untere Leiste: schmale Fußzeile mit Kürzeln und Weiter-Knopf */
-html.desk .bottom { left: var(--nav-w); height: 46px; padding: 0 20px; align-items: center; justify-content: flex-end; gap: 6px; background: var(--card); border-top: 1px solid var(--line); box-shadow: none; }
+html.desk .bottom { left: var(--nav-off); height: 46px; padding: 0 20px; align-items: center; justify-content: flex-end; gap: 6px; background: var(--card); border-top: 1px solid var(--line); box-shadow: none; }
 html.desk .nav-btn { flex: none; min-height: 30px; height: 30px; min-width: 0; padding: 0 14px; border-radius: 6px; border-width: 1px; font-size: 1em; font-weight: 600; }
 html.desk .nav-btn.next { flex: none; min-width: 120px; }
 
@@ -227,11 +227,11 @@ html.desk .sheet-inner .big-btn:hover { background: var(--hover); filter: none; 
 html.desk .sheet-inner .big-btn.primary { background: var(--brand); color: #fff; justify-content: center; margin-top: 6px; }
 html.desk .sheet-inner .danger-row { color: var(--bad); }
 html.desk .sheet-inner p { margin: 6px 8px; }
-html.desk .snack { left: calc(var(--nav-w) + 20px); right: auto; max-width: 560px; bottom: 60px; padding: 9px 14px; border-radius: 8px; }
+html.desk .snack { left: calc(var(--nav-off) + 20px); right: auto; max-width: 560px; bottom: 60px; padding: 9px 14px; border-radius: 8px; }
 html.desk kbd { font-size: .8em; }
 
 /* Feldhandbuch neben der Leiste */
-html.desk .gtoc-side { left: var(--nav-w); top: 44px; width: 240px; background: var(--card); }
+html.desk .gtoc-side { left: var(--nav-off); top: 44px; width: 240px; background: var(--card); }
 html.desk .guide.has-toc { margin-left: 240px; max-width: 900px; }
 html.desk .gdoc { border-radius: 8px; }
 html.desk .bar-title br { display: none; }
@@ -297,7 +297,7 @@ html.desk .dt td.cb input { width: 16px; height: 16px; }
 html.desk .reg-page .dk-panel { margin-bottom: 12px; }
 html.desk .reg-page .dk-panel .grid { padding: 10px 14px; }
 html.desk .door-who { padding: 8px 14px; }
-html.desk .sel-bar { left: var(--nav-w); padding: 8px 16px; }
+html.desk .sel-bar { left: var(--nav-off); padding: 8px 16px; }
 html.desk .sel-b { padding: 5px 12px; border-radius: 6px; }
 html.desk .reg-page .door-log { padding: 8px 14px 8px 30px; }
 html.desk .door-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; margin-bottom: 12px; }
@@ -376,3 +376,36 @@ html.desk .col-pick summary::-webkit-details-marker { display: none; }
 html.desk .col-pick-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 220px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .15); padding: 6px 0; }
 html.desk .col-pick-menu label { display: flex; gap: 8px; align-items: center; padding: 5px 12px; cursor: pointer; white-space: nowrap; color: var(--ink); }
 html.desk .col-pick-menu label:hover { background: var(--hover); }
+
+/* ---------- PC im schmalen Fenster ----------
+   Die PC-Oberfläche bleibt; sie rückt zusammen: Leiste links wird zum ☰-Menü, Knöpfe der Kopfzeile,
+   die nicht mehr passen, wandern unter „»“ (app.js fitDesk), breite Tabellen lassen sich seitlich schieben. */
+.dk-burger, .tb-over { display: none; }
+html.desk .tb-over { display: block; position: relative; flex: none; }
+html.desk .tb-over > summary { list-style: none; cursor: pointer; }
+html.desk .tb-over > summary::-webkit-details-marker { display: none; }
+html.desk .tb-over-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 220px; max-width: min(320px, 90vw); display: flex; flex-direction: column; gap: 2px;
+  padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+html.desk .tb-over-menu > * { width: 100%; justify-content: flex-start; height: auto; min-height: 32px; border: 0; background: none; text-align: left; white-space: normal; flex: none; }
+html.desk .tb-over-menu > .tb-btn.primary { color: var(--brand); background: none; font-weight: 600; }
+html.desk .tb-over-menu > *:hover { background: var(--hover); }
+html.desk .tb-over-menu > .tb-sep { display: none; }
+html.desk .tb-over-menu .tb-btn.icon, html.desk .tb-over-menu .icon-btn { width: 100%; padding: 0 11px; justify-content: flex-start; }
+html.desk .tb-over-menu [data-tb-label]::after { content: attr(data-tb-label); margin-left: 8px; font-size: .95rem; font-weight: 500; }
+html.desk .bar > .bar-title { min-width: 90px; }
+html.desk .dk-tb .search-box { flex: 0 1 340px; width: auto; min-width: 120px; }
+@media (max-width: 899px) {
+  html.desk { --nav-off: 0px; }
+  html.desk .dk-burger { display: inline-flex; flex: none; }
+  html.desk #dknav { transform: translateX(-100%); transition: transform .18s ease; box-shadow: none; z-index: 45; }
+  html.desk.nav-open #dknav { transform: none; box-shadow: 8px 0 30px rgb(0 0 0 / .3); }
+  html.desk.nav-open body::after { content: ""; position: fixed; inset: 0; z-index: 44; background: rgb(0 0 0 / .3); }
+  html.desk .bar { padding: 0 10px; }
+  html.desk main { padding-left: 12px; padding-right: 12px; }
+  html.desk .dk-panel { overflow-x: auto; }
+}
+@media (max-width: 759px) {
+  html.desk .gtoc-side { display: none; }
+  html.desk .guide.has-toc { margin-left: auto; }
+  html.desk .bar [data-act=guideToc] { display: inline-flex; }
+}

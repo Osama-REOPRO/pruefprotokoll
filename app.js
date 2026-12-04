@@ -25,8 +25,8 @@ function unitOf(i) {
 const unitHead = (u) => u.nr ? `<b class="h-nr">${esc(u.nr)}</b>${u.standort ? ` <span class="h-st">${esc(u.standort)}</span>` : ''}` : `<b>${esc(u.standort || u.noun)}</b>`;
 const unitSub = (u) => [u.typ, u.nr && `${u.nrLabel} ${u.nr}`].filter(Boolean).join(' · ');
 const $app = document.getElementById('app');
-// Laptop / PC (Maus, großer Bildschirm): eigene, dichte Oberfläche. Handy und Tablet bleiben unverändert.
-const deskMQ = matchMedia('(min-width: 1000px) and (hover: hover) and (pointer: fine)');
+// Laptop / PC (Maus): eigene, dichte Oberfläche bei jeder Fensterbreite; im schmalen Fenster rückt sie zusammen (desk.css). Handy und Tablet bleiben unverändert.
+const deskMQ = matchMedia('(hover: hover) and (pointer: fine)');
 let DESK = false;
 function applyDesk() { DESK = deskMQ.matches; document.documentElement.classList.toggle('desk', DESK); if (!DESK) document.getElementById('dknav').innerHTML = ''; }
 applyDesk();
@@ -34,6 +34,56 @@ applyDesk();
 // dort das Formular etwas kleiner setzen, damit es auf eine Seite passt
 if (/AppleWebKit/.test(navigator.userAgent) && !/Chrome\/|Chromium|Edg\/|Android/.test(navigator.userAgent)) document.documentElement.classList.add('webkit-print');
 deskMQ.addEventListener('change', () => { if (matchMedia('print').matches) return; applyDesk(); route(); }); // beim Drucken nicht umbauen
+
+// PC im schmalen Fenster: die PC-Oberfläche bleibt und rückt zusammen.
+// Leiste links → ☰-Menü (unter 900 px, desk.css). Knöpfe der Kopfzeile, die nicht mehr passen, wandern von hinten
+// in ein „»“-Menü; wird das Fenster breiter, kommen sie an ihren Platz zurück.
+let fitBusy = false, fitRaf = 0;
+function fitDesk() {
+  if (!DESK || fitBusy) return;
+  const bar = $app.querySelector(':scope > header.bar');
+  if (!bar) return;
+  fitBusy = true;
+  try {
+    if (!bar.querySelector(':scope > .dk-burger')) bar.insertAdjacentHTML('afterbegin', '<button class="tb-btn icon dk-burger" data-act="navToggle" title="Menü" aria-label="Menü">☰</button>');
+    let over = bar.querySelector(':scope > .tb-over');
+    if (over) { // erst alles zurück an seinen Platz
+      over.querySelectorAll('.tb-over-menu > *').forEach(el => { const ph = el._tbHome; if (ph?.isConnected) ph.replaceWith(el); else over.before(el); });
+      over.remove(); over = null;
+    }
+    if (bar.scrollWidth <= bar.clientWidth + 1) return;
+    const keep = (el) => el.matches('.dk-burger, .bar-title, .nav-x, .saved, [title="Zurück"], [aria-label="Zurück"], [data-act=menu]');
+    const movable = [...bar.children].filter(el => !keep(el) && !el.hidden && getComputedStyle(el).display !== 'none');
+    if (!movable.length) return;
+    over = document.createElement('details');
+    over.className = 'tb-over';
+    over.innerHTML = '<summary class="tb-btn icon" title="Weitere Knöpfe" aria-label="Weitere Knöpfe">»</summary><div class="tb-over-menu"></div>';
+    const menu = over.lastChild, anchor = bar.querySelector(':scope > [data-act=menu]') || bar.querySelector(':scope > .nav-x');
+    anchor ? anchor.before(over) : bar.append(over);
+    const title = bar.querySelector(':scope > .bar-title');
+    const fits = () => bar.scrollWidth <= bar.clientWidth + 1 && (!title || title.getBoundingClientRect().width >= 90);
+    for (let i = movable.length - 1; i >= 0 && !fits(); i--) {
+      const el = movable[i], ph = document.createElement('span');
+      ph.hidden = true; ph.className = 'tb-ph'; el._tbHome = ph; el.replaceWith(ph);
+      // Knöpfe nur mit Zeichen (🖨, 🗑) bekommen im Menü ihren Namen dazu
+      const name = el.getAttribute('title') || el.getAttribute('aria-label');
+      if (name && el.textContent.trim().length <= 2) el.setAttribute('data-tb-label', name);
+      menu.prepend(el);
+    }
+    if (!menu.children.length) over.remove();
+  } finally { fitBusy = false; }
+}
+const fitSoon = () => { if (!fitRaf) fitRaf = requestAnimationFrame(() => { fitRaf = 0; fitDesk(); }); };
+new MutationObserver(fitSoon).observe($app, { childList: true });
+addEventListener('resize', fitSoon);
+addEventListener('hashchange', () => document.documentElement.classList.remove('nav-open'));
+document.addEventListener('click', (e) => {
+  const html = document.documentElement;
+  if (e.target.closest('.dk-burger')) { html.classList.toggle('nav-open'); return; }
+  if (html.classList.contains('nav-open') && (!e.target.closest('#dknav') || e.target.closest('#dknav a[href], #dknav [data-act]'))) html.classList.remove('nav-open');
+  const ov = document.querySelector('.tb-over[open]');
+  if (ov && (!ov.contains(e.target) || e.target.closest('.tb-over-menu [data-act], .tb-over-menu a'))) ov.open = false;
+}, true);
 
 // ---------- kleine Helfer ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -394,7 +444,9 @@ async function routeInner() {
 window.addEventListener('hashchange', route);
 const go = (s) => { location.hash = `#/p/${insp.id}/${s}`; };
 // Nächster / voriger Abschnitt, ausgeschaltete Abschnitte werden übersprungen
-function stepBy(d) { let n = step + d; while (stepOff(n)) n += d; return Math.max(0, Math.min(stepCount() - 1, n)); }
+// Zurück / Weiter zeigen auch ausgeschaltete Abschnitte (klein, mit Schalter), damit man sie wieder einschalten kann;
+// „Check und weiter“ springt über sie hinweg.
+function stepBy(d, skipOff = false) { let n = step + d; while (skipOff && stepOff(n)) n += d; return Math.max(0, Math.min(stepCount() - 1, n)); }
 
 // ---------- Startseite ----------
 // ---------- Suchen (Tür-Nr. zuerst) und doppelte Türen erkennen ----------
@@ -1057,7 +1109,7 @@ function renderSection(sec) {
     if (paint(`${topBar()}
       <main class="step">
         <div class="sec-line">${secTitle()}${secSwitch(step)}</div>
-        <p class="muted off-note">Ausgeschaltet: diesen Abschnitt hat diese ${esc(unitOf(insp).noun)} nicht. Er wird ausgeblendet und beim nächsten Mal auch.</p>
+        <p class="muted off-note">Ausgeschaltet: diesen Abschnitt hat diese ${esc(unitOf(insp).noun)} nicht. Beim nächsten Mal ist er auch aus. Mit dem Schalter wieder einschalten.</p>
       </main>
       ${bottomBar('Weiter ›')}`)) return;
     return;
@@ -4697,7 +4749,7 @@ document.addEventListener('click', async (e) => {
     case 'goto': closeJump(); return go(+b.dataset.step);
     case 'prev': return go(stepBy(-1));
     case 'next': window.scrollTo(0, 0); return go(stepBy(1));
-    case 'checkNext': if (!autoDone(step)) setMarked(step, true); saveNow(); window.scrollTo(0, 0); return go(stepBy(1));
+    case 'checkNext': if (!autoDone(step)) setMarked(step, true); saveNow(); window.scrollTo(0, 0); return go(stepBy(1, true));
     case 'inoteOpen': { openINotes.add(b.dataset.key); const [st, id] = b.dataset.key.split(':'); const d = document.createElement('div'); d.innerHTML = noteSection(st, id, ''); b.replaceWith(d.firstElementChild); return document.querySelector(`textarea[data-inote="${b.dataset.key}"]`)?.focus(); }
     case 'kundeDone': await inoteChain; await ckChain; await flChain; closeJump(); if (insp) { await loadCtxNotes(); return renderStepKeepScroll(); } return route();
     case 'etQuick': { const i = document.getElementById('etName'); if (i) i.value = b.dataset.v; return; }
