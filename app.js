@@ -1576,9 +1576,9 @@ function protoLabel(p) {
   const d = p.datum || 'ohne Datum', [c, l] = protoState(p);
   return [c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : '', `${d} · ${l}`];
 }
-// Nur zwei Stände: ausgefüllt (alle Punkte) oder in Arbeit. Mängel färben „ausgefüllt“ rot, ohne eigenen Text.
+// Nur zwei Stände: ausgefüllt (jeder eingeschaltete Abschnitt voll oder „✓ Geprüft“) oder in Arbeit. Mängel färben „ausgefüllt“ rot, ohne eigenen Text.
 function protoState(i) {
-  if (!Object.values(i.answers || {}).some(a => a.s) || openCount(i)) return ['arbeit', 'in Arbeit'];
+  if (!(Object.values(i.answers || {}).some(a => a.s) || Object.keys(i.checked || {}).some(k => k !== 'head')) || openCount(i)) return ['arbeit', 'in Arbeit'];
   return [defectCount(i) ? 'maengel' : 'fertig', 'ausgefüllt'];
 }
 const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : ''}">${esc(l)}</span>`; };
@@ -2840,7 +2840,9 @@ const protoSort = (a, b) => dateKey(b.datum).localeCompare(dateKey(a.datum)) || 
 const isReal = (i) => !!(i && (i.status === 'done' || i.status === 'wartet' || isSigned(i) || (i.remarks || '').trim() || Object.values(i.answers || {}).some(a => a.s)));
 const protosOf = (gid, inspections) => inspections.filter(i => i.gateId === gid && isReal(i)).sort(protoSort);
 // Offene Prüfpunkte (ohne o.B./B./n.v.) in den eingeschalteten Abschnitten
-function openCount(i) { const t = TEMPLATES[i.templateId] || TEMPLATE_TORE; return t.sections.filter(x => !secOff(x, i)).flatMap(x => x.items).filter(isCheck).filter(it => !i.answers?.[it.id]?.s).length; }
+// Offene Punkte: nur in eingeschalteten Abschnitten, die nicht mit „✓ Geprüft“ bestätigt sind
+// (wie die Abschnitts-Häkchen im Protokoll; beim Tor heißt ein leerer Punkt „trifft nicht zu“).
+function openCount(i) { const t = TEMPLATES[i.templateId] || TEMPLATE_TORE; return t.sections.filter(x => !secOff(x, i) && !i.checked?.[x.id]).flatMap(x => x.items).filter(isCheck).filter(it => !i.answers?.[it.id]?.s).length; }
 // Folgt das Protokoll der Tür? Nur das neueste einer Tür; ältere behalten ihre Werte von damals.
 async function isLive(i) { return !i.gateId || !(await db.all('inspections')).some(x => x.id !== i.id && x.gateId === i.gateId && isBefore(i, x)); }
 const isSigned = (i) => !!(i?.sig?.ag?.img || i?.sig?.ag?.paper || i?.legacyDone);
