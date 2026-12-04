@@ -38,7 +38,7 @@ const EN = {
   'Es wird nichts gelöscht. Was auf diesem Gerät neuer ist, bleibt so, wie es ist.': 'Nothing is deleted. Anything newer on this device stays as it is.',
   'Die Sicherungsdatei ist beschädigt oder unvollständig.': 'The backup file is damaged or incomplete.',
   'Eine Datei mit allem: Kunden, Objekte, Türen und Tore, Termine, Protokolle, Fotos und Etagenpläne. Am besten in iCloud, Google Drive, OneDrive oder per Mail an sich selbst ablegen.': 'One file with everything: customers, sites, doors and gates, appointments, reports, photos and floor plans. Best kept in iCloud, Google Drive, OneDrive or mailed to yourself.',
-  '🖨 Drucken': '🖨 Print',
+  '🖨 Drucken': '🖨 Print', '🚪 Zum Tor': '🚪 To gate', '🚪 Zur Tür': '🚪 To door', 'Zum Tor': 'To gate', 'Zur Tür': 'To door', 'Zum Tor (Daten und alle Protokolle)': 'To gate (data and all reports)', 'Zur Tür (Daten und alle Protokolle)': 'To door (data and all reports)', '🚪 Zum Tor (Daten und alle Protokolle)': '🚪 To gate (data and all reports)', '🚪 Zur Tür (Daten und alle Protokolle)': '🚪 To door (data and all reports)',
   '‹ Zum Termin': '‹ To appointment',
   '‹ Übersicht': '‹ Overview',
   'Öffnen ›': 'Open ›',
