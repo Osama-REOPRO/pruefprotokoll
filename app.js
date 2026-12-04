@@ -288,6 +288,8 @@ function spySet(cur) {
 
 // ---------- Routing ----------
 let lastHash = '', prevHash = '', listBack = '';
+// Zuletzt besuchte Seite außerhalb eines Protokolls (z. B. die Türseite): dorthin nach dem Löschen
+let lastOutside = '';
 const backOf = { o: '#/o', k: '#/k' };
 // Spur der besuchten Seiten: ‹ Zurück geht immer den Weg zurück, den man gekommen ist (wie ein Stapel).
 // Geht man zur vorigen Seite, wird die aktuelle abgelegt; so kommt man immer wieder zum Anfang.
@@ -340,6 +342,7 @@ async function route() {
 async function routeInner() {
   await flushReg();
   prevHash = lastHash;
+  if (!/^#\/p\//.test(location.hash)) lastOutside = location.hash;
   if (location.hash !== lastHash) { lastHash = location.hash; window.scrollTo(0, 0); }
   if (trailKey(location.hash) !== trail[trail.length - 1]?.k || location.hash !== trail[trail.length - 1]?.h) trailVisit(location.hash);
   closeJump();
@@ -727,7 +730,7 @@ function topBar() {
         <span class="t"><span class="t-main">${unitHead(unitOf(insp))}</span> <span class="caret">▾</span></span>
       </button>
       <span id="saved" class="saved ok">✓ gespeichert</span>
-      ${DESK ? `<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
+      ${DESK ? `${doorBtnTop('tb-btn', true)}<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
       <button class="icon-btn danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}" aria-label="Dieses Protokoll löschen" title="Dieses Protokoll löschen">🗑</button>` : ''}
       <button class="icon-btn" data-act="menu" data-for="insp" data-id="${insp.id}" aria-label="Mehr">⋯</button>
       ${xBtn()}
@@ -768,7 +771,7 @@ async function renderViewPaper(u, edit) {
   const id = insp.id, pages = await paperHTML(insp);
   if (!viewMode || insp?.id !== id) return;
   $app.innerHTML = `
-    ${regBar(viewBack, unitHead(u), `${esc(u.noun)} · ${esc(inspTitle(insp))}`, `${planBtnInsp()}<button class="tb-btn" data-act="menuGo" data-href="#/druck/${insp.id}">🖨 Drucken</button>${edit}<button class="tb-btn icon" data-act="menu" data-for="insp" data-id="${insp.id}" aria-label="Mehr">⋯</button>`)}
+    ${regBar(viewBack, unitHead(u), `${esc(u.noun)} · ${esc(inspTitle(insp))}`, `${planBtnInsp()}${doorBtnTop('tb-btn', true)}<button class="tb-btn" data-act="menuGo" data-href="#/druck/${insp.id}">🖨 Drucken</button>${edit}<button class="tb-btn icon" data-act="menu" data-for="insp" data-id="${insp.id}" aria-label="Mehr">⋯</button>`)}
     <main class="dk-page vw-paper">
       ${insp.intNote ? `<section class="dk-panel inote-card vw-inote"><span class="lbl">📝 Interne Notiz <span class="muted small">nur für uns, nicht im Protokoll</span></span><p>${esc(insp.intNote)}</p></section>` : ''}
       ${takeDoorBox('dk-take')}
@@ -1874,7 +1877,7 @@ async function runDelete(p) {
   const doorHere = (h) => { const m = /^#\/d\/([^/]+)/.exec(h || ''); return m && !p.gates.includes(m[1]) ? `#/d/${m[1]}` : null; };
   if (p.kind === 'inspection' && doorHere(location.hash)) p.backTo = doorHere(location.hash);
   if (insp && I.has(insp.id)) {
-    if (!p.backTo) { const cv = ctxVid(), fromDoor = insp.gateId && doorHere(trailPrev()) === `#/d/${insp.gateId}`; p.backTo = fromDoor ? `#/d/${insp.gateId}` : cv && !p.visits.includes(cv) ? `#/t/${cv}` : insp.gateId && !p.gates.includes(insp.gateId) ? `#/d/${insp.gateId}` : '#/'; }
+    if (!p.backTo) { const cv = ctxVid(), door = insp.gateId && `#/d/${insp.gateId}`, fromDoor = door && (doorHere(lastOutside) === door); p.backTo = fromDoor ? `#/d/${insp.gateId}` : cv && !p.visits.includes(cv) ? `#/t/${cv}` : insp.gateId && !p.gates.includes(insp.gateId) ? `#/d/${insp.gateId}` : '#/'; }
     clearTimeout(saveTimer); insp = null; tpl = null;
   }
   if (p.kind === 'gate' && curDoor?.id === p.id) { p.backTo = listBack && !/^#\/d\//.test(listBack) ? listBack : `#/o/${curDoor.siteId}`; curDoor = null; }
@@ -2213,7 +2216,7 @@ async function openMenu(forWhat, id) {
       ...(w ? [] : [btn('vAddWartung', id, '＋ Wartung')]),
       btn('vAddTodo', id, `＋ Reparatur oder andere Aufgabe für diese ${u.noun}`),
       btn('vNewProto', id, '📄 Neues Protokoll anlegen'),
-      go(`#/d/${id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`),
+      go(`#/d/${id}`, `🚪 ${zuDer(u.noun)} (Daten und alle Protokolle)`),
       ...(floorsOf(await db.get('sites', g.siteId)).some(f => f.map) ? [btn('planFor', id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
       ...(p ? [btn('dupInVisit', p.id, `⧉ ${u.noun} duplizieren`), go(`#/druck/${p.id}`, `🖨 Neuestes Protokoll drucken (${esc(p.datum || 'ohne Datum')})`)] : []),
       del('vdoor', `${visit.id}:${id}`, 'Aus diesem Termin entfernen'),
@@ -2231,7 +2234,7 @@ async function openMenu(forWhat, id) {
     rows = [
       ...(!(viewMode && insp?.id === i.id) ? [go(`#/p/${i.id}/v`, '👁 Ansicht (nur lesen)')] : []),
       ...(forWhat === 'item' ? [go(`#/p/${i.id}/0`, '✎ Daten bearbeiten')] : [go(`#/p/${i.id}/0`, '✎ Stammdaten')]),
-      ...(gate ? [go(`#/d/${gate.id}`, `🚪 Zur ${u.noun} (Daten und alle Protokolle)`)] : []),
+      ...(gate && !(DESK && insp?.id === i.id) ? [go(`#/d/${gate.id}`, `🚪 ${zuDer(u.noun)} (Daten und alle Protokolle)`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
       ...(gate ? [btn('duplicate', i.id, `⧉ ${u.noun} duplizieren`)] : []),
       go(`#/druck/${i.id}`, '🖨 Drucken / PDF'),
@@ -2891,6 +2894,9 @@ async function latestProto(gid, exclId = null, before = null) { return protosOf(
 const hasName = (s) => !!(s?.name || s?.strasse);
 const sname = (s) => [s?.name, s?.strasse].filter(Boolean).join(', ') || 'Objekt ohne Namen';
 const anDer = (kind) => kind === 'tuer' ? 'an der Tür' : 'am Tor';
+const zuDer = (noun) => noun === 'Tor' ? 'Zum Tor' : `Zur ${noun}`;
+// Am PC: „Zum Tor“ / „Zur Tür“ oben links neben Drucken (statt im ⋯-Menü)
+const doorBtnTop = (cls, text) => insp?.gateId ? `<button class="${cls}" data-act="menuGo" data-href="#/d/${insp.gateId}" title="${zuDer(unitOf(insp).noun)} (Daten und alle Protokolle)" aria-label="${zuDer(unitOf(insp).noun)}">${text ? `🚪 ${zuDer(unitOf(insp).noun)}` : '🚪'}</button>` : '';
 const changeText = (list) => list.map(c => `${c.field} ${c.from} → ${c.to}`).join(', ');
 
 // Tür speichern; Anzeige- und Suchtext neu berechnen, bei last: true auch „zuletzt geprüft“
