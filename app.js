@@ -1870,7 +1870,13 @@ function gateIsEmpty(g) {
 async function runDelete(p) {
   if (!p) return;
   const I = new Set(p.inspections);
-  if (insp && I.has(insp.id)) { const cv = ctxVid(); p.backTo = cv && !p.visits.includes(cv) ? `#/t/${cv}` : insp.gateId && !p.gates.includes(insp.gateId) ? `#/d/${insp.gateId}` : '#/'; clearTimeout(saveTimer); insp = null; tpl = null; }
+  // Protokoll gelöscht: auf der Türseite bleiben, wenn man von dort kommt (oder dort gelöscht hat); sonst zurück in den Termin
+  const doorHere = (h) => { const m = /^#\/d\/([^/]+)/.exec(h || ''); return m && !p.gates.includes(m[1]) ? `#/d/${m[1]}` : null; };
+  if (p.kind === 'inspection' && doorHere(location.hash)) p.backTo = doorHere(location.hash);
+  if (insp && I.has(insp.id)) {
+    if (!p.backTo) { const cv = ctxVid(), fromDoor = insp.gateId && doorHere(trailPrev()) === `#/d/${insp.gateId}`; p.backTo = fromDoor ? `#/d/${insp.gateId}` : cv && !p.visits.includes(cv) ? `#/t/${cv}` : insp.gateId && !p.gates.includes(insp.gateId) ? `#/d/${insp.gateId}` : '#/'; }
+    clearTimeout(saveTimer); insp = null; tpl = null;
+  }
   if (p.kind === 'gate' && curDoor?.id === p.id) { p.backTo = listBack && !/^#\/d\//.test(listBack) ? listBack : `#/o/${curDoor.siteId}`; curDoor = null; }
   const S = new Set(p.sites || []);
   const photos = (await db.all('photos')).filter(ph => I.has(ph.inspectionId) || S.has(ph.planSite));
@@ -1895,7 +1901,7 @@ async function runDelete(p) {
 }
 function rerenderAfterDelete(p) {
   const h = location.hash;
-  if (p?.backTo) return (location.hash = p.backTo);
+  if (p?.backTo) return p.backTo === h ? route() : (location.hash = p.backTo);
   if (/^#\/t\//.test(h) && !visit) return (location.hash = '#/');
   if (/^#\/t\/.+\/edit/.test(h)) return renderVisitEdit();
   if (/^#\/t\//.test(h)) return renderVisit();
