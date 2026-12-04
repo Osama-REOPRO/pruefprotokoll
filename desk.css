@@ -72,8 +72,11 @@ html.desk main.step { max-width: 1100px; }
 .dk-resume { display: flex; align-items: baseline; gap: 10px; text-align: left; padding: 9px 14px; border: 1px solid color-mix(in srgb, var(--brand) 40%, var(--line)); border-left: 4px solid var(--brand); border-radius: 8px; background: var(--card); }
 .dk-resume .link-ish { margin-left: auto; }
 .dk-resume:hover { background: var(--hover); }
-.dk-sum { display: flex; align-items: center; gap: 16px; padding: 0 2px; color: var(--muted); }
-.dk-sum-r { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.dk-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 0 2px; color: var(--muted); }
+.dk-sum-r { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--ink); white-space: nowrap; }
+/* schmales Fenster: Anschrift bekommt eine eigene Zeile statt fünf gequetschter, Suche bleibt lesbar breit */
+.dk-sum > span:first-child { flex: 1 1 260px; min-width: 0; }
+.dk-sum > .search-box { flex: 0 1 240px; min-width: 170px; }
 .dk-prog { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--na-bg); overflow: hidden; vertical-align: middle; }
 .dk-prog span { display: block; height: 100%; background: var(--ok); }
 

@@ -778,6 +778,23 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .vt-txt.done { text-decoration: line-through; color: var(--muted, #667085); }
 .vt-sub .dup-btn { flex-basis: 40px; min-height: 34px; margin-bottom: 0; font-size: 1.1em; }
 .door-visits { margin: 0 0 8px; }
+/* Tür im Termin als eine Karte: Tür oben, ihre weiteren Aufgaben darunter in derselben Karte.
+   Rechts zwei feste Spalten (Häkchen, ⋯), damit alle Zeilen bei jeder Fensterbreite bündig stehen. */
+.vt-card { --vt-col: 44px; background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: var(--radius); padding: 0 8px 0 0; }
+.vt-card.st-fertig { border-left-color: var(--ok); } .vt-card.st-maengel { border-left-color: var(--bad); }
+.vt-card.st-arbeit { border-left-color: var(--amber); } .vt-card.st-offen { border-left-color: var(--brand); }
+.vt-card .vt-line { align-items: center; gap: 6px; }
+.vt-card .gate-row { background: none; border: 0; border-radius: var(--radius) 0 0 var(--radius); min-height: 64px; }
+.vt-card .sel-cb { padding: 0 0 0 10px; }
+.vt-card .vt-cb { flex: 0 0 var(--vt-col); width: var(--vt-col); height: var(--vt-col); min-height: 0; }
+.vt-card .dup-btn { flex: 0 0 var(--vt-col); width: var(--vt-col); height: var(--vt-col); min-height: 0; margin: 0; border-radius: 12px; font-size: 1.2em; }
+.vt-card .dup-btn.pin-row { margin: 0; font-size: 1.05em; }
+.vt-card .vt-sub { gap: 6px; padding: 4px 0 4px 12px; margin-left: 0; border-top: 1px solid var(--line); min-height: 48px; }
+.vt-card .vt-sub .vt-cb { flex-basis: var(--vt-col); width: var(--vt-col); height: 36px; font-size: 1.1em; border-radius: 10px; }
+.vt-card .vt-sub .dup-btn { height: 36px; font-size: 1.1em; border-radius: 10px; }
+.vt-card .vt-gap { flex: 0 0 var(--vt-col); }
+.vt-card .vt-sub .vt-txt { padding: 6px 0; }
+
 
 /* Versionsnummer unten rechts, klein und grau; nicht klickbar, nicht auf dem Ausdruck (print.css) */
 #appver { position: fixed; right: calc(4px + env(safe-area-inset-right)); bottom: calc(1px + env(safe-area-inset-bottom)); z-index: 45;
