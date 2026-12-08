@@ -5546,10 +5546,21 @@ async function showVersion() {
   requestPersistence();
   startI18n();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    // Neue Version sofort übernehmen: nach Wechsel des Service Workers einmal neu laden
+    // Neue Version sofort übernehmen: nach Wechsel des Service Workers einmal neu laden.
+    // Schutz gegen Endlos-Schleife: höchstens ein automatisches Neuladen pro Minute. Liefert der
+    // Server sw.js mal alt, mal neu (z. B. kurz nach einem Update), würde sonst jedes Laden einen
+    // „neuen“ Service Worker finden und wieder neu laden. Die neue Version kommt dann beim nächsten Öffnen.
     const hadController = !!navigator.serviceWorker.controller;
     let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      let last = 0;
+      try { last = +sessionStorage.getItem('swReloadAt') || 0; } catch (e) {}
+      if (Date.now() - last < 60e3) return;
+      reloaded = true;
+      try { sessionStorage.setItem('swReloadAt', String(Date.now())); } catch (e) {}
+      location.reload();
+    });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
   showVersion();
