@@ -392,6 +392,15 @@ async function routeInner() {
     if (!visit) { location.hash = '#/'; return; }
     const migrate = !Array.isArray(visit.pairs);
     ensurePairs(visit);
+    // Paare zeigen den aktuellen Stand von Kunde und Objekt (auf deren Seiten geändert); sonst schriebe der Termin die alte Kopie zurück
+    let fresh = false;
+    for (const p of visit.pairs) {
+      const st = await db.get('sites', p.siteId), c = await db.get('customers', p.customerId);
+      fresh = takeStamm(p, 'objekt', st) | fresh;
+      if (c && p.kPicked != null && p.kPicked === p.kunde?.name) p.kPicked = c.name || '';
+      fresh = takeStamm(p, 'kunde', c) | fresh;
+    }
+    if (fresh) await db.put('visits', visit);
     if (migrate) await saveVisit();
     return parts[2] === 'edit' ? renderVisitEdit() : renderVisit();
   }
@@ -1471,6 +1480,40 @@ async function upsertMasterData() {
   await saveGate(g, { last: true });
 }
 
+// Kunde und Objekt in Protokollen: nur die Felder des Formulars (Kopfzeile und Ausdruck)
+const STAMM = { objekt: TEMPLATE_TORE.header.find(g => g.id === 'objekt').fields.map(f => f.key), kunde: TEMPLATE_TORE.header.find(g => g.id === 'kunde').fields.map(f => f.key) };
+// Angaben aus dem Datensatz (Objekt oder Kunde) ins Protokoll bzw. Paar übernehmen. true, wenn sich etwas geändert hat.
+function takeStamm(h, gid, rec) {
+  if (!rec) return false;
+  const cur = h[gid] ||= {};
+  let ch = false;
+  for (const k of STAMM[gid]) { const v = rec[k] ?? ''; if ((cur[k] ?? '') !== v) { cur[k] = v; ch = true; } }
+  return ch;
+}
+// Das neueste Protokoll jeder Tür und alle ab heute folgen Kunde und Objekt; ältere behalten die Angaben von damals.
+const followsStamm = (i, its) => dateKey(i.datum) >= dateKey(todayDE()) || !its.some(x => x.id !== i.id && x.gateId === i.gateId && isBefore(i, x));
+// Objekt oder Kunde wurde geändert (im Termin, auf der Objekt- oder Kundenseite): Protokolle nachziehen, damit der Ausdruck stimmt
+async function stammToProtos({ siteId = null, customerId = null } = {}) {
+  if (!siteId && !customerId) return;
+  const its = await db.all('inspections');
+  const site = siteId && await db.get('sites', siteId), cust = customerId && await db.get('customers', customerId);
+  for (const i of its) {
+    if (!i.header || !i.gateId || !((site && i.siteId === siteId) || (cust && i.customerId === customerId)) || !followsStamm(i, its)) continue;
+    const a = site && i.siteId === siteId && takeStamm(i.header, 'objekt', site);
+    const b = cust && i.customerId === customerId && takeStamm(i.header, 'kunde', cust);
+    if (a || b) { await db.put('inspections', i); if (insp?.id === i.id) { takeStamm(insp.header, 'objekt', site && insp.siteId === siteId ? site : null); takeStamm(insp.header, 'kunde', cust && insp.customerId === customerId ? cust : null); } }
+  }
+}
+// Umstellung (v117): Protokolle, die vor dieser Version eine alte Adresse behalten haben, beim Start nachziehen. Doppelt schadet nicht.
+async function migrateStamm() {
+  const its = await db.all('inspections');
+  const sites = new Map((await db.all('sites')).map(x => [x.id, x])), custs = new Map((await db.all('customers')).map(x => [x.id, x]));
+  for (const i of its) {
+    if (!i.header || !i.gateId || !followsStamm(i, its)) continue;
+    const a = takeStamm(i.header, 'objekt', sites.get(i.siteId)), b = takeStamm(i.header, 'kunde', custs.get(i.customerId));
+    if (a || b) await db.put('inspections', i);
+  }
+}
 const strip = ({ id, createdAt, updatedAt, customerId, kundenIds, intNote, mergedFrom, etageAlias, ...rest }) => rest;
 async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
   const g = await db.get('gates', gateId);
@@ -2687,11 +2730,12 @@ async function saveVisit() {
     for (const i of its.filter(i => i.gateId === r.id)) {
       let ch = false;
       if (moved.get(p.id) && moved.get(p.id) === i.customerId) { i.customerId = p.customerId; ch = true; }
-      if (dateKey(i.datum) >= dateKey(todayDE()) && i.siteId === p.siteId && i.customerId === p.customerId) { i.header.kunde = structuredClone(p.kunde); i.header.objekt = structuredClone(p.objekt); ch = true; }
       if (ch) await db.put('inspections', i);
     }
     if (moved.get(p.id) && r.gate.customerId === moved.get(p.id)) { r.gate.customerId = p.customerId; await saveGate(r.gate); }
   }
+  // Neueste Protokolle aller Türen an diesen Objekten und bei diesen Kunden bekommen die neuen Angaben (auch Türen, die nicht im Termin sind)
+  for (const p of v.pairs) await stammToProtos({ siteId: p.siteId, customerId: p.customerId });
   showSaved();
 }
 // Vorschlag mit Tab übernommen: nach dem Neuaufbau ins Feld nach diesem springen
@@ -2941,6 +2985,9 @@ async function syncFreshGate(i) {
 // jüngste Protokoll als „letztes Mal“ übernehmen. Eigene Eingaben bleiben unangetastet.
 async function refreshFromDoor(i) {
   const g = await db.get('gates', i.gateId); if (!g) return;
+  // Kunde und Objekt: aktueller Stand (z. B. im Termin geänderte Adresse)
+  if (i.siteId) takeStamm(i.header ||= {}, 'objekt', await db.get('sites', i.siteId));
+  if (i.customerId) takeStamm(i.header ||= {}, 'kunde', await db.get('customers', i.customerId));
   i.freshGate = g.createdFrom === i.id;
   if (i.freshGate) return;
   i.gateBase ||= {};
@@ -5085,11 +5132,11 @@ document.addEventListener('input', (e) => {
   if (t.dataset.seli) { t.checked ? selItems.add(t.dataset.seli) : selItems.delete(t.dataset.seli); return updSelBar(); }
   if (t.dataset.selall) return selAllToggle(t.checked);
   if ((t.dataset.os === 'name' || t.dataset.os === 'strasse' || t.dataset.ck === 'name') && document.getElementById('scrT')) { const f = t.closest('.grid'); const v = t.dataset.ck ? t.value : (f.querySelector('[data-os="name"]')?.value || f.querySelector('[data-os="strasse"]')?.value); document.getElementById('scrT').textContent = v || (t.dataset.ck ? 'Neuer Kunde' : 'Neues Objekt'); }
-  if (t.dataset.os) { const id = t.dataset.sid, k = t.dataset.os, val = t.value; ckChain = ckChain.then(async () => { const x = await db.get('sites', id); if (x) { x[k] = val; await db.put('sites', x); } }); return; }
+  if (t.dataset.os) { const id = t.dataset.sid, k = t.dataset.os, val = t.value; ckChain = ckChain.then(async () => { const x = await db.get('sites', id); if (x) { x[k] = val; await db.put('sites', x); if (STAMM.objekt.includes(k)) await stammToProtos({ siteId: id }); } }); return; }
   if (t.id === 'ndSite') document.getElementById('ndSiteNew').classList.toggle('hidden', !!t.value);
   if (t.id === 'ndKunde') document.getElementById('ndKundeNew').classList.toggle('hidden', !!t.value);
   if (t.dataset.gd && curDoor) { const [g, k] = t.dataset.gd.split('.'); ((curDoor.data ||= {})[g] ||= {})[k] = t.value; clearTimeout(doorTimer); doorTimer = setTimeout(() => { doorTimer = null; saveGate(curDoor); }, 400); return; }
-  if (t.dataset.ck) { const id = t.dataset.cid, k = t.dataset.ck, val = t.value; ckChain = ckChain.then(async () => { const c = await db.get('customers', id); if (c) { c[k] = val; await db.put('customers', c); } }); return; }
+  if (t.dataset.ck) { const id = t.dataset.cid, k = t.dataset.ck, val = t.value; ckChain = ckChain.then(async () => { const c = await db.get('customers', id); if (c) { c[k] = val; await db.put('customers', c); if (STAMM.kunde.includes(k)) await stammToProtos({ customerId: id }); } }); return; }
   if (!insp && visit && t.dataset.vh) { const [g, k] = t.dataset.vh.split('.'); const P = editPair(ensurePairs(visit)); (P[g] ||= {})[k] = t.value; if (g === 'kunde' && k === 'name') kunTyped.add(P.id); refreshPairChip(); return saveVisitSoon(); }
   if (!insp && visit && t.dataset.vf) { if (t.dataset.vf === 'datum' && visitDatum0 == null) visitDatum0 = visit.datum || ''; visit[t.dataset.vf] = t.value; return saveVisitSoon(); }
   if (!insp) return;
@@ -5460,7 +5507,7 @@ async function confirmRestore() {
     const mm = await mergeMemory();
     const r = await restoreAll(data);
     await reconcileMerges(mm);
-    await migrateSigned(); await migrateKopie(); await migrateTodos();
+    await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm();
     insp = null; tpl = null; visit = null;
     buzz([20, 40, 20]);
     if (location.hash === '#/' || !location.hash) await route(); else location.hash = '#/';
@@ -5493,7 +5540,7 @@ async function receiveFile(file) {
     const mm = await mergeMemory();
     const r = await importFile(file);
     await reconcileMerges(mm);
-    await migrateSigned(); await migrateKopie(); await migrateTodos();
+    await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm();
     insp = null; tpl = null;
     const parts = [];
     if (r.isNew) parts.push('Neuer Termin übernommen.');
@@ -5564,7 +5611,7 @@ async function showVersion() {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
   showVersion();
-  try { await migrateSigned(); await migrateKopie(); await migrateTodos(); } catch (e) { console.warn('Umstellung', e); }
+  try { await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); } catch (e) { console.warn('Umstellung', e); }
   // Nach Unterbrechung direkt dort weitermachen, wo man war (innerhalb von 12 Stunden)
   const last = settings.get('last', null);
   if ((!location.hash || location.hash === '#/') && last && Date.now() - last.at < 12 * 3600e3) {
