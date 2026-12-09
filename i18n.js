@@ -203,6 +203,7 @@ const EN = {
   'Abgehakt': 'Ticked', 'Abhaken': 'Tick', 'Zu prüfen erledigt': 'Check done', 'Termin angelegt.': 'Appointment created.',
   'Die Tür und ihre Protokolle bleiben erhalten.': 'The door and its reports are kept.', '🖨 Protokolle drucken': '🖨 Print reports',
   'Alle anderen Wartungen dieses Termins sind abgehakt.': 'All other maintenance tasks of this appointment are ticked.',
+  '✕ Vom Plan entfernen': '✕ Remove from plan', 'Vom Plan entfernen ( Entf )': 'Remove from plan ( Del )',
 };
 
 const RULES = [
