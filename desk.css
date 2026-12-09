@@ -51,7 +51,7 @@ html.desk .bar-title.as-btn .caret { display: none; }
 html.desk .icon-btn { width: 30px; height: 30px; border-radius: 6px; background: none; color: var(--ink); border: 1px solid var(--line); font-size: .95em; }
 html.desk .icon-btn:hover { background: var(--hover); }
 html.desk .bar .saved { color: var(--muted); }
-html.desk .bar .saved.ok { color: var(--ok); }
+html.desk .bar .saved.ok { color: var(--muted); }
 html.desk .segs { display: none; }
 .tb-btn { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink);
   font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; text-decoration: none; }
@@ -97,9 +97,8 @@ html.desk main.step { max-width: 1100px; }
 .dt .pill { font-size: .8em; padding: 1px 8px; }
 .kind-tag { display: inline-block; font-size: .78em; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: var(--na-bg); }
 .kind-tag.tuer { background: color-mix(in srgb, var(--brand) 14%, var(--card)); color: var(--brand); }
-.dt tr.st-fertig td:first-child { box-shadow: inset 3px 0 var(--ok); }
-.dt tr.st-maengel td:first-child { box-shadow: inset 3px 0 var(--bad); }
-.dt tr.st-arbeit td:first-child { box-shadow: inset 3px 0 var(--amber); }
+/* Farbsprache: Mängel nicht „außen“; offen / in Arbeit orange, erledigt ausgegraut */
+.dt tr.st-offen td:first-child, .dt tr.st-arbeit td:first-child { box-shadow: inset 3px 0 var(--attn); }
 html.desk .today { color: var(--brand); }
 
 /* Paare als Reiter */
@@ -173,7 +172,7 @@ html.desk .row.drow { display: grid; grid-template-columns: 1fr 210px 280px; gap
 html.desk main.step .row.drow:first-of-type { border-top: 1px solid var(--line); }
 html.desk .row.drow:hover { background: color-mix(in srgb, var(--hover) 60%, var(--card)); }
 html.desk .row.drow.ok { border-left-color: var(--ok); }
-html.desk .row.drow.b { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad-bg) 35%, var(--card)); }
+html.desk .row.drow.b { border-left-color: var(--bad); }
 html.desk .row.drow.nv { border-left-color: var(--na); }
 html.desk .row.drow.has-prev { border-left-style: dotted; }
 html.desk .row.drow.was-b { box-shadow: none; }
@@ -225,7 +224,7 @@ html.desk .sheet-h { margin: 6px 8px 8px; font-size: 1em; }
 html.desk .sheet-inner .big-btn { display: flex; width: 100%; justify-content: flex-start; text-align: left; min-height: 32px; padding: 5px 10px; margin: 0; border: 0; border-radius: 6px; background: none; color: var(--ink); font-weight: 500; }
 html.desk .sheet-inner .big-btn:hover { background: var(--hover); filter: none; }
 html.desk .sheet-inner .big-btn.primary { background: var(--brand); color: #fff; justify-content: center; margin-top: 6px; }
-html.desk .sheet-inner .danger-row { color: var(--bad); }
+html.desk .sheet-inner .danger-row { color: var(--error); }
 html.desk .sheet-inner p { margin: 6px 8px; }
 html.desk .snack { left: calc(var(--nav-off) + 20px); right: auto; max-width: 560px; bottom: 60px; padding: 9px 14px; border-radius: 8px; }
 html.desk kbd { font-size: .8em; }
@@ -344,7 +343,7 @@ html.desk .vg-lbl select.field { min-height: 30px; padding: 2px 6px; width: auto
 html.desk tr.dt-group.vg-h.lvl2 td { padding-left: 28px; background: none; font-size: .92em; }
 
 /* Datensicherung */
-.tb-btn.due { border-color: var(--bad); color: var(--bad); }
+.tb-btn.due { border-color: var(--attn); color: var(--attn); }
 .dk-panel.backup-card { margin-top: 14px; }
 .dk-panel.backup-card p { padding: 0 14px; }
 .dk-panel.backup-card p:first-of-type { margin-top: 10px; }
@@ -419,3 +418,4 @@ html.desk .file-meta { padding-left: 0; align-self: center; margin-right: 6px; }
 html.desk .file-dl, html.desk .file-x { width: 32px; height: 32px; }
 html.desk .file-open { min-height: 32px; }
 html.desk .file-note { margin-top: 2px; }
+.dt tr.st-fertig td, .dt tr.st-maengel td { color: var(--quiet); background: var(--quiet-bg); }

@@ -603,7 +603,7 @@ async function renderHome() {
         const u = unitOf(i), v = sr.vOf(i), [cls, label] = itemState(i);
         return `<div class="row-wrap"><button class="list-row" data-act="open" data-id="${i.id}"><span><strong>${u.nr ? `<span class="nr-tag">${esc(u.nr)}</span> ` : ''}${esc(u.standort || `${u.noun} ohne Standort`)}</strong><br>
           <span class="muted small">${esc(u.noun)} · ${esc(inspTitle(i))}${v ? ` · Termin ${esc(v.datum || '')}` : i.datum ? ' · ' + esc(i.datum) : ''}</span></span>
-          <span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></button></div>`;
+          <span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : cls === 'arbeit' ? 'attn' : ''}">${esc(label)}</span></button></div>`;
       }).join('') || '<p class="muted">Nichts gefunden.</p>'}</section>` : ''}
       ${sr ? '' : `<button class="big-btn primary" data-act="newVisit">＋ Neuer Termin</button>
       <div class="nav3"><a class="big-btn as-a" href="#/k">👤 Kunden</a><a class="big-btn as-a" href="#/o">🏢 Objekte</a><a class="big-btn as-a" href="#/tueren">🚪 Türen</a></div>
@@ -641,7 +641,7 @@ function visitRow({ v, n, d: done, def: defects }) {
   return `<div class="row-wrap"><button class="list-row" data-act="openVisit" data-id="${v.id}">
     <span><strong>${esc(visitTitle(v))}</strong><br>
       <span class="muted small">${today ? '<b class="today">Heute</b> · ' : esc(v.datum || '') + ' · '}${esc(visitKunden(v))}</span><br>
-      <span class="muted small">${n ? `${done} von ${n} erledigt` : 'noch keine Aufgaben'}${defects ? ` · <b class="red">${defects} mit Mängeln</b>` : ''}</span></span>
+      <span class="muted small">${n ? `${done} von ${n} erledigt` : 'noch keine Aufgaben'}${defects ? ` · ${defects} mit Mängeln` : ''}</span></span>
     <span class="chev">›</span></button><button class="more-btn" data-act="menu" data-for="visit" data-id="${v.id}" aria-label="Mehr">⋯</button></div>`;
 }
 // Ein Termin hat eine Liste von Paaren aus Kunde + Objekt. Jede Tür / jedes Tor gehört zu genau einem Paar.
@@ -679,7 +679,7 @@ function progressMini(i) {
   const answered = items.filter(it => i.answers?.[it.id]?.s).length;
   const defects = items.filter(it => i.answers?.[it.id]?.s === 'b').length;
   return `<span class="mini-progress"><span style="width:${Math.round(answered / items.length * 100)}%"></span></span>
-    <span class="muted small">${answered} von ${items.length} Punkten${defects ? ` · <b class="red">${defects} Mängel</b>` : ''}</span>`;
+    <span class="muted small">${answered} von ${items.length} Punkten${defects ? ` · ${defects} Mängel` : ''}</span>`;
 }
 function listRow(i) {
   const defects = Object.values(i.answers || {}).filter(a => a.s === 'b').length;
@@ -1650,14 +1650,14 @@ async function visitInfos() {
 function protoLabel(p) {
   if (!p) return ['', 'noch kein Protokoll'];
   const d = p.datum || 'ohne Datum', [c, l] = protoState(p);
-  return [c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : '', `${d} · ${l}`];
+  return [c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : c === 'arbeit' ? 'attn' : '', `${d} · ${l}`];
 }
 // Nur zwei Stände: ausgefüllt (jeder eingeschaltete Abschnitt voll oder „✓ Geprüft“) oder in Arbeit. Mängel färben „ausgefüllt“ rot, ohne eigenen Text.
 function protoState(i) {
   if (!(Object.values(i.answers || {}).some(a => a.s) || Object.keys(i.checked || {}).some(k => k !== 'head')) || openCount(i)) return ['arbeit', 'in Arbeit'];
   return [defectCount(i) ? 'maengel' : 'fertig', 'ausgefüllt'];
 }
-const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : ''}">${esc(l)}</span>`; };
+const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : c === 'arbeit' ? 'attn' : ''}">${esc(l)}</span>`; };
 // Stand einer Zeile im Termin: abgehakt = fertig (rot, wenn das Protokoll Mängel hat), sonst nach dem Protokoll
 function rowState(r) {
   const p = r.proto, m = p ? defectCount(p) : 0;
@@ -3708,10 +3708,10 @@ async function renderDoor(id) {
     const src = i.sig?.ag?.paper ? 'auf Papier unterschrieben' : '';
     const act = `data-act="open" data-id="${i.id}"`;
     return DESK ? `<tr class="dt-click" ${act}><td class="nw"><b>${esc(i.datum || '–')}</b></td><td>${src}</td><td>${esc(i.header?.kunde?.name || '')}</td>
-        <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></td><td class="muted">${esc((i.remarks || '').split('\n')[0].slice(0, 80))}</td></tr>`
+        <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : cls === 'arbeit' ? 'attn' : ''}">${esc(label)}</span></td><td class="muted">${esc((i.remarks || '').split('\n')[0].slice(0, 80))}</td></tr>`
       : `<div class="row-wrap"><button class="list-row" ${act}><span><strong>${esc(i.datum || 'ohne Datum')}</strong> <span class="muted small">${src}</span><br>
         <span class="muted small">${esc((i.remarks || '').split('\n')[0].slice(0, 60))}</span></span>
-        <span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></button></div>`;
+        <span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : cls === 'arbeit' ? 'attn' : ''}">${esc(label)}</span></button></div>`;
   };
   const log = (g.log || []).slice().reverse();
   $app.innerHTML = `
@@ -4357,7 +4357,7 @@ function drawVbar() {
       ? `<select class="pv-vsel" data-pvvisit aria-label="Termin wählen">${PS.visits.map(x => `<option value="${x.v.id}" ${x.v.id === cur.v.id ? 'selected' : ''}>${esc(vLabel(x))}</option>`).join('')}</select>`
       : `<span class="pv-vlbl">${esc(vLabel(cur))}</span>`)
       + `<button type="button" class="pv-vgo" data-act="menuGo" data-href="#/t/${cur.v.id}" title="Liste des Termins">Zum Termin ›</button>`
-      + `<span class="pv-leg"><i class="st-offen"></i>offen <i class="st-arbeit"></i>in Arbeit <i class="st-fertig"></i>erledigt <i class="st-maengel"></i>mit Mängeln</span>`
+      + `<span class="pv-leg"><i class="st-offen"></i>offen <i class="st-fertig"></i>✓ erledigt</span>`
       : `<span class="pv-voff">${PS.visits.length === 1 ? '1 Termin an diesem Objekt' : `${PS.visits.length} Termine an diesem Objekt`}</span>`);
 }
 // Termin ein- oder ausschalten / wechseln, ohne den Ausschnitt des Plans zu verlieren
@@ -4376,13 +4376,13 @@ async function planRefresh() {
   drawVbar(); drawTabs(); drawPins();
   if (sel && PS.gates.some(g => g.id === sel)) openCard(sel); else closeCard();
 }
+// Farbsprache: mit Termin nur „offen“ (orange) oder „erledigt“ (alle Aufgaben abgehakt, ausgegraut); Mängel nicht.
+// Ohne Termin ist nichts fällig: alle Markierungen neutral.
 function pinStatus(g) {
-  const it = PS.inV.get(g.id); if (it) return itemState(it)[0];
-  const ps = PS.protos.get(g.id) || [];
-  const d = ps.filter(i => isReal(i)).sort(protoSort)[0];
-  return !d ? 'nie' : hasDefects(d) ? 'maengel' : openCount(d) && Object.values(d.answers || {}).some(a => a.s) ? 'arbeit' : 'fertig';
+  const it = PS.inV.get(g.id); if (!it) return 'nie';
+  return it.todos.length && it.todos.every(t => t.done) ? 'fertig' : 'offen';
 }
-const PIN_ST = { offen: 'offen', arbeit: 'in Arbeit', fertig: 'ohne Mängel', maengel: 'mit Mängeln', nie: 'noch nie geprüft' };
+const PIN_ST = { offen: 'offen', fertig: 'erledigt', nie: '' };
 // Markierung: kleiner Punkt am Ort (Tür rund, Tor eckig, Farbe = Status). Der Name steht außerhalb
 // des Plans am Rand, eine Linie führt vom Punkt zum Namen. So bleibt der Plan frei.
 function drawPins() {
@@ -4393,7 +4393,7 @@ function drawPins() {
   const tip = (g) => { const u = gateUnit(g); return esc(`${u.noun} ${u.nr || ''} ${u.standort || ''}`.trim()); };
   box.innerHTML = `<svg class="pv-lines" id="pvLines">${gs.map(g => `<line class="${cls(g)}" data-gid="${g.id}"/>`).join('')}</svg>`
     + gs.map(g => `<button type="button" class="pv-pin ${cls(g)}" data-gid="${g.id}" title="${tip(g)}" aria-label="${tip(g)}"></button>`).join('')
-    + gs.map(g => `<button type="button" class="pv-lbl ${cls(g)}" data-gid="${g.id}" title="${tip(g)}">${esc(gateUnit(g).nr || '?')}</button>`).join('')
+    + gs.map(g => `<button type="button" class="pv-lbl ${cls(g)}" data-gid="${g.id}" title="${tip(g)}">${pinStatus(g) === 'fertig' ? '✓ ' : ''}${esc(gateUnit(g).nr || '?')}</button>`).join('')
     + (PS.temp ? '<span class="pv-pin temp"></span>' : '');
   box.querySelectorAll('.pv-lbl').forEach(el => { el._w = el.offsetWidth; el._h = el.offsetHeight; });
   drawList();
@@ -4652,7 +4652,7 @@ function openCard(gid) {
   const todoHtml = it ? `<div class="pv-todos">${it.todos.map(t => `<div class="vt-sub pv-todo"><span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}${t === it.wartung ? ` <span class="pill ${pc}">${esc(pl)}</span>` : ''}</span>${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`))}</div>`).join('')}
     ${(g.todos || []).filter(t => !t.done).map(t => `<div class="vt-sub pin pv-todo"><span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span>${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}</div>`).join('')}</div>` : '';
   document.getElementById('pvStage').insertAdjacentHTML('beforeend', `<div class="pv-ui pv-card" id="pvCard">
-    <div class="pv-card-h"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || 'ohne Nr.')}</b> <span class="pv-st st-${s}">${esc(it ? rowState(it)[1] : PIN_ST[s])}</span>
+    <div class="pv-card-h"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || 'ohne Nr.')}</b> <span class="pv-st st-${s}">${esc(PIN_ST[s])}</span>
       <button class="pv-find-x" data-act="pvCardX" aria-label="Schließen">✕</button></div>
     <div class="muted small">${esc([u.standort || 'ohne Standort', u.typ].filter(Boolean).join(' · '))}${planCtx.vid ? (it ? L(' · in diesem Termin', ' · in this appointment') : L(' · nicht in diesem Termin', ' · not in this appointment')) : ''}</div>
     ${todoHtml}
@@ -5509,7 +5509,7 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
       <td class="num">${tore || ''}</td>
       <td class="num">${tueren || ''}</td>
       <td class="nw">${progBar(d, n)} <span class="muted">${d}/${n}</span></td>
-      <td class="num">${m ? `<b class="red">${m}</b>` : ''}</td>
+      <td class="num">${m ? `${m}` : ''}</td>
       <td class="acts"><button class="ib" data-act="sendVisit" data-id="${v.id}" title="Termin senden">📤</button><button class="ib" data-act="menu" data-for="visit" data-id="${v.id}" title="Mehr">⋯</button></td></tr>`;
   };
   const head = `<thead><tr><th>Datum</th><th>Objekt</th><th>Kunde</th><th class="num">Tore</th><th class="num">Türen</th><th>Fortschritt</th><th class="num">Mängel</th><th></th></tr></thead>`;
@@ -5527,7 +5527,7 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
         ${sr.hits.map(i => { const u = unitOf(i), v = sr.vOf(i), [cls, label] = itemState(i); return `<tr class="dt-click" data-act="open" data-id="${i.id}">
           <td><b>${esc(u.nr || '')}</b></td><td><span class="kind-tag ${kindOf(i)}">${esc(u.noun)}</span></td><td><b>${esc(u.standort || '–')}</b></td><td>${esc(u.typ || '')}</td>
           <td>${esc(inspTitle(i))}</td><td>${esc(i.header?.kunde?.name || '')}</td><td class="nw">${esc(v?.datum || i.datum || '')}</td>
-          <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : ''}">${esc(label)}</span></td></tr>`; }).join('')}</tbody></table>` : '<p class="dk-empty">Nichts gefunden.</p>'}</section>` : `
+          <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : cls === 'arbeit' ? 'attn' : ''}">${esc(label)}</span></td></tr>`; }).join('')}</tbody></table>` : '<p class="dk-empty">Nichts gefunden.</p>'}</section>` : `
       ${resume ? `<button class="dk-resume" data-act="open" data-id="${resume.id}"><span class="eyebrow">Weitermachen</span> <b>${esc(unitOf(resume).standort || inspTitle(resume))}</b> <span class="muted">${esc(inspTitle(resume))}</span> <span class="link-ish">Öffnen ›</span></button>` : ''}
       <section class="dk-panel">
         <h2>Offene Termine <span class="muted">${open.length}</span></h2>
@@ -5568,7 +5568,7 @@ async function renderVisitDesk() {
       pair: () => `<td class="muted">${esc(pairLabel(pairById(v, r.pairId) || {}))}</td>`,
       status: () => `<td>${w ? `<span class="pill ${pc}">${esc(pl)}</span>` : '<span class="muted">–</span>'}</td>`,
       wartung: () => `<td class="wcb">${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`)) : ''}</td>`,
-      maengel: () => `<td class="num">${m ? `<b class="red">${m}</b>` : ''}</td>`,
+      maengel: () => `<td class="num">${m ? `${m}` : ''}</td>`,
       weitere: () => `<td class="vt-subs">${subs}</td>`,
     };
     return `<tr class="dt-click st-${cls}" data-act="rowOpen" data-id="${r.id}">
@@ -5604,7 +5604,7 @@ async function renderVisitDesk() {
         ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
         ${doors.length > 1 ? `<label class="vg-lbl muted">${L('Gruppieren', 'Group')} ${vGroupSel('field sm')}</label>` : ''}
         ${doors.length ? vColPick(showAll) : ''}
-        <span class="dk-sum-r">${progBar(V.done, V.todos.length)} <b>${V.done} von ${V.todos.length} erledigt</b>${V.def ? ` · <b class="red">${V.def} mit Mängeln</b>` : ''}</span>
+        <span class="dk-sum-r">${progBar(V.done, V.todos.length)} <b>${V.done} von ${V.todos.length} erledigt</b>${V.def ? ` · ${V.def} mit Mängeln` : ''}</span>
       </div>
       <section class="dk-panel">
         ${doors.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${wSum}px"` : ''}>
@@ -5677,7 +5677,7 @@ function backupCard(hasData) {
   const due = backupDue(true);
   return `<section class="${DESK ? 'dk-panel' : 'card'} backup-card${due ? ' due' : ''}">
     <h2>💾 Datensicherung</h2>
-    <p class="${due ? 'red' : 'muted'} small"><span>${esc(backupLast())}</span>${due ? ' <span>Bitte regelmäßig sichern: die Daten liegen nur auf diesem Gerät.</span>' : ''}</p>
+    <p class="${due ? 'attn-t' : 'muted'} small"><span>${esc(backupLast())}</span>${due ? ' <span>Bitte regelmäßig sichern: die Daten liegen nur auf diesem Gerät.</span>' : ''}</p>
     <p class="muted small">Eine Datei mit allem: Kunden, Objekte, Türen und Tore, Termine, Protokolle, Fotos und Etagenpläne. Am besten in iCloud, Google Drive, OneDrive oder per Mail an sich selbst ablegen.</p>
     <div class="backup-btns">
       <button class="${DESK ? 'tb-btn primary' : 'big-btn primary'}" data-act="backupAll">💾 Alles sichern</button>

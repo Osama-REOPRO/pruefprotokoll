@@ -45,6 +45,7 @@ Verbindliche Farbsprache mit lebenden Beispielen: [`docs/design.html`](docs/desi
 Kurz: Orange = braucht jetzt Aufmerksamkeit, Blau = antippbar, Ausgegraut = erledigt / nicht Teil dieser Arbeit,
 Rot nur für Fehler und Löschen. Mängel nicht „außen“ zeigen (keine Farbe an Plan-Markierungen oder Listenzeilen).
 Abschnitte mit dem Schild **PROPOSED** sind noch nicht freigegeben und werden nicht eingebaut, bis dort **AGREED** steht.
+Im Code nur die Variablen aus `styles.css` benutzen (`--attn`, `--brand`, `--quiet`, `--info-bg`, `--ok`/`--bad`/`--na`, `--error`), keine neuen festen Farben.
 Ändert sich die Farbsprache, die Seite in derselben Änderung anpassen.
 
 ## Sonst

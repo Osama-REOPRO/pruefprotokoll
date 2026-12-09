@@ -24,7 +24,7 @@
     /* Error / destructive: delete, duplicate number, invalid input. Text or outline only. */
     --error: #c81e1e;
 
-    /* Protocol answers (PROPOSED, option C): dark desaturated solid fill, white text */
+    /* Protocol answers (AGREED, option C): dark desaturated solid fill, white text */
     --ok-tint: #4f7a5f;  --ok-tint-ink: #fff;  --ok-tint-line: #4f7a5f;
     --bad-tint: #9b5656; --bad-tint-ink: #fff; --bad-tint-line: #9b5656;
     --na-tint: #6b7280;  --na-tint-ink: #fff;  --na-tint-line: #6b7280;
@@ -160,6 +160,8 @@
     <li><b>Greyed out</b> = done and out of the way, or not part of the current work. It's one recipe used everywhere (section 3). It is <i>not</i> used for finished protocol sections: those keep their colours (section 6).</li>
     <li><b>Red</b> = something is wrong or destructive (delete, duplicate number, invalid input), as text or outline, never as a large fill. Defects (Mängel) are the protocol's content, not an alarm.</li>
     <li><b>Mängel are not shown "on the outside".</b> Not on map pins, not on list rows, not on row edges. They appear only inside the protocol (and its small pill on the door's card).</li>
+    <li><b>Headers</b> are white (the card colour) on phone, tablet and PC, not a blue bar. Blue stays for things you can tap.</li>
+    <li>In the code these roles are CSS variables in <code>styles.css</code>: <code>--attn</code> / <code>--amber</code> (orange), <code>--brand</code> (blue), <code>--quiet</code> / <code>--quiet-bg</code> (greyed out), <code>--info-bg</code> (hint boxes), <code>--ok</code> / <code>--bad</code> / <code>--na</code> (answers), <code>--error</code>.</li>
     <li>The printed form never changes. It stays exactly like the paper original.</li>
   </ul>
 
@@ -173,7 +175,7 @@
       <div class="sw"><i style="background:var(--quiet)"></i><div><b>--quiet</b><span>Greyed out: done, not part of this work</span></div></div>
       <div class="sw"><i style="background:var(--error)"></i><div><b>--error</b><span>Error, delete (text or outline only)</span></div></div>
     </div>
-    <div class="panel"><h4>Protocol answers <span class="badge proposed">PROPOSED</span></h4>
+    <div class="panel"><h4>Protocol answers <span class="badge agreed">AGREED</span></h4>
       <div class="sw"><i style="background:var(--ok-tint)"></i><div><b>--ok-tint</b><span>o.B. selected (dark greyish green, white text)</span></div></div>
       <div class="sw"><i style="background:var(--bad-tint)"></i><div><b>--bad-tint</b><span>B. selected (dark greyish red, white text)</span></div></div>
       <div class="sw"><i style="background:var(--na-tint)"></i><div><b>--na-tint</b><span>n.v. selected (grey, white text)</span></div></div>
@@ -239,7 +241,7 @@
     </div>
   </div>
 
-  <h2>6. Filling a protocol <span class="badge proposed">PROPOSED</span></h2>
+  <h2>6. Filling a protocol <span class="badge agreed">AGREED</span></h2>
   <p>Selected answers use a <b>dark desaturated solid fill</b> (option C) instead of full green or red. It's still clear at a glance but much calmer. A finished section keeps its colours and does <b>not</b> turn grey. The whole page follows the same language: the "Abschnitt an" switches are blue (a control, not a status), and hint boxes are neutral grey instead of yellow.</p>
   <div class="grid">
     <div class="panel old"><h4>Today (solid fills)</h4>
@@ -247,7 +249,7 @@
       <div class="row b"><div class="row-lbl">Schließer dicht</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b on">B.</button><button class="s-na">n.v.</button></div></div>
       <div class="row na"><div class="row-lbl">Rauchmelder</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b">B.</button><button class="s-na on">n.v.</button></div></div>
     </div>
-    <div class="panel new"><h4>Proposed (option C: dark desaturated fill)</h4>
+    <div class="panel new"><h4>Now (option C: dark desaturated fill)</h4>
       <div class="row ok"><div class="row-lbl">Feststellanlage funktioniert</div><div class="seg"><button class="s-ok on">o.B.</button><button class="s-b">B.</button><button class="s-na">n.v.</button></div></div>
       <div class="row b"><div class="row-lbl">Schließer dicht</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b on">B.</button><button class="s-na">n.v.</button></div></div>
       <div class="row na"><div class="row-lbl">Rauchmelder</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b">B.</button><button class="s-na on">n.v.</button></div></div>
@@ -257,7 +259,7 @@
   <h3>Switches and hint boxes</h3>
   <div class="grid">
     <div class="panel"><h4>Today</h4><span class="tsw old on"><span class="sw"><i></i></span>Abschnitt an</span><div class="info old">Daten der Tür übernommen. Nur prüfen, was sich geändert hat.</div></div>
-    <div class="panel"><h4>Proposed</h4><span class="tsw on"><span class="sw"><i></i></span>Abschnitt an</span><span class="tsw"><span class="sw"><i></i></span>aus</span><div class="info">Daten der Tür übernommen. Nur prüfen, was sich geändert hat.</div></div>
+    <div class="panel"><h4>Now</h4><span class="tsw on"><span class="sw"><i></i></span>Abschnitt an</span><span class="tsw"><span class="sw"><i></i></span>aus</span><div class="info">Daten der Tür übernommen. Nur prüfen, was sich geändert hat.</div></div>
   </div>
   <h3>"Abschnitt fertig" button</h3>
   <p>It stands out (orange) until you tap it, then goes quiet. The section's answers keep their colours either way.</p>
