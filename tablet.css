@@ -1,0 +1,57 @@
+/* ---------- Tablet (Touch), Maßstab: iPad mini (744 × 1133 hochkant, 1133 × 744 quer) ----------
+   Gilt nur ohne Maus (html.desk ist der PC) und erst ab 700 px Breite UND 600 px Höhe:
+   Handys bleiben unverändert, auch quer gehalten (dort ist die Höhe unter 500 px).
+   Fingergroße Knöpfe bleiben wie auf dem Handy; genutzt wird die zusätzliche Breite. */
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+@media screen and (min-width: 700px) and (min-height: 600px) {
+  /* Inhalt, untere Leiste und Snackbar mit Rand zum Bildschirmrand (auch bei Kamera-/Rundungsbereich) */
+  html:not(.desk) main { padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); max-width: 720px; }
+  /* Untere Leiste: Knöpfe so breit wie der Inhalt darüber, nicht über die ganze Breite gezogen */
+  html:not(.desk) .bottom { padding-left: max(20px, calc((100% - 680px) / 2)); padding-right: max(20px, calc((100% - 680px) / 2)); }
+  html:not(.desk) .sel-bar { padding-left: max(20px, calc((100% - 680px) / 2)); padding-right: max(20px, calc((100% - 680px) / 2)); }
+
+  /* Auswahlfenster (Bottom Sheets): mittig und nicht über die volle Breite, unten weiter am Daumen */
+  html:not(.desk) .sheet { justify-content: center; }
+  html:not(.desk) .sheet-inner { max-width: 640px; border-radius: 18px 18px 0 0; box-shadow: 0 -6px 30px rgba(0,0,0,.18); }
+  html:not(.desk) .sheet-inner.gpop-sheet { max-width: 760px; }
+
+  /* Bildschirmtastatur offen (html.kb, app.js): die untere Leiste würde sonst das Feld verdecken
+     und quer die Hälfte der verbleibenden Höhe belegen. Nach dem Tippen ist sie sofort wieder da. */
+  html.kb:not(.desk) .bottom, html.kb:not(.desk) .sel-bar { display: none; }
+  html.kb:not(.desk) .snack { bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
+
+/* Tablet quer: Inhalt breiter, im Protokoll die Abschnitte dauerhaft links (wie am PC, aber fingergroß) */
+@media screen and (min-width: 1000px) and (min-height: 600px) {
+  html:not(.desk) main { max-width: 980px; }
+  html:not(.desk) .bottom, html:not(.desk) .sel-bar { padding-left: max(20px, calc((100% - 940px) / 2)); padding-right: max(20px, calc((100% - 940px) / 2)); }
+
+  /* Formulare (Stammdaten, Tür/Tor, Kunde, Objekt): vier Spalten statt zwei, lange Felder über zwei */
+  html:not(.desk) .grid > .fld { width: auto; flex: 2 1 calc(50% - 6px); }
+  html:not(.desk) .grid > .fld.half { flex: 1 1 calc(25% - 9px); }
+  html:not(.desk) .grid > .fld:has(textarea) { flex-basis: 100%; }
+
+  /* Termin: Türen und Tore in zwei Spalten, Sortieren und Gruppieren nebeneinander */
+  html:not(.desk) main.visit-page { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; align-items: start; }
+  html:not(.desk) main.visit-page > * { grid-column: 1 / -1; }
+  html:not(.desk) main.visit-page > .vt-item:not(.loose), html:not(.desk) main.visit-page > .sort-bar { grid-column: auto; }
+  html:not(.desk) main.visit-page > .vt-item { margin-bottom: 12px; }
+
+  /* Protokoll: Abschnittsleiste links. Ersetzt den Fortschrittsstreifen oben (spart Höhe). */
+  html:not(.desk) #app > .side-steps { display: flex; flex-direction: column; gap: 2px; position: fixed; z-index: 15;
+    left: 0; top: var(--hdr, 64px); bottom: 0; width: 280px; overflow-y: auto; overscroll-behavior: contain;
+    padding: 10px 8px calc(96px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    background: var(--card); border-right: 1px solid var(--line); }
+  html:not(.desk) #app:has(> .side-steps) > .segs { display: none; }
+  html:not(.desk) #app:has(> .side-steps) > main { max-width: none; margin: 0 0 0 280px;
+    padding-left: max(28px, calc((100vw - 1040px) / 2)); padding-right: max(28px, env(safe-area-inset-right), calc((100vw - 1040px) / 2)); }
+  html:not(.desk) #app:has(> .side-steps) .bottom { left: 280px; padding-left: max(20px, calc((100% - 1040px) / 2)); padding-right: max(20px, calc((100% - 1040px) / 2)); }
+  html:not(.desk) .side-step { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 52px; padding: 6px 10px; text-align: left;
+    border: 0; border-radius: 10px; background: none; font-size: .95em; line-height: 1.2; }
+  html:not(.desk) .side-step .side-t { flex: 1; min-width: 0; }
+  html:not(.desk) .side-step .dot { flex: none; }
+  html:not(.desk) .side-step.cur { background: color-mix(in srgb, var(--brand) 14%, var(--card)); color: var(--brand); font-weight: 700; }
+  html:not(.desk) .side-step.cur .muted { color: var(--brand); }
+}
