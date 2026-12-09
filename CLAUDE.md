@@ -39,6 +39,14 @@ node tools/check-i18n.mjs
 Das Skript liest alle Texte aus dem Quellcode und meldet jeden deutschen Text ohne englische
 Übersetzung. Es muss ohne Fehler durchlaufen.
 
+## Farben und Gestaltung
+
+Verbindliche Farbsprache mit lebenden Beispielen: [`docs/design.html`](docs/design.html) (im Browser öffnen).
+Kurz: Orange = braucht jetzt Aufmerksamkeit, Blau = antippbar, Ausgegraut = erledigt / nicht Teil dieser Arbeit,
+Rot nur für Fehler und Löschen. Mängel nicht „außen“ zeigen (keine Farbe an Plan-Markierungen oder Listenzeilen).
+Abschnitte mit dem Schild **PROPOSED** sind noch nicht freigegeben und werden nicht eingebaut, bis dort **AGREED** steht.
+Ändert sich die Farbsprache, die Seite in derselben Änderung anpassen.
+
 ## Sonst
 
 - Kein Build-Schritt. Nach jeder Änderung `VERSION` in `sw.js` erhöhen.

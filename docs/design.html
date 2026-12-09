@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prüfprotokoll · Design reference (colour language)</title>
+<!--
+  Design reference for the app. Open this file in a browser: every example is live HTML/CSS, no images.
+  Rules in sections marked AGREED apply to all new and changed screens. Sections marked PROPOSED are
+  waiting for Osama's OK: do not build them into the app until the badge says AGREED.
+  When the colour language changes, change this page in the same pull request.
+-->
+<style>
+  /* ===== Colour roles (the only colours a screen should use) ===== */
+  :root {
+    --bg: #eef1f5; --card: #fff; --ink: #111827; --muted: #5b6474; --line: #d5dae2;
+
+    /* Attention: needs the user now (open to-do, unanswered, not yet confirmed) */
+    --attn: #ea580c; --attn-ink: #fff; --attn-bg: #ffedd5;
+    /* Tappable: buttons, links, current step. Never a status. */
+    --tap: #0b4ea2; --tap-ink: #fff;
+    /* Greyed out: done and out of the way / not part of the current work */
+    --quiet: #9aa1ab; --quiet-bg: #f1f3f6;
+    /* Error / destructive: delete, duplicate number, invalid input. Text or outline only. */
+    --error: #c81e1e;
+
+    /* Protocol answers (PROPOSED): darker pastel tints, readable but calm */
+    --ok-tint: #a9d8b7;  --ok-tint-ink: #0f4d2a;  --ok-tint-line: #7fbf93;
+    --bad-tint: #f0adad; --bad-tint-ink: #7a1515; --bad-tint-line: #d98a8a;
+    --na-tint: #cbd0d8;  --na-tint-ink: #2d3540;  --na-tint-line: #a9b1bc;
+
+    /* Old values, only to show "today" next to "proposed" */
+    --old-ok: #15803d; --old-bad: #c81e1e; --old-na: #4b5563;
+  }
+  html.dark {
+    --bg: #0b0f16; --card: #161c26; --ink: #f1f5f9; --muted: #9aa4b2; --line: #2a3342;
+    --attn: #fb923c; --attn-ink: #1a0d02; --attn-bg: #3d2410;
+    --tap: #3b82f6; --tap-ink: #fff;
+    --quiet: #5f6875; --quiet-bg: #1b222d;
+    --error: #f87171;
+    --ok-tint: #24553a;  --ok-tint-ink: #c4f1d3;  --ok-tint-line: #35704f;
+    --bad-tint: #6a2a2a; --bad-tint-ink: #ffd4d4; --bad-tint-line: #8a3a3a;
+    --na-tint: #3a4350;  --na-tint-ink: #dbe2ea;  --na-tint-line: #4d5866;
+    --old-ok: #22c55e; --old-bad: #f87171; --old-na: #cbd5e1;
+  }
+
+  /* ===== Page ===== */
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { margin: 0 0 4px; } h2 { margin: 40px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { margin: 20px 0 8px; font-size: 1em; }
+  p, li { max-width: 70ch; } .muted { color: var(--muted); } code { background: var(--quiet-bg); padding: 1px 5px; border-radius: 4px; }
+  .top { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .badge { display: inline-block; font-size: .7em; font-weight: 800; letter-spacing: .05em; padding: 2px 8px; border-radius: 99px; vertical-align: middle; margin-left: 8px; }
+  .badge.agreed { background: #d1fae5; color: #065f46; } .badge.proposed { background: #fef3c7; color: #92400e; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .panel h4 { margin: 0 0 10px; font-size: .8em; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .rules li { margin: 4px 0; }
+  .theme-btn { font: inherit; font-weight: 600; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+
+  /* Swatches */
+  .sw { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+  .sw i { flex: none; width: 44px; height: 32px; border-radius: 8px; border: 1px solid var(--line); }
+  .sw b { display: block; } .sw span { font-size: .85em; color: var(--muted); }
+
+  /* ===== Greyed-out treatment (one recipe, used everywhere) ===== */
+  .greyed { color: var(--quiet); filter: saturate(0); }
+  .greyed .x-strong { font-weight: 500; }
+
+  /* ===== Map pins ===== */
+  .plan { position: relative; height: 230px; background: #2b3038; border-radius: 12px; overflow: hidden; }
+  .plan .sheet { position: absolute; inset: 22px 30px; background: #fff; border: 4px solid #333; }
+  .plan .sheet::before { content: ''; position: absolute; left: 33%; top: 0; bottom: 45%; border-left: 3px solid #333; }
+  .plan .sheet::after { content: ''; position: absolute; left: 0; right: 0; top: 55%; border-top: 3px solid #333; }
+  .pin { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 4px; }
+  .pin .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.55); }
+  .pin .lbl { font: 700 12px/1 system-ui, sans-serif; padding: 4px 7px; border-radius: 99px; border: 2px solid #fff; }
+  .pin.open .dot { width: 15px; height: 15px; background: var(--attn); }
+  .pin.open .lbl { background: var(--attn); color: #fff; }
+  .pin.done .dot { width: 10px; height: 10px; background: #8b929c; }
+  .pin.done .lbl { background: #c5cad1; color: #4b525c; border-color: #e5e7eb; font-weight: 600; }
+  .pin.other .dot { width: 9px; height: 9px; background: transparent; border: 1.5px solid #9aa1ab; box-shadow: none; opacity: .7; }
+  .pin.neutral .dot { background: #64748b; }
+  .pin.neutral .lbl { background: #fff; color: #334155; border-color: #94a3b8; }
+  .legend { display: flex; gap: 14px; align-items: center; font-size: .85em; margin-top: 8px; color: var(--muted); }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+
+  /* ===== Termin list rows ===== */
+  .trow { display: flex; gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--attn); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .trow .txt { flex: 1; } .trow .sub { font-size: .85em; color: var(--muted); }
+  .cb { flex: none; width: 40px; height: 40px; border-radius: 10px; border: 2px solid var(--attn); background: var(--card); display: grid; place-items: center; font-weight: 800; }
+  .trow.ticked { border-left-color: var(--line); background: var(--quiet-bg); }
+  .trow.ticked .txt { color: var(--quiet); }
+  .trow.ticked .cb { border-color: var(--quiet); background: var(--quiet); color: var(--card); }
+  .pill { font-size: .75em; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--quiet-bg); color: var(--muted); white-space: nowrap; }
+  .pill.attn { background: var(--attn-bg); color: var(--attn); }
+
+  /* ===== Protocol check items ===== */
+  .row { background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
+  .row.todo { border-left-color: var(--attn); }
+  .row-lbl { font-weight: 600; margin-bottom: 10px; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .seg button { min-height: 52px; border-radius: 12px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: .92em; }
+  /* today: solid fills */
+  .old .s-ok.on { background: var(--old-ok); border-color: var(--old-ok); color: #fff; }
+  .old .s-b.on { background: var(--old-bad); border-color: var(--old-bad); color: #fff; }
+  .old .s-na.on { background: var(--old-na); border-color: var(--old-na); color: var(--card); }
+  .old .row.ok { border-left-color: var(--old-ok); } .old .row.b { border-left-color: var(--old-bad); background: color-mix(in srgb, #fee2e2 45%, var(--card)); }
+  /* proposed: darker pastel tints */
+  .new .s-ok.on { background: var(--ok-tint); border-color: var(--ok-tint-line); color: var(--ok-tint-ink); }
+  .new .s-b.on { background: var(--bad-tint); border-color: var(--bad-tint-line); color: var(--bad-tint-ink); }
+  .new .s-na.on { background: var(--na-tint); border-color: var(--na-tint-line); color: var(--na-tint-ink); }
+  .new .row.ok { border-left-color: var(--ok-tint-line); } .new .row.b { border-left-color: var(--bad-tint-line); } .new .row.na { border-left-color: var(--na-tint-line); }
+
+  /* "Abschnitt fertig" button */
+  .check-btn { width: 100%; min-height: 52px; border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; }
+  .check-btn.due { background: var(--attn); border: 2px solid var(--attn); color: var(--attn-ink); }
+  .check-btn.done { background: none; border: 2px solid var(--line); color: var(--muted); font-weight: 600; }
+
+  /* Buttons */
+  .btn { font: inherit; font-weight: 600; border-radius: 10px; padding: 10px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .btn.primary { background: var(--tap); border-color: var(--tap); color: var(--tap-ink); }
+  .btn.link { border: 0; background: none; color: var(--tap); text-decoration: underline; padding: 10px 4px; }
+  .btn.danger { color: var(--error); border-color: var(--error); }
+  .btn[disabled] { color: var(--quiet); border-color: var(--line); background: var(--quiet-bg); cursor: default; }
+
+  .do, .dont { border-radius: 12px; padding: 10px 14px; margin: 8px 0; border: 1px solid var(--line); background: var(--card); }
+  .do b { color: #15803d; } .dont b { color: var(--error); }
+  html.dark .do b { color: #4ade80; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>Colour language</h1>
+      <div class="muted">Design reference for the Prüfprotokoll app · live examples, no images</div>
+    </div>
+    <button class="theme-btn" onclick="document.documentElement.classList.toggle('dark')">◐ Light / dark</button>
+  </div>
+
+  <h2>1. The rule <span class="badge agreed">AGREED</span></h2>
+  <p><b>Colour means "this needs you". Things that no longer need you get quiet.</b> Whatever is still open should catch the eye at a glance, even on a hectic site. Whatever is finished must not compete for attention.</p>
+  <ul class="rules">
+    <li><b>Orange</b> = needs attention now (an open to-do, something not yet confirmed). This is the only colour that marks "to do".</li>
+    <li><b>Blue</b> = you can tap this (buttons, links, the current step). Blue never means a status.</li>
+    <li><b>Greyed out</b> = done and out of the way, or not part of the current work. It's one recipe used everywhere (section 3). It is <i>not</i> used for finished protocol sections: those keep their colours (section 6).</li>
+    <li><b>Red</b> = something is wrong or destructive (delete, duplicate number, invalid input), as text or outline, never as a large fill. Defects (Mängel) are the protocol's content, not an alarm.</li>
+    <li><b>Mängel are not shown "on the outside".</b> Not on map pins, not on list rows, not on row edges. They appear only inside the protocol (and its small pill on the door's card).</li>
+    <li>The printed form never changes. It stays exactly like the paper original.</li>
+  </ul>
+
+  <h2>2. Colour roles</h2>
+  <p class="muted">Use these roles (CSS variables) and nothing else. If a screen seems to need another colour, change this page first.</p>
+  <div class="grid">
+    <div class="panel"><h4>Interface <span class="badge agreed">AGREED</span></h4>
+      <div class="sw"><i style="background:var(--attn)"></i><div><b>--attn</b><span>Needs attention: open, not yet done</span></div></div>
+      <div class="sw"><i style="background:var(--attn-bg)"></i><div><b>--attn-bg</b><span>Light background for an orange pill</span></div></div>
+      <div class="sw"><i style="background:var(--tap)"></i><div><b>--tap</b><span>Tappable: buttons, links, current step</span></div></div>
+      <div class="sw"><i style="background:var(--quiet)"></i><div><b>--quiet</b><span>Greyed out: done, not part of this work</span></div></div>
+      <div class="sw"><i style="background:var(--error)"></i><div><b>--error</b><span>Error, delete (text or outline only)</span></div></div>
+    </div>
+    <div class="panel"><h4>Protocol answers <span class="badge proposed">PROPOSED</span></h4>
+      <div class="sw"><i style="background:var(--ok-tint);border-color:var(--ok-tint-line)"></i><div><b>--ok-tint</b><span>o.B. selected (darker pastel green)</span></div></div>
+      <div class="sw"><i style="background:var(--bad-tint);border-color:var(--bad-tint-line)"></i><div><b>--bad-tint</b><span>B. selected (darker pastel red)</span></div></div>
+      <div class="sw"><i style="background:var(--na-tint);border-color:var(--na-tint-line)"></i><div><b>--na-tint</b><span>n.v. selected (pastel grey)</span></div></div>
+      <p class="muted" style="font-size:.85em;margin:8px 0 0">Text on a tint uses the matching dark <code>-ink</code> colour, so it stays readable in sunlight.</p>
+    </div>
+  </div>
+
+  <h2>3. Greyed out <span class="badge agreed">AGREED</span></h2>
+  <p>One look for "done and out of the way": grey text, no colour, light grey background, and <b>it stays in place</b> (lists don't re-order while you tick). Use it for ticked to-dos, doors not in the current Termin and disabled buttons. <b>Don't</b> use it for a protocol section you just finished (section 6).</p>
+  <div class="grid">
+    <div class="panel"><h4>Example</h4>
+      <div class="trow"><div class="txt"><b>Raum 2</b><div class="sub">Tür T2 · Wartung</div></div><div class="cb"></div></div>
+      <div class="trow ticked"><div class="txt"><b>Raum 1</b><div class="sub">Tür T1 · Wartung</div></div><div class="cb">✓</div></div>
+      <button class="btn" disabled>Disabled button</button>
+    </div>
+  </div>
+
+  <h2>4. Floor plan pins <span class="badge agreed">AGREED</span></h2>
+  <p>The door positions belong to the Objekt. A Termin only lays its to-do status on top of them.</p>
+  <div class="grid">
+    <div class="panel"><h4>Opened from a Termin (Termin switch on)</h4>
+      <div class="plan"><div class="sheet"></div>
+        <div class="pin open" style="left:22%;top:30%"><span class="dot"></span><span class="lbl">T2</span></div>
+        <div class="pin open" style="left:70%;top:72%"><span class="dot"></span><span class="lbl">T3</span></div>
+        <div class="pin done" style="left:55%;top:30%"><span class="dot"></span><span class="lbl">✓ T1</span></div>
+        <div class="pin other" style="left:30%;top:75%"><span class="dot"></span></div>
+        <div class="pin other" style="left:85%;top:35%"><span class="dot"></span></div>
+      </div>
+      <div class="legend"><span><i style="background:var(--attn)"></i>offen</span><span><i style="background:#8b929c"></i>✓ erledigt</span></div>
+      <ul class="rules muted" style="font-size:.9em">
+        <li><b>Open</b> (not every to-do of the door ticked): orange, larger, solid label.</li>
+        <li><b>Done</b> (all to-dos ticked): greyed out, smaller, ✓ in the label.</li>
+        <li><b>Not in this Termin</b>: faint outline only, no label until zoomed in or tapped.</li>
+        <li>Tapping a pin never ticks anything. It opens the door's card with its to-dos.</li>
+      </ul>
+    </div>
+    <div class="panel"><h4>Opened from the Objekt (Termin switch off)</h4>
+      <div class="plan"><div class="sheet"></div>
+        <div class="pin neutral" style="left:22%;top:30%"><span class="dot"></span><span class="lbl">T2</span></div>
+        <div class="pin neutral" style="left:70%;top:72%"><span class="dot"></span><span class="lbl">T3</span></div>
+        <div class="pin neutral" style="left:55%;top:30%"><span class="dot"></span><span class="lbl">T1</span></div>
+        <div class="pin neutral" style="left:30%;top:75%"><span class="dot"></span><span class="lbl">T4</span></div>
+      </div>
+      <ul class="rules muted" style="font-size:.9em">
+        <li>Nothing is due here, so all pins are neutral. No status colours, no Mängel.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>5. Termin list <span class="badge agreed">AGREED</span></h2>
+  <div class="grid">
+    <div class="panel"><h4>Rows</h4>
+      <div class="trow"><div class="txt"><b>Raum 2</b><div class="sub">Tür T2 · Wartung <span class="pill attn">in Arbeit</span></div></div><div class="cb"></div></div>
+      <div class="trow ticked"><div class="txt"><b>Raum 1</b><div class="sub">Tür T1 · Wartung <span class="pill">ausgefüllt</span></div></div><div class="cb">✓</div></div>
+      <div class="trow"><div class="txt"><b>Raum 3</b><div class="sub">Tür T3 · Wartung ✓ · Reparatur offen</div></div><div class="cb"></div></div>
+      <ul class="rules muted" style="font-size:.9em">
+        <li>Open: orange edge and an empty orange tick box.</li>
+        <li>Ticked: greyed out, <b>stays where it is</b>.</li>
+        <li>A door stays open until <i>all</i> of its to-dos are ticked.</li>
+        <li>No Mängel colour on the row.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>6. Filling a protocol <span class="badge proposed">PROPOSED</span></h2>
+  <p>Selected answers use a <b>darker pastel tint</b> instead of a solid fill. That's still clear at a glance but much calmer. A finished section keeps its colours. It does <b>not</b> turn grey.</p>
+  <div class="grid">
+    <div class="panel old"><h4>Today (solid fills)</h4>
+      <div class="row ok"><div class="row-lbl">Feststellanlage funktioniert</div><div class="seg"><button class="s-ok on">o.B.</button><button class="s-b">B.</button><button class="s-na">n.v.</button></div></div>
+      <div class="row b"><div class="row-lbl">Schließer dicht</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b on">B.</button><button class="s-na">n.v.</button></div></div>
+      <div class="row na"><div class="row-lbl">Rauchmelder</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b">B.</button><button class="s-na on">n.v.</button></div></div>
+    </div>
+    <div class="panel new"><h4>Proposed (darker pastel tint)</h4>
+      <div class="row ok"><div class="row-lbl">Feststellanlage funktioniert</div><div class="seg"><button class="s-ok on">o.B.</button><button class="s-b">B.</button><button class="s-na">n.v.</button></div></div>
+      <div class="row b"><div class="row-lbl">Schließer dicht</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b on">B.</button><button class="s-na">n.v.</button></div></div>
+      <div class="row na"><div class="row-lbl">Rauchmelder</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b">B.</button><button class="s-na on">n.v.</button></div></div>
+      <div class="row todo"><div class="row-lbl">Türblatt frei beweglich <span class="muted" style="font-weight:400">(not answered yet)</span></div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b">B.</button><button class="s-na">n.v.</button></div></div>
+    </div>
+  </div>
+  <h3>"Abschnitt fertig" button</h3>
+  <p>It stands out (orange) until you tap it, then goes quiet. The section's answers keep their colours either way.</p>
+  <div class="grid">
+    <div class="panel"><h4>Not yet confirmed</h4><button class="check-btn due">☐ Abschnitt als geprüft markieren</button></div>
+    <div class="panel"><h4>Confirmed</h4><button class="check-btn done">✓ Geprüft</button></div>
+  </div>
+
+  <h2>7. Buttons and pills <span class="badge agreed">AGREED</span></h2>
+  <div class="grid">
+    <div class="panel"><h4>Buttons</h4>
+      <p><button class="btn primary">▶ Wartung öffnen</button> <button class="btn">🚪 Tür öffnen</button> <button class="btn link">Zum Termin ›</button></p>
+      <p><button class="btn danger">🗑 Löschen</button> <button class="btn" disabled>Nicht möglich</button></p>
+    </div>
+    <div class="panel"><h4>Pills</h4>
+      <p><span class="pill attn">in Arbeit</span> <span class="pill">ausgefüllt</span> <span class="pill">auf Papier unterschrieben</span></p>
+      <p class="muted" style="font-size:.9em">A protocol "in Arbeit" needs finishing, so it's orange. Everything else is a quiet grey pill.</p>
+    </div>
+  </div>
+
+  <h2>8. Checklist for every new or changed screen</h2>
+  <div class="do"><b>Do</b> ask "does this need the user right now?" If yes: orange. If it's done: greyed out, in place.</div>
+  <div class="do"><b>Do</b> make tappable things blue (or a plain outlined button) and keep blue out of status.</div>
+  <div class="do"><b>Do</b> check light mode, dark mode, phone (<code>styles.css</code>), PC (<code>desk.css</code>) and tablet (<code>tablet.css</code>).</div>
+  <div class="dont"><b>Don't</b> use large green or red fills for status. Green and red only appear as the protocol's answer tints.</div>
+  <div class="dont"><b>Don't</b> show Mängel on pins, list rows or row edges.</div>
+  <div class="dont"><b>Don't</b> add a new colour without adding it here first.</div>
+</main>
+</body>
+</html>
