@@ -116,9 +116,10 @@ export const TEMPLATE_TUER = {
 
   defectChips: ['defekt', 'verschlissen', 'fehlt', 'lose', 'schleift', 'beschädigt', 'muss getauscht werden', 'nachgestellt', 'gefettet', 'justiert', 'Angebot folgt'],
 
+  // i18n: der ganze Text (mit Leerzeichen verbunden) steht in EN; die einzelnen Zeilen nicht
   disclaimer: [
-    '* Die Prüfung und Wartung wurde nach besten Wissen und Gewissen durchgeführt.',
-    'Für versteckte Mängel, die bei der Anwendung der erforderlichen Sorgfalt nicht zu erkennen sind, wird Haftung ausgeschlossen.',
-    '** Der Betreiber hat die Mängelbeseitigung umgehend zu veranlassen. Ausführung darf nur durch ein Fachunternehmen erfolgen.',
+    '* Die Prüfung und Wartung wurde nach besten Wissen und Gewissen durchgeführt.', // i18n-ok
+    'Für versteckte Mängel, die bei der Anwendung der erforderlichen Sorgfalt nicht zu erkennen sind, wird Haftung ausgeschlossen.', // i18n-ok
+    '** Der Betreiber hat die Mängelbeseitigung umgehend zu veranlassen. Ausführung darf nur durch ein Fachunternehmen erfolgen.', // i18n-ok
   ],
 };

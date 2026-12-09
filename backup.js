@@ -40,7 +40,7 @@ export async function exportAll() {
 
 export function backupFileName(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
-  return `Pruefprotokoll-Sicherung-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
+  return `Pruefprotokoll-Sicherung-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`; // i18n-ok: Dateiname
 }
 
 export const isBackup = (data) => data?.format === BACKUP_FORMAT && STORES.some(s => Array.isArray(data[s]));

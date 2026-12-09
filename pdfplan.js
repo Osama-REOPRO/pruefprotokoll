@@ -51,7 +51,7 @@ export async function guessFloor(doc, n) {
     const [, g, d] = best[0].match(/^(UG|KG|EG|OG|DG)(\d?)$/);
     if (g === 'EG') return 'EG';
     if (g === 'DG') return 'DG';
-    if (g === 'OG') return `${d || 1}. OG`;
+    if (g === 'OG') return `${d || 1}. OG`; // i18n-ok: Geschoss-Kürzel
     return d && d !== '1' ? `${d}. UG` : 'UG';
   } catch { return null; }
 }

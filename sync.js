@@ -4,6 +4,7 @@
 // es entstehen keine Doppelten, weil alles über die id abgeglichen wird.
 // Ältere Dateien (Version 1: Protokolle mit visitId) werden danach von der App umgestellt (migrateTodos).
 import { db } from './db.js';
+import { L } from './i18n.js';
 
 const FORMAT = 'hotz-pruefprotokoll-termin';
 
@@ -12,7 +13,7 @@ const dataURLToBlob = async (url) => (await fetch(url)).blob();
 
 export async function exportVisit(visitId) {
   const visit = await db.get('visits', visitId);
-  if (!visit) throw new Error('Termin nicht gefunden');
+  if (!visit) throw new Error(L('Termin nicht gefunden', 'Appointment not found'));
   // Der Termin ist eine Liste von Aufgaben; die Protokolle gehören zu den Türen.
   // Mit kommen alle Protokolle der Türen im Termin, damit vor Ort „letztes Mal“ und offene Protokolle da sind.
   const aufgaben = (await db.all('aufgaben')).filter(t => t.visitId === visitId);
@@ -43,7 +44,7 @@ export async function exportVisit(visitId) {
 
 export function fileName(title, datum) {
   const clean = `${title || 'Termin'} ${datum || ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  return `Termin ${clean}.json`;
+  return `Termin ${clean}.json`; // i18n-ok: Dateiname bleibt deutsch
 }
 
 // Teilen-Menü (Handy) oder Download (Laptop)

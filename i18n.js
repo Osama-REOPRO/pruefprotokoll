@@ -3,7 +3,7 @@
 // direkt im Bildschirm (Textknoten, Platzhalter, Beschriftungen). Gespeicherte Werte bleiben deutsch,
 // und der Ausdruck (.ppage) wird nie übersetzt: das Papierformular bleibt deutsch.
 
-const EN = {
+export const EN = {
   // Allgemein / Navigation
   'Prüfprotokolle': 'Inspection reports', 'Neuer Termin': 'New appointment', 'Termine': 'Appointments', 'Termin': 'Appointment',
   'Erledigt': 'Done', 'Einzelne Prüfungen': 'Single inspections', 'Weitermachen': 'Continue', 'Heute': 'Today',
@@ -203,6 +203,133 @@ const EN = {
   'Abgehakt': 'Ticked', 'Abhaken': 'Tick', 'Zu prüfen erledigt': 'Check done', 'Termin angelegt.': 'Appointment created.',
   'Die Tür und ihre Protokolle bleiben erhalten.': 'The door and its reports are kept.', '🖨 Protokolle drucken': '🖨 Print reports',
   'Alle anderen Wartungen dieses Termins sind abgehakt.': 'All other maintenance tasks of this appointment are ticked.',
+
+  // Ergänzt (vollständige Übersetzung, v119)
+  'Menü': 'Menu', 'Weitere Knöpfe': 'More buttons', 'Hat diese Tür das nicht? Ausschalten': 'Does this door not have it? Switch off',
+  'Wieder einschalten': 'Switch back on', 'an': 'on', 'aus': 'off',
+  'Diese Nummer gibt es in diesem Termin mehrmals': 'This number appears more than once in this appointment', 'Suche leeren': 'Clear search',
+  'noch keine Aufgaben': 'no tasks yet', '📝 Interne Notiz': '📝 Internal note', 'Interne Notiz': 'Internal note',
+  'nur für uns, nicht im Protokoll': 'only for us, not on the report', 'Unterschrift liegt auf Papier vor': 'Signature is on paper',
+  'niemand vor Ort': 'nobody on site', 'keine Unterschrift': 'no signature', 'Bearbeiten': 'Edit', 'unterschrieben': 'signed',
+  'nicht unterschrieben': 'not signed', 'Bitte um Angebot': 'Quote requested', 'Keine Angaben': 'No details', 'Prüfung': 'Inspection',
+  'Unterschriften': 'Signatures', 'Auftragnehmer (Prüfer)': 'Contractor (inspector)', 'weicht von der Tür ab': 'differs from the door',
+  'Notiz: zu prüfen': 'Note: to check', '– keine Etage –': '– no floor –', 'Neue Etage …': 'New floor …',
+  'Alle Häkchen, Angaben und Mängelbeschreibungen übernehmen und direkt ans Ende.': 'Take over all ticks, details and defect descriptions and go straight to the end.',
+  'letztem Mal': 'last time', 'Notiz vom letzten Mal übernehmen': 'Take over note from last time', 'Abschnitt an': 'Section on',
+  'Abschnitt aus': 'Section off', 'Abschnitt ausgeschaltet, Einträge entfernt': 'Section switched off, entries removed',
+  'Datum der Prüfung': 'Inspection date', 'Auf Papier unterschrieben': 'Signed on paper',
+  'Kein früheres Protokoll vor diesem Datum.': 'No earlier report before this date.', 'Bemerkungen übernehmen': 'Take over remarks',
+  'Notizen': 'Notes', 'letzten Termin': 'last appointment', 'ohne Datum': 'no date', 'Protokoll': 'Report', 'Aus dem Termin': 'From the appointment',
+  'Aufgaben': 'Tasks', 'Ansprechpartner': 'Contact person', 'Telefon': 'Phone', 'E-Mail': 'Email', 'Kunde ohne Namen': 'Customer without name',
+  'Etage': 'Floor', 'Etagen': 'Floors', 'Plan': 'Plan', 'Pläne': 'Plans', 'Tür/Tor': 'door/gate', 'Türen/Tore': 'doors/gates',
+  'früherer Eintrag': 'earlier entry', 'Objekt suchen: Name, Straße, Ort …': 'Find site: name, street, town …',
+  'Kunde suchen: Name, Ort …': 'Find customer: name, town …', 'Es gibt keinen anderen Eintrag.': 'There is no other entry.',
+  'Jede betroffene Tür und jedes Tor bekommt einen Eintrag im Änderungsprotokoll. Unterschriebene Protokolle bleiben, wie sie unterschrieben wurden.': 'Every affected door and gate gets an entry in the change log. Signed reports stay as they were signed.',
+  'Gleichnamige Etagen werden eine. Haben beide Objekte für dieselbe Etage einen Plan, bleiben beide Etagen erhalten.': 'Floors with the same name become one. If both sites have a plan for the same floor, both floors are kept.',
+  'Protokolle als „Auf Papier unterschrieben“ markieren': 'Mark reports as “Signed on paper”', 'Objekt öffnen': 'Open site',
+  'Kunde öffnen': 'Open customer', 'Objekt für diesen Kunden': 'Site for this customer', 'Öffnen': 'Open', 'Auf dem Plan zeigen': 'Show on the plan',
+  'Auf dem Plan setzen': 'Place on the plan', 'Kunde ändern': 'Change customer', 'Zur Tür / zum Tor': 'To door / gate',
+  'Ansicht (nur lesen)': 'View (read only)', 'Objekt, darin Etage': 'Site, then floor', 'Kunde, darin Objekt': 'Customer, then site',
+  'nicht gruppieren': 'no grouping', 'Ohne Objekt': 'No site', 'Ohne Kunde': 'No customer', 'Ohne Etage': 'No floor', 'Gruppieren': 'Group',
+  'Mehr zur Aufgabe': 'More for this task', 'Auswählen': 'Select',
+  'Noch keine Aufgaben in diesem Termin. Unten Tor oder Tür hinzufügen, oder unter ✎ Kunde und Objekt wählen: dann kommen alle bekannten Türen als Wartung dazu.': 'No tasks in this appointment yet. Add a gate or door below, or choose customer and site under ✎: then all known doors are added as maintenance.',
+  'Auf dem Etagenplan zeigen': 'Show on the floor plan', 'Auswahl beenden': 'End selection',
+  'Mehrere auswählen und gemeinsam ändern': 'Select several and change them together',
+  'z. B. Federn tauschen, Schlüssel abholen': 'e.g. replace springs, collect keys',
+  'Wartung: Tür mit „＋ Tor“ / „＋ Tür“ oder unter ✎ Termin bearbeiten hinzufügen.': 'Maintenance: add a door with “＋ Gate” / “＋ Door” or under ✎ Edit appointment.',
+  'Aus dem Termin entfernen': 'Remove from the appointment',
+  'Aus dem Termin entfernen (Tür und Protokolle bleiben)': 'Remove from the appointment (door and reports are kept)',
+  'Türen anderer Kunden an diesem Objekt': 'Doors of other customers at this site', 'Objekt mit allen Türen öffnen': 'Open site with all doors',
+  'Termin angelegt. Datum bei Bedarf ändern.': 'Appointment created. Change the date if needed.',
+  'Alle als auf Papier unterschrieben markieren?': 'Mark all as signed on paper?',
+  'Kein Protokoll mit Häkchen ohne Unterschrift in diesem Termin.': 'No report with ticks and without signature in this appointment.',
+  'Vor diesem Datum gibt es kein Protokoll.': 'There is no report before this date.', 'Objekt ohne Namen': 'Site without name',
+  'an der Tür': 'on the door', 'am Tor': 'on the gate', 'Ändern': 'Edit', 'Türwert': 'Door value', '(leer)': '(empty)',
+  'Nichts zu übernehmen.': 'Nothing to take over.', 'noch nie': 'never',
+  'Diese Nummer gibt es an diesem Objekt mehrmals': 'This number appears more than once at this site', 'Zuletzt geprüft': 'Last inspected',
+  'Alle auswählen': 'Select all', 'nichts': 'nothing', 'Gruppieren nach': 'Group by', 'ohne Etage': 'no floor', 'Filter zurücksetzen': 'Reset filters',
+  'Nichts passt zu Suche und Filtern.': 'Nothing matches the search and filters.', 'Keine Tür passt zu den Filtern.': 'No door matches the filters.',
+  'Noch keine Türen an diesem Objekt. Mit „＋ Tür“ oder „＋ Tor“ anlegen.': 'No doors at this site yet. Create one with “＋ Door” or “＋ Gate”.',
+  'Noch keine Türen. Mit „＋ Tür“ anlegen oder in einem Termin. Türen aus Terminen erscheinen hier automatisch.': 'No doors yet. Create one with “＋ Door” or in an appointment. Doors from appointments appear here automatically.',
+  'Alle in der Liste auswählen': 'Select all in the list', 'Auswahl aufheben': 'Clear selection', 'Ohne Hersteller': 'No manufacturer',
+  'Neuer Kunde': 'New customer', 'Kunde suchen …': 'Find customer …', 'Name': 'Name', 'Adresse': 'Address', 'Letzter Termin': 'Last appointment',
+  'Kein Kunde passt zur Suche.': 'No customer matches the search.', 'Noch keine Kunden.': 'No customers yet.', 'Kundendaten': 'Customer details',
+  'Weitere Kunden': 'Other customers', 'Noch keine Objekte. Mit „＋ Objekt“ anlegen.': 'No sites yet. Create one with “＋ Site”.',
+  'Noch keine Termine.': 'No appointments yet.', 'Neues Objekt': 'New site', 'Objekt suchen …': 'Find site …',
+  'Objekt suchen: Name, Straße, Kunde …': 'Find site: name, street, customer …', 'Kein Objekt passt zur Suche.': 'No site matches the search.',
+  'Noch keine Objekte.': 'No sites yet.', 'ohne Namen': 'no name', 'Vom Objekt entfernen': 'Remove from site',
+  'Mit „＋ Plan“ ein Bild des Grundrisses zu einer Etage hinzufügen. Türen auf dem Plan markieren kommt als Nächstes.': 'Use “＋ Plan” to add a floor plan image to a floor. Then mark the doors on the plan.',
+  'Neuer Termin an diesem Objekt: alle Türen des Kunden kommen als Wartung hinein': 'New appointment at this site: all the customer\'s doors are added as maintenance',
+  'Tür suchen …': 'Find door …', 'noch keiner': 'none yet', 'Objektdaten': 'Site details', 'Etagen und Pläne': 'Floors and plans',
+  'Tür suchen: Nr., Standort …': 'Find door: no., location …', 'Name oder Straße des neuen Objekts': 'Name or street of the new site',
+  'Name des neuen Kunden': 'Name of the new customer', 'Neues Objekt …': 'New site …', 'Neuer Kunde …': 'New customer …', 'Anlegen ›': 'Create ›',
+  'Anlegen': 'Create', 'Bitte ein Objekt wählen oder neu eintragen.': 'Please choose a site or enter a new one.',
+  'Bitte einen Kunden wählen oder neu eintragen.': 'Please choose a customer or enter a new one.',
+  'Gilt für alle Türen an diesem Objekt. Fertige Protokolle behalten die Angaben von damals.': 'Applies to all doors at this site. Finished reports keep the details from back then.',
+  'Nichts ausgewählt.': 'Nothing selected.',
+  'Geändert werden die Türen und die offenen Protokolle dieses Termins; fertige Protokolle bleiben, wie sie sind.': 'The doors and the open reports of this appointment are changed; finished reports stay as they are.',
+  'Jede Änderung steht im Änderungsprotokoll der Tür.': 'Every change is recorded in the door\'s change log.', 'Andere Eigenschaft': 'Other property',
+  'Übernehmen': 'Apply', 'Dieses Objekt hat noch keine Etagen.': 'This site has no floors yet.', 'Etage entfernen': 'Remove floor',
+  'Neuer Wert': 'New value', 'verschiedene Werte': 'different values', 'Jetzt:': 'Now:', 'Bei allen leeren': 'Clear for all',
+  'Bitte einen Wert wählen.': 'Please choose a value.',
+  'Nichts geändert, alle hatten schon diesen Wert.': 'Nothing changed, all already had this value.', 'auf Papier unterschrieben': 'signed on paper',
+  'kein Kunde': 'no customer', 'Zu prüfen': 'To check', 'Merken': 'Remember',
+  'Nichts offen. Im Protokoll jedes Feld mit 📌 merken, oder hier mit „＋ Merken“.': 'Nothing open. Mark any field in the report with 📌, or here with “＋ Remember”.',
+  'wieder öffnen': 'reopen', 'Herkunft': 'Source', 'Ergebnis': 'Result', 'Bemerkungen': 'Remarks', 'Änderungen': 'Changes',
+  'von Hand geändert': 'changed by hand', 'Kunde suchen oder neuen Namen eingeben': 'Find a customer or enter a new name',
+  'Kunde an diesem Objekt hinzufügen': 'Add customer at this site', 'Kunde für diese Tür': 'Customer for this door',
+  'Namen eintippen, um einen Kunden zu suchen oder neu anzulegen.': 'Type a name to find a customer or create a new one.',
+  'Nichts geändert.': 'Nothing changed.',
+  'Gilt für alle Objekte und Türen dieses Kunden. Fertige Protokolle behalten die Angaben von damals.': 'Applies to all sites and doors of this customer. Finished reports keep the details from back then.',
+  'Für vor Ort merken: zu prüfen': 'Remember for on site: to check', 'Notiz zu prüfen ansehen': 'View note to check',
+  'Zu prüfen merken': 'Remember to check', 'entfernen': 'remove', 'Weitere Notiz …': 'Another note …',
+  'z. B. Schließer war undicht, prüfen ob getauscht': 'e.g. closer was leaking, check whether replaced',
+  'Bitte kurz notieren, was zu prüfen ist.': 'Please note briefly what needs checking.', 'Als erledigt markiert': 'Marked as done',
+  'Notiz entfernen': 'Remove note', '(keine)': '(none)', 'z. B. 1. OG, Zwischengeschoss, Halle 2': 'e.g. 1. OG, mezzanine, hall 2',
+  'Neue Etage': 'New floor', '(oben die oberste)': '(top floor first)', 'andere …': 'other …', 'Nach oben': 'Move up',
+  'Eine Etage höher': 'One floor up', 'Nach unten': 'Move down', 'Eine Etage tiefer': 'One floor down', 'Plan öffnen': 'Open plan',
+  'Noch keine Etagen.': 'No floors yet.', 'Bild oder PDF wählen': 'Choose image or PDF',
+  'Bild oder PDF aus Galerie oder Dateien': 'Image or PDF from gallery or files', 'Plan für diese Etage': 'Plan for this floor',
+  'Den Grundriss möglichst gerade von oben fotografieren, z. B. den Fluchtplan an der Wand. Oder eine PDF der Grundrisse wählen: Sie bleibt bei jedem Zoom scharf.': 'Photograph the floor plan as straight from above as possible, e.g. the escape plan on the wall. Or choose a PDF of the floor plans: it stays sharp at any zoom.',
+  'Verkleinern': 'Zoom out', 'Vergrößern': 'Zoom in', 'Nach links drehen': 'Rotate left', 'Nach rechts drehen': 'Rotate right',
+  'Drehung auf 0°': 'Rotation to 0°', 'Ganzen Plan zeigen': 'Show whole plan', 'Gerade': 'Straight', 'Ganz': 'Fit', 'Türen platzieren': 'Place doors',
+  'Plan ändern': 'Change plan', 'Plan ersetzen oder entfernen': 'Replace or remove plan',
+  'Doppelklick: Tür oder Tor setzen · Ziehen: verschieben · Mausrad: zoomen · Umschalt + Rad oder rechte Maustaste: drehen': 'Double-click: place door or gate · Drag: move · Mouse wheel: zoom · Shift + wheel or right mouse button: rotate',
+  'Ein Finger: verschieben': 'One finger: move', 'Zwei Finger: zoomen und drehen': 'Two fingers: zoom and rotate',
+  'tippen, um Türen zu setzen': 'tap to place doors',
+  'Ein Foto, Bild oder eine PDF des Grundrisses wählen. Bei einer PDF mit mehreren Seiten lässt sich jede Seite einer Etage zuordnen, und sie bleibt bei jedem Zoom scharf. Der Plan bleibt auf diesem Gerät und wird mit Terminen mitgeschickt.': 'Choose a photo, image or PDF of the floor plan. With a multi-page PDF each page can be assigned to a floor, and it stays sharp at any zoom. The plan stays on this device and is sent along with appointments.',
+  'Bild oder PDF für den Plan wählen': 'Choose image or PDF for the plan',
+  'Diese PDF-Seite lässt sich nicht zeichnen.': 'This PDF page cannot be drawn.', 'Diese PDF lässt sich nicht öffnen.': 'This PDF cannot be opened.',
+  'ohne Mängel': 'no defects', 'mit Mängeln': 'with defects', 'noch nie geprüft': 'never inspected',
+  'Türen, die noch nicht auf dem Plan sind, anzeigen': 'Show doors not yet on the plan',
+  'Anklicken und dann auf den Plan klicken, oder direkt auf den Plan ziehen': 'Click, then click on the plan, or drag straight onto the plan',
+  'Antippen, dann auf dem Plan tippen': 'Tap, then tap on the plan', 'Ausblenden': 'Hide', 'Liste ausblenden': 'Hide list',
+  'Noch nicht auf dem Plan': 'Not on the plan yet', 'Alle Türen dieser Etage sind gesetzt.': 'All doors on this floor are placed.',
+  'auf dem Plan gesetzt': 'placed on the plan', 'Auf den Plan tippen, wo eine Tür oder ein Tor ist': 'Tap on the plan where a door or gate is',
+  'schon hier auf dem Plan': 'already on this plan', 'diese Etage': 'this floor', 'Vom Plan nehmen ( Entf )': 'Remove from plan ( Del )',
+  'Vom Plan': 'From plan', 'ohne Nr.': 'no no.', 'Prüfen': 'Inspect', 'Heutige Prüfung': 'Today\'s inspection', 'Verschieben': 'Move',
+  'Für dieses Objekt gibt es noch keinen Etagenplan. Auf der Seite des Objekts unter „Etagen und Pläne“ hinzufügen.': 'There is no floor plan for this site yet. Add one on the site page under “Floors and plans”.',
+  'Plan wird gespeichert …': 'Saving plan …',
+  'Dieses Bild lässt sich nicht öffnen. Bitte ein JPG oder PNG wählen.': 'This image cannot be opened. Please choose a JPG or PNG.',
+  'Diese PDF ist nicht mehr auf dem Gerät.': 'This PDF is no longer on the device.', 'PDF wird geöffnet …': 'Opening PDF …',
+  '– nicht verwenden –': '– do not use –', '(diese Seite)': '(this page)', '(hat schon einen Plan)': '(already has a plan)',
+  'Seiten den Etagen zuordnen': 'Assign pages to floors', 'Noch keine Seite einer Etage zugeordnet.': 'No page assigned to a floor yet.',
+  'Das Rechteck liegt nicht auf dem Plan.': 'The rectangle is not on the plan.', 'Plan dieser Etage': 'Plan of this floor',
+  'Ausschnitt wählen (z. B. nur ein Flügel)': 'Choose section (e.g. one wing only)', 'Seiten dieser PDF zuordnen': 'Assign pages of this PDF',
+  'Wieder ganze Seite zeigen': 'Show whole page again', 'Anderes Bild oder andere PDF wählen': 'Choose another image or PDF',
+  'Neues Foto aufnehmen': 'Take new photo',
+  'Der Plan wird von diesem Gerät gelöscht. Die Etage und ihre Türen bleiben.': 'The plan is deleted from this device. The floor and its doors are kept.',
+  'Plan endgültig entfernen': 'Remove plan permanently', 'Plan entfernen': 'Remove plan', 'Ziehen': 'Drag', 'Plan verschieben': 'Move plan',
+  'Mausrad': 'Mouse wheel', 'zoomen (an der Mausposition)': 'zoom (at the mouse position)', 'Umschalt + Rad': 'Shift + wheel', 'drehen': 'rotate',
+  'Rechte Maustaste ziehen': 'Drag with right mouse button', 'Doppelklick': 'Double-click', 'Tür oder Tor hier setzen': 'Place door or gate here',
+  'Umschalt + Doppelklick': 'Shift + double-click', 'weiter weg': 'further away', 'Noch kein Protokoll.': 'No report yet.',
+  'Name der Etage': 'Floor name', 'Sprache / Language': 'Language / Sprache', 'Zum Plan': 'To plan', 'Standort': 'Location',
+  'Neuestes Protokoll drucken / PDF': 'Print latest report / PDF', 'Drucken': 'Print',
+  'Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen': 'Drag: change width · Double-click: reset all widths',
+  'Noch keine Aufgaben. Oben mit „＋ Tor“ oder „＋ Tür“ hinzufügen, oder unter „✎ Termin bearbeiten“ Kunde und Objekt wählen: dann kommen alle bekannten Türen als Wartung dazu.': 'No tasks yet. Add them above with “＋ Gate” or “＋ Door”, or choose customer and site under “✎ Edit appointment”: then all known doors are added as maintenance.',
+  'Im Handbuch weiterlesen ›': 'Read more in the guide ›', 'Im Handbuch weiterlesen': 'Read more in the guide', 'Tür-Nr. / Tor-Nr. suchen oder neu': 'Find door / gate no. or create new', 'Prüfprotokoll kraftbetätigte Tore': 'Inspection report for power-operated gates',
+  'ASR A1.7 und DIN 14677': 'ASR A1.7 and DIN 14677', 'Abnahme- / Inbetriebnahme- & Prüfprotokoll': 'Acceptance / commissioning & inspection report',
+  'Zahnstange': 'Rack', 'Prüfprotokoll': 'Inspection report', 'TT.MM.JJJJ': 'DD.MM.YYYY', 'Seite': 'Page', 'Einspielen': 'Restore',
 };
 
 const RULES = [
@@ -240,6 +367,14 @@ const RULES = [
   [/^Objekt löschen: (.*)$/, (m) => `Delete site: ${m[1]}`],
   [/^(Tür|Tor) aus diesem Termin löschen$/, (m) => `Remove ${m[1] === 'Tür' ? 'door' : 'gate'} from this appointment`],
   [/^(Tür|Tor) nicht mehr vorschlagen$/, (m) => `Stop suggesting this ${m[1] === 'Tür' ? 'door' : 'gate'}`],
+  [/^(Tür|Tor) löschen( \(aus dem Register\))?$/, (m) => `Delete ${m[1] === 'Tür' ? 'door' : 'gate'}${m[2] ? ' (from the register)' : ''}`],
+  [/^Prüfung vom (.+)$/, (m) => `Inspection of ${m[1]}`],
+  [/^aus Protokoll vom (.+)$/, (m) => `from report of ${m[1]}`],
+  [/^notiert (.+)$/, (m) => `noted ${m[1]}`],
+  [/^(\d+) Protokolle drucken \/ PDF$/, (m) => `Print ${m[1]} reports / PDF`],
+  [/^Protokoll vom (.+?)( übernommen)?$/, (m) => `Report of ${m[1]}${m[2] ? ' taken over' : ''}`],
+  [/^von Hand geändert \((\d+) gemeinsam\)$/, (m) => `changed by hand (${m[1]} together)`],
+  [/^(Tür|Tor) ohne Standort$/, (m) => `${m[1] === 'Tür' ? 'Door' : 'Gate'} without location`],
   [/^(Tür|Tor) duplizieren$/, (m) => `Duplicate ${m[1] === 'Tür' ? 'door' : 'gate'}`],
   [/^(Tür|Tor) dupliziert(?: mit (\d+) Protokollen?)?\.$/, (m) => `${m[1] === 'Tür' ? 'Door' : 'Gate'} duplicated${m[2] ? ` with ${m[2]} report${m[2] === '1' ? '' : 's'}` : ''}.`],
   [/^(Tür|Tor)daten übernehmen$/, (m) => `Use ${m[1] === 'Tür' ? 'door' : 'gate'} data`],
@@ -254,10 +389,19 @@ const RULES = [
 ];
 
 // Zeichen vorne/hinten (Symbole, Pfeile), die beim Nachschlagen weggelassen werden
-const SPLIT = /^([\s＋+✎🗑⧉🖨✓✗↶↺‹📷⌨·]*)(.*?)([\s›‹✓▾?:·*]*)$/u;
+const SPLIT = /^([\s＋+✎🗑⧉🖨✓✗↶↺‹📷⌨·▴▾▸⌫⬆⤢↔📖▤📍🚪🏢👤📄📅📌📝🗺👁⇄⇆☑☐✂⤢🖼📋✍▶✕⚠ⓘ]*)(.*?)([\s›‹✓▾?:·*]*)$/u;
 
 export let LANG = 'de';
 try { LANG = JSON.parse(localStorage.getItem('s.lang') || '"de"') || 'de'; } catch {}
+
+// Sätze mit eingesetzten Werten (${…}) lassen sich nicht nachschlagen: sie bringen beide Sprachen
+// direkt mit, z. B. L(`Seit ${d} unverändert`, `Unchanged since ${d}`). Nur kurze, feste Texte kommen in EN.
+export const L = (de, en) => (LANG === 'en' ? en : de);
+// Wort aus EN in Kleinschreibung für englische Sätze, z. B. lc('Tür') → 'door'
+export const lc = (de) => { const t = EN[de] || de; return /^[A-Z]{2}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1); };
+// Anzahl mit Wort in Einzahl/Mehrzahl, z. B. cnt(3, 'Etage', 'Etagen') → „3 Etagen“ / „3 floors“.
+// Beide Wörter müssen in EN stehen (prüft tools/check-i18n.mjs).
+export const cnt = (n, one, many) => { const w = n === 1 ? one : many; return `${n} ${LANG === 'en' ? lc(w) : w}`; };
 
 export function tr(text) {
   if (LANG !== 'en' || !text) return text;
@@ -295,6 +439,14 @@ function fixText(node) {
   if (!t) return;
   const out = tr(t);
   if (out !== t) node.nodeValue = v.replace(t, out);
+}
+
+// Hat der Text eine Übersetzung (Wörterbuch, auch ohne Symbole vorn/hinten, oder eine Regel)? Für tools/check-i18n.mjs.
+export function knows(text) {
+  if (Object.prototype.hasOwnProperty.call(EN, text)) return true;
+  const m = text.match(SPLIT);
+  if (m && m[2] && (Object.prototype.hasOwnProperty.call(EN, m[2]) || RULES.some(([re]) => re.test(m[2])))) return true;
+  return RULES.some(([re]) => re.test(text));
 }
 
 let obs;
