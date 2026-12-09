@@ -62,6 +62,9 @@ export const EN = {
   'Handbuch schließen': 'Close guide', 'Inhalt': 'Contents', 'Feldhandbuch Tore & Türen': 'Field guide gates & doors',
   'Antippen zum Vergrößern': 'Tap to enlarge', 'Handbuch öffnen': 'Open field guide',
   'Zurück': 'Back', 'Weiter': 'Next', 'Fertig': 'Done', 'Nächstes': 'Next', 'Zur Prüfung': 'Start inspection', 'Abschließen': 'Finish',
+  // Dateien (Anhänge)
+  'Fotos, Pläne und Dateien': 'Photos, plans and files', 'Datei': 'File', 'Dateien': 'Files', 'Herunterladen': 'Download', 'Datei löschen': 'Delete file', 'Datei gelöscht.': 'File deleted.',
+  'Die Datei wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.': 'The file is deleted from this device. This cannot be undone.',
   'gespeichert': 'saved', 'Rückgängig': 'Undo', 'Gelöscht.': 'Deleted.', 'Nichts gefunden.': 'Nothing found.',
   'Was wird geprüft?': 'What is being inspected?', 'Prüfprotokoll kraftbetätigte Tore (ASR A1.7, DIN 14677)': 'Inspection report for power-operated gates (ASR A1.7, DIN 14677)',
   'Formular folgt, sobald das Türformular vorliegt': 'Form follows once the door form is available',
@@ -398,7 +401,7 @@ const RULES = [
 ];
 
 // Zeichen vorne/hinten (Symbole, Pfeile), die beim Nachschlagen weggelassen werden
-const SPLIT = /^([\s＋+✎🗑⧉🖨✓✗↶↺‹📷⌨·▴▾▸⌫⬆⤢↔📖▤📍🚪🏢👤📄📅📌📝🗺👁⇄⇆☑☐✂⤢🖼📋✍▶✕⚠ⓘ]*)(.*?)([\s›‹✓▾?:·*]*)$/u;
+const SPLIT = /^([\s＋+📎⤓✎🗑⧉🖨✓✗↶↺‹📷⌨·▴▾▸⌫⬆⤢↔📖▤📍🚪🏢👤📄📅📌📝🗺👁⇄⇆☑☐✂⤢🖼📋✍▶✕⚠ⓘ]*)(.*?)([\s›‹✓▾?:·*]*)$/u;
 
 export let LANG = 'de';
 try { LANG = JSON.parse(localStorage.getItem('s.lang') || '"de"') || 'de'; } catch {}

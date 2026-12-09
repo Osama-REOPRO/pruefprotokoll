@@ -1,5 +1,6 @@
 // Datensicherung: alles, was in der App gespeichert ist, in eine Datei.
-// Kunden, Objekte, Türen und Tore, Termine und ihre Aufgaben, Protokolle, Fotos, Etagenpläne (Bild und PDF)
+// Kunden, Objekte, Türen und Tore, Termine und ihre Aufgaben, Protokolle, Fotos, Etagenpläne (Bild und PDF),
+// angehängte Dateien (liegen wie Fotos in photos)
 // und die eigenen Einstellungen (Name und Unterschrift des Prüfers, Darstellung).
 // Die Datei wird Stück für Stück gebaut (Blob aus Teilen), damit auch viele Fotos nicht als ein riesiger Text
 // im Speicher liegen müssen.
@@ -7,6 +8,7 @@
 // Einspielen löscht nie etwas: je Datensatz gewinnt die neuere Fassung (updatedAt), wie beim Termin empfangen.
 // So kann man eine Sicherung gefahrlos auf einem Gerät einspielen, das schon Daten hat.
 import { db } from './db.js';
+import { unionFiles, FILE_STORES } from './files.js';
 
 export const BACKUP_FORMAT = 'hotz-pruefprotokoll-sicherung';
 // Reihenfolge beim Einspielen: erst Stammdaten, dann Fotos, dann Protokolle und Termine
@@ -68,10 +70,12 @@ export async function restoreAll(data) {
     for (const rec of data[store] || []) {
       if (!rec?.id) continue;
       const has = local.has(rec.id);
-      if (has && local.get(rec.id) >= (rec.updatedAt || '')) { if (local.get(rec.id) !== rec.updatedAt) res.keptLocal++; continue; }
+      const before = has && FILE_STORES.includes(store) ? await db.get(store, rec.id) : null;
+      if (has && local.get(rec.id) >= (rec.updatedAt || '')) { if (local.get(rec.id) !== rec.updatedAt) res.keptLocal++; await unionFiles(store, before, rec); continue; }
       let r = rec;
       if (store === 'photos') { const { data: url, ...rest } = rec; r = { ...rest, blob: url ? await dataURLToBlob(url) : null }; }
       await db.putRaw(store, r);
+      await unionFiles(store, before, rec); // angehängte Dateien von beiden Seiten behalten
       has ? res.updated++ : res.added++;
     }
   }

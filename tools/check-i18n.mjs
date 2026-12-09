@@ -15,7 +15,7 @@ const { tr, EN, knows } = await import(join(ROOT, 'i18n.js'));
 const { strings } = await import(join(ROOT, 'tools', 'js-strings.mjs'));
 
 // Dateien mit Oberflächentexten. print-*.js fehlen absichtlich: das Papierformular bleibt deutsch.
-const FILES = ['app.js', 'guide-view.js', 'sync.js', 'backup.js', 'plan.js', 'pdfplan.js', 'template-tore.js', 'template-tuer.js', 'index.html'];
+const FILES = ['app.js', 'guide-view.js', 'sync.js', 'backup.js', 'files.js', 'plan.js', 'pdfplan.js', 'template-tore.js', 'template-tuer.js', 'index.html'];
 
 // Texte, die in beiden Sprachen gleich sind (Namen, Normen, Abkürzungen) oder keine Oberfläche sind.
 const SAME = new Set(JSON.parse(readFileSync(join(ROOT, 'tools', 'i18n-same.json'), 'utf8')));
