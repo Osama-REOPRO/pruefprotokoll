@@ -1,39 +1,56 @@
 #!/usr/bin/env python3
-"""Baut das Feldhandbuch (Obsidian-Vault) in die Web-App ein.
+"""Baut das Feldhandbuch (Markdown) in die Web-App ein – auf Deutsch und Englisch.
 
-Aufruf:  python3 tools/build-guide.py "<Pfad zum Vault-Ordner 'Hotz Feldhandbuch'>"
+Aufruf:  python3 tools/build-guide.py
 
-- kopiert die Notizen 00–08 nach guide/src/ (Quelle zum Nachbauen)
-- schreibt guide/data.js (Seiten als HTML + Suchindex)
-- wandelt Abbildungen/Fotos nach guide/img/*.webp (klein, offline-tauglich)
+Quellen (Obsidian-Markdown, Dateinamen in beiden Ordnern gleich):
+- guide/src/     deutsche Fassung
+- guide/src-en/  englische Fassung, gleicher Aufbau (gleiche Überschriften an gleicher Stelle)
 
-Benötigt: pip install markdown pillow
+Ergebnis:
+- guide/data.js     PAGES + INDEX (deutsch)
+- guide/data-en.js  PAGES + INDEX (englisch)
+
+Die englischen Überschriften bekommen dieselben IDs wie die deutschen (nach Reihenfolge), damit
+Sprungziele (#/handbuch/<seite>/<id>) und die 📖-Links der Checkliste in beiden Sprachen gleich sind.
+Bilder liegen fertig in guide/img/*.webp.
+
+Benötigt: pip install markdown
 """
 import html
 import json
 import re
-import shutil
+import struct
 import sys
 import unicodedata
 from pathlib import Path
 
 import markdown
-from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'guide'
 
-# Notizname (ohne Nummer) -> kurze Seiten-ID für die Adresse #/handbuch/<id>
+# Nummer, Seiten-ID (#/handbuch/<id>), Kurzname DE / EN, Kurzbeschreibung DE / EN
 PAGES = [
-    ('00', 'start', 'Übersicht'),
-    ('01', 'grundlagen', 'Grundlagen'),
-    ('02', 'tortypen', 'Tortypen'),
-    ('03', 'tore', 'Formular 1 – Tore'),
-    ('04', 'tueren', 'Formular 2 – Türen'),
-    ('05', 'beispiele', 'Beispiele'),
-    ('06', 'maengel', 'Mängel-Formulierungen'),
-    ('07', 'glossar', 'Glossar'),
-    ('08', 'links', 'Handbücher und Links'),
+    ('00', 'start', 'Übersicht', 'Overview', '', ''),
+    ('01', 'grundlagen', 'Grundlagen', 'Basics',
+     'Formular ausfüllen, Sicherheit, Vorschriften, Kraftgrenzen',
+     'Filling in the form, safety, rules, force limits'),
+    ('02', 'tortypen', 'Tortypen', 'Gate types',
+     'Roll-, Sektional-, Schiebe- und Feuerschutztore mit Zeichnungen',
+     'Rolling, sectional, sliding and fire gates with drawings'),
+    ('03', 'tore', 'Formular 1 – Tore', 'Form 1 – Gates',
+     'Jeder Prüfpunkt von Formular 1', 'Every item of Form 1'),
+    ('04', 'tueren', 'Formular 2 – Türen', 'Form 2 – Doors',
+     'Jeder Prüfpunkt von Formular 2', 'Every item of Form 2'),
+    ('05', 'beispiele', 'Beispiele', 'Examples',
+     'Echte ausgefüllte Formulare erklärt', 'Real filled-in forms decoded'),
+    ('06', 'maengel', 'Mängel-Formulierungen', 'Defect wording',
+     'Fertige Sätze für die Bemerkungen', 'Ready-made sentences for the remarks'),
+    ('07', 'glossar', 'Glossar', 'Glossary',
+     'Abkürzungen und Fachbegriffe', 'Abbreviations and jargon'),
+    ('08', 'links', 'Handbücher und Links', 'Manuals and links',
+     'Herstelleranleitungen mit echten Fotos', 'Manufacturer manuals with real photos'),
 ]
 
 
@@ -48,47 +65,30 @@ def img_name(src):
     return Path(src).stem + '.webp'
 
 
-def convert_images(vault):
-    dst = OUT / 'img'
-    if dst.exists():
-        shutil.rmtree(dst)
-    dst.mkdir(parents=True)
-    sizes = {}
-    for folder in ('Abbildungen', 'Fotos'):
-        for f in sorted((vault / folder).glob('*')):
-            if f.suffix.lower() not in ('.png', '.jpg', '.jpeg'):
-                continue
-            im = Image.open(f)
-            im.load()
-            if im.mode in ('P', 'LA', 'RGBA'):
-                bg = Image.new('RGB', im.size, 'white')
-                rgba = im.convert('RGBA')
-                bg.paste(rgba, mask=rgba.split()[-1])
-                im = bg
-            else:
-                im = im.convert('RGB')
-            im.thumbnail((1800, 1800))
-            out = dst / img_name(f.name)
-            im.save(out, 'WEBP', quality=80 if folder == 'Fotos' else 88, method=6)
-            sizes[f.name] = im.size
-    return sizes
+def webp_size(path):
+    """Breite und Höhe aus dem WebP-Kopf (ohne Pillow)."""
+    b = path.read_bytes()[:40]
+    if b[:4] != b'RIFF' or b[8:12] != b'WEBP':
+        return None
+    kind = b[12:16]
+    if kind == b'VP8 ':
+        w, h = struct.unpack('<HH', b[26:30])
+        return w & 0x3FFF, h & 0x3FFF
+    if kind == b'VP8L':
+        n = struct.unpack('<I', b[21:25])[0]
+        return (n & 0x3FFF) + 1, ((n >> 14) & 0x3FFF) + 1
+    if kind == b'VP8X':
+        return (int.from_bytes(b[24:27], 'little') + 1, int.from_bytes(b[27:30], 'little') + 1)
+    return None
 
 
-def main(vault):
-    vault = Path(vault)
+def build(lang, src, sizes, ids=None):
+    """Baut alle Seiten einer Sprache. ids: {Seiten-ID: [Überschrift-IDs]} der deutschen Fassung."""
+    en = lang == 'en'
     notes = {}
-    for num, pid, short in PAGES:
-        f = next(vault.glob(f'{num} *.md'))
-        notes[f.stem] = (pid, short, f)
-
-    src = OUT / 'src'
-    if src.exists():
-        shutil.rmtree(src)
-    src.mkdir(parents=True)
-    for _, (_, _, f) in notes.items():
-        shutil.copy(f, src / f.name)
-
-    sizes = convert_images(vault)
+    for num, pid, sde, sen, dde, den in PAGES:
+        f = next(src.glob(f'{num} *.md'))
+        notes[f.stem] = (pid, sen if en else sde, den if en else dde, f)
 
     def page_of(name):
         name = name.strip()
@@ -113,15 +113,15 @@ def main(vault):
 
     def embed(m):
         name, opt, block = m.group(1), m.group(2), m.group(3)
-        w, h = sizes.get(name, (None, None))
+        w, h = sizes.get(img_name(name), (None, None))
         fid = f' id="{block}"' if block else ''
         dims = f' width="{w}" height="{h}"' if w else ''
         cls = 'gfig photo' if opt else 'gfig'
         return (f'<figure class="{cls}"{fid}><img src="guide/img/{img_name(name)}"{dims} '
                 f'loading="lazy" alt="{html.escape(Path(name).stem)}" data-zoom></figure>')
 
-    out_pages, index = [], []
-    for stem, (pid, short, f) in notes.items():
+    out_pages, index, out_ids = [], [], {}
+    for stem, (pid, short, desc, f) in notes.items():
         text = f.read_text(encoding='utf-8')
         text = re.sub(r'\A---\n.*?\n---\n', '', text, flags=re.S)
         title_m = re.search(r'^# (.+)$', text, flags=re.M)
@@ -142,18 +142,22 @@ def main(vault):
         body = md.convert(text)
 
         # Überschriften mit IDs versehen (für Sprungziele und Suche)
-        seen = {}
-        cur = {'h2': '', 'h3': ''}
+        seen, cur, mine = {}, {'h2': '', 'h3': ''}, []
+        given = (ids or {}).get(pid)
 
         def head(m):
             lvl, inner = m.group(1), m.group(2)
             plain = html.unescape(re.sub(r'<[^>]+>', '', inner)).strip()
-            hid = slug(plain)
-            seen[hid] = seen.get(hid, 0) + 1
-            if seen[hid] > 1:
-                hid += f'-{seen[hid]}'
             if lvl == '1':
                 return f'<h1>{inner}</h1>'
+            if given is not None:
+                hid = given[len(mine)]
+            else:
+                hid = slug(plain)
+                seen[hid] = seen.get(hid, 0) + 1
+                if seen[hid] > 1:
+                    hid += f'-{seen[hid]}'
+            mine.append(hid)
             if lvl in ('2', '3'):
                 cur['h' + lvl] = plain
                 if lvl == '2':
@@ -162,15 +166,17 @@ def main(vault):
                           's': cur['h3'] or cur['h2'] if lvl == '4' else ''})
             return f'<h{lvl} id="{hid}">{inner}</h{lvl}>'
         body = re.sub(r'<h([1-6])>(.*?)</h\1>', head, body)
+        if given is not None and len(given) != len(mine):
+            sys.exit(f'{lang} {stem}: {len(mine)} Überschriften, deutsch {len(given)} – Aufbau muss gleich sein')
+        out_ids[pid] = mine
 
         # Externe Links in neuem Tab
         body = re.sub(r'<a href="(https?://[^"]+)"', r'<a href="\1" target="_blank" rel="noopener"', body)
         body = body.replace('<table>', '<div class="gtable"><table>').replace('</table>', '</table></div>')
-        # Unter-Überschrift (kursive englische Zeile direkt unter #### ) als Untertitel
-        body = re.sub(r'(</h[2-4]>)\s*<p><em>([^<]*)</em></p>', r'\1\n<p class="gsub">\2</p>', body)
+        # Kursive Zeile direkt unter einer Überschrift als Untertitel
+        body = re.sub(r'(</h[1-4]>)\s*<p><em>([^<]*)</em></p>', r'\1\n<p class="gsub">\2</p>', body)
 
-        # Suchtext je Abschnitt (#### ...) für die Volltextsuche
-        out_pages.append({'id': pid, 'short': short, 'title': title, 'html': body})
+        out_pages.append({'id': pid, 'short': short, 'desc': desc, 'title': title, 'html': body})
 
     # Volltext je Überschrift: Text bis zur nächsten Überschrift
     for pg in out_pages:
@@ -182,14 +188,24 @@ def main(vault):
             for e in index:
                 if e['p'] == pg['id'] and e['a'] == hid:
                     e['x'] = txt[:4000]
+    return out_pages, index, out_ids
 
+
+def write(name, pages, index):
     js = ('// Automatisch erzeugt von tools/build-guide.py – nicht von Hand ändern.\n'
-          'export const PAGES = ' + json.dumps(out_pages, ensure_ascii=False) + ';\n'
+          'export const PAGES = ' + json.dumps(pages, ensure_ascii=False) + ';\n'
           'export const INDEX = ' + json.dumps(index, ensure_ascii=False) + ';\n')
-    (OUT / 'data.js').write_text(js, encoding='utf-8')
-    print('pages', len(out_pages), 'headings', len(index), 'data.js', len(js.encode()) // 1024, 'KB')
-    print('images', sum(p.stat().st_size for p in (OUT / 'img').glob('*')) // 1024, 'KB')
+    (OUT / name).write_text(js, encoding='utf-8')
+    print(name, 'pages', len(pages), 'headings', len(index), len(js.encode()) // 1024, 'KB')
+
+
+def main():
+    sizes = {f.name: webp_size(f) for f in (OUT / 'img').glob('*.webp')}
+    de_pages, de_index, ids = build('de', OUT / 'src', sizes)
+    en_pages, en_index, _ = build('en', OUT / 'src-en', sizes, ids)
+    write('data.js', de_pages, de_index)
+    write('data-en.js', en_pages, en_index)
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main()

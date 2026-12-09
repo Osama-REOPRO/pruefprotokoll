@@ -57,7 +57,7 @@ export const EN = {
   'Noch keine Tore oder Türen. Oben mit „＋ Tor“ oder „＋ Tür“ hinzufügen.': 'No gates or doors yet. Add them with “＋ Gate” or “＋ Door” above.',
   'Tor / Tür': 'Gate / door',
   'Feldhandbuch': 'Field guide', 'Handbuch': 'Guide', 'Kapitel': 'Chapters', 'Abschnitte': 'Sections',
-  'Im Handbuch suchen (z. B. Feder, SKS, Luftspalt)': 'Search the guide (e.g. Feder, SKS, Luftspalt)',
+  'Im Handbuch suchen (z. B. Feder, SKS, Luftspalt)': 'Search the guide (e.g. spring, safety edge, gap)',
   'Im Handbuch nachlesen': 'Read in the field guide', 'Nichts gefunden.': 'Nothing found.', 'Bild schließen': 'Close image',
   'Handbuch schließen': 'Close guide', 'Inhalt': 'Contents', 'Feldhandbuch Tore & Türen': 'Field guide gates & doors',
   'Antippen zum Vergrößern': 'Tap to enlarge', 'Handbuch öffnen': 'Open field guide',

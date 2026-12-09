@@ -1,58 +1,57 @@
----
-title: Grundlagen
-tags:
-  - hotz/feldhandbuch
-aliases:
-  - How to use
-  - Prüfintervalle
----
+# Grundlagen
 
-# Grundlagen – how to use this guide
+## Formular ausfüllen
 
-## Formular ausfüllen – one mark per line, never blank
+Jede Zeile bekommt genau eine Markierung, keine bleibt leer.
 
-| Mark | German | Meaning |
-|---|---|---|
-| **o.B.** | ohne Befund | checked, OK |
-| **B.** | Befund | finding / defect → explain in „Bemerkungen“ |
-| **n.v.** | nicht vorhanden | part not fitted |
-
-If a section does not apply, cross it out and write what is there instead (e.g. „Kettenrad und Kette“ → **Zahnst.** on a rack-driven sliding gate).
-
-Item format in this guide: **Prüfen** = what to check · **o.B.** = what OK looks like · **B.** = typical defect wording · **Bild** = link to the drawing and callout number. ⚠️ **SICHERHEITSRELEVANT** = safety-critical, report immediately.
-
-> [!warning] Before you start (DGUV 208-022)
-> Tell the operator · cordon off the area · switch off at the lockable main switch (all poles) and lock it · secure the leaf against moving · never release or tension springs without proper winding bars and a secured leaf.
-
-## Vorschriften und Intervalle – rules & intervals
-
-| Rule | What it means in the field |
+| Kürzel | Bedeutung |
 |---|---|
-| ASR A1.7 (Türen und Tore) | Power-operated gates: check before first use, after major changes, then **at least once a year** by a Sachkundiger. Results recorded and kept on site. No grandfathering for old gates. |
-| DGUV Information 208-022 | Practical checklist for ASR A1.7: force limits, measuring points, springs/cables/chains/shafts, isolation with lockable main switch. |
-| DIN 14677-1 / -2 | Hold-open systems: operator function check **monthly** (max. 3-monthly under conditions); maintenance by a **Fachkraft für Feststellanlagen at least every 12 months**; smoke switches replaced after **8 years** at the latest. |
-| EN 13241 / EN 12453 / EN 12604 / EN 12635 | Gate product standard (CE) · safety in use and force limits · mechanical safety (no free fall) · installation, use, logbook. |
-| DIBt approval (abZ / aBG) | Fixes which detectors, magnets and control units may be combined on fire doors/gates. Mixing in parts from another maker voids the approval. |
-| DIN 4102 / EN 1634 · DIN 18095 | T30 / T90 fire resistance (EI2 30 / 90) · RS smoke doors (S200 / Sa). |
+| **o.B.** | ohne Befund – geprüft, in Ordnung |
+| **B.** | Befund – Mangel, in „Bemerkungen“ beschreiben |
+| **n.v.** | nicht vorhanden – Bauteil nicht verbaut |
 
-## Kraftgrenzen an der Schließkante – force limits
+Passt ein Abschnitt nicht, durchstreichen und daneben schreiben, was tatsächlich verbaut ist (z. B. „Kettenrad und Kette“ → **Zahnst.** bei einem Schiebetor mit Zahnstange).
 
-| Value | Limit (EN 12453 / DGUV 208-022) |
+So sind die Prüfpunkte in diesem Handbuch aufgebaut:
+
+- **Was** – was das Bauteil ist
+- **Prüfen** – worauf man achtet
+- **o.B.** / **B.** – wie „in Ordnung“ aussieht, typische Mängel-Formulierung
+- **Bild** – Link zur Zeichnung mit Nummer
+- ⚠️ **Sicherheitsrelevant** – Mangel sofort dem Betreiber melden
+
+> [!warning] Vor Arbeitsbeginn (DGUV 208-022)
+> Betreiber informieren · Bereich absperren · am abschließbaren Hauptschalter allpolig abschalten und abschließen · Torblatt gegen Bewegung sichern · Federn nie ohne passende Spannstangen und gesichertes Torblatt entspannen oder spannen.
+
+## Vorgehen
+
+1. Vorbereiten: Betreiber informieren, absperren, freischalten und abschließen, Torblatt sichern.
+2. Kopfdaten: von den Typenschildern abschreiben, nie raten. Schild fehlt → „Typenschild fehlt“ + B.
+3. Von oben nach unten arbeiten, je Zeile eine Markierung (o.B. / B. / n.v.).
+4. Tests: Endschalter, Not-Halt, Schließkantensicherung / Lichtschranke, Kraftmessung (Werte eintragen), Schalter der Fangvorrichtung, Feststellanlage per Prüfspray und Handtaster auslösen, Auslösung bei Netzausfall (Akku).
+5. Bemerkungen: zu jedem B. ein Satz – **was – wo – Maßnahme**; „Bitte um Angebot“, wenn ein Angebot gewünscht ist. Fertige Sätze: [[06 Mängel-Formulierungen]].
+6. Sicherheitsrelevanter Mangel → dem Betreiber persönlich sagen, damit er das Tor außer Betrieb nehmen kann.
+7. Beide unterschreiben, Durchschlag übergeben, nächsten Prüftermin eintragen.
+
+## Vorschriften und Intervalle
+
+| Regel | Bedeutung in der Praxis |
 |---|---|
-| Dynamic force | ≤ 400 N (horizontal gates, opening > 500 mm: ≤ 1400 N) |
-| Static force | ≤ 150 N |
-| Residual force after 5 s | < 25 N |
-| Measuring points | at 300 mm opening; reversing check at 50 mm |
-| Manual force | should not exceed 260 N (gates) / 220 N (doors) |
+| ASR A1.7 (Türen und Tore) | Kraftbetätigte Tore: vor der ersten Inbetriebnahme, nach wesentlichen Änderungen, danach **mindestens einmal jährlich** durch einen Sachkundigen prüfen. Ergebnis dokumentieren und vor Ort aufbewahren. Kein Bestandsschutz für alte Tore. |
+| DGUV Information 208-022 | Praxis-Checkliste zur ASR A1.7: Kraftgrenzen, Messpunkte, Federn/Seile/Ketten/Wellen, Freischalten mit abschließbarem Hauptschalter. |
+| DIN 14677-1 / -2 | Feststellanlagen: Funktionsprüfung durch den Betreiber **monatlich** (unter Bedingungen höchstens 3-monatlich); Wartung durch eine **Fachkraft für Feststellanlagen mindestens alle 12 Monate**; Rauchschalter spätestens nach **8 Jahren** tauschen. |
+| EN 13241 / EN 12453 / EN 12604 / EN 12635 | Produktnorm Tore (CE) · Nutzungssicherheit und Kraftgrenzen · mechanische Sicherheit (kein freier Fall) · Einbau, Betrieb, Prüfbuch. |
+| DIBt-Zulassung (abZ / aBG) | Legt fest, welche Melder, Magnete und Zentralen an Feuerschutztüren/-toren zusammen verbaut werden dürfen. Fremdteile eines anderen Herstellers lassen die Zulassung erlöschen. |
+| DIN 4102 / EN 1634 · DIN 18095 | Feuerwiderstand T30 / T90 (EI2 30 / 90) · Rauchschutztüren RS (S200 / Sa). |
 
-Values summarised from DGUV 208-022 – check the current EN 12453 edition and the manufacturer manual. See also [[03 Formular 1 – Tore#^abb-14|Abb. 14 · SKS/Kraft]].
+## Kraftgrenzen an der Schließkante
 
-## Vorgehen – step by step
+| Wert | Grenze (EN 12453 / DGUV 208-022) |
+|---|---|
+| Dynamische Kraft | ≤ 400 N (horizontale Tore mit Öffnung > 500 mm: ≤ 1400 N) |
+| Statische Kraft | ≤ 150 N |
+| Restkraft nach 5 s | < 25 N |
+| Messpunkte | bei 300 mm Öffnung; Reversiertest bei 50 mm |
+| Handkraft | höchstens 260 N (Tore) / 220 N (Türen) |
 
-1. Prepare: inform operator, cordon off, isolate and lock out, secure the leaf.
-2. Header: copy data from the plates, never guess. Missing plate → „Typenschild fehlt“ + B.
-3. Work top to bottom, one mark per line (o.B. / B. / n.v.).
-4. Run tests: limit switches, emergency stop, safety edge / photocell, force measurement (write the values), catch-device switch, hold-open release by test spray and manual button, power-failure release (battery).
-5. Remarks: each B. gets one sentence – **what – where – action**; „Bitte um Angebot“ if a quote is wanted.
-6. Safety-critical defect → tell the operator in person so they can take the gate out of service.
-7. Both sign, hand over a copy, note the next due date.
+Werte zusammengefasst aus DGUV 208-022 – aktuelle Ausgabe der EN 12453 und die Herstelleranleitung prüfen. Siehe auch [[03 Formular 1 – Tore#^abb-14|Abb. 14 · SKS/Kraft]].

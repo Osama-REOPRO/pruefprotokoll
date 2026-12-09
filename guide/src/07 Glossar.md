@@ -1,55 +1,69 @@
----
-title: Glossar
-tags:
-  - hotz/feldhandbuch
-  - hotz/glossar
-aliases:
-  - Glossary
-  - Abkürzungen
----
+# Glossar
 
-# Glossar – abbreviations and jargon
+Abkürzungen und Fachbegriffe von den Formularen und aus dem Handbuch.
 
-| Begriff | Meaning |
+## Kürzel auf dem Formular
+
+| Begriff | Bedeutung |
 |---|---|
-| o.B. | ohne Befund – no findings (OK) |
-| B. | Befund – finding / defect |
-| n.v. | nicht vorhanden – not fitted |
-| Bj. | Baujahr – year built |
-| Fabr.-Nr. | Fabrikationsnummer – serial no. |
-| Gew. | Gewicht – weight |
-| Abmess. | Abmessungen – dimensions |
-| flg. | flügelig – leaf (2-flg. = double-leaf) |
-| T30 / T90 | fire resistance 30 / 90 min (EI2 30 / EI2 90) |
-| RS / BS | Rauchschutz / Brandschutz – smoke / fire protection |
-| FSA / FstA | Feststellanlage – hold-open system |
-| FSZ / RSZ | Feststellanlagen- / Rauchschaltzentrale – control unit |
-| HAT | Handauslösetaster – manual release button |
+| o.B. | ohne Befund – in Ordnung |
+| B. | Befund – Mangel |
+| n.v. | nicht vorhanden – nicht verbaut |
+| Bj. | Baujahr |
+| Fabr.-Nr. | Fabrikationsnummer |
+| Gew. | Gewicht |
+| Abmess. | Abmessungen |
+| flg. | flügelig (2-flg. = zweiflügelig) |
+| Zahnst. | Zahnstange |
+
+## Brandschutz und Feststellanlagen
+
+| Begriff | Bedeutung |
+|---|---|
+| T30 / T90 | Feuerwiderstand 30 / 90 min (EI2 30 / EI2 90) |
+| RS / BS | Rauchschutz / Brandschutz |
+| FSA / FstA | Feststellanlage |
+| FSZ / RSZ | Feststellanlagen- / Rauchschaltzentrale |
+| HAT | Handauslösetaster |
 | ORM / ORS | optischer Rauchmelder / Rauchschalter (Hekatron) |
-| THM | Türhaftmagnet – door holding magnet |
-| NES / DES | Nocken- / Digitaler Endschalter – cam / encoder limit switch |
-| FU | Frequenzumrichter – frequency converter (soft start/stop) |
-| NHK | Nothandkurbel – emergency hand crank |
-| SKS | Schließkantensicherung – safety edge |
-| Panzer | rolling-door curtain |
-| Torblatt / Gitter | door leaf / grille |
-| Fangvorrichtung | catch device (anti-fall) |
-| Sperrklinke / Sperrrad | pawl / ratchet wheel |
-| Zwangstrenner | positive-break safety switch |
-| Passfeder | feather key |
-| Federbruch- / Seilbruchsicherung | spring-break / cable-break device |
-| Schlupftür | wicket door |
-| Zahnstange (Zahnst.) | gear rack |
-| Gangflügel / Standflügel | active / fixed (inactive) leaf |
-| Schließfolgeregler (SFR) | closing sequence selector |
-| Mitnehmerklappe | carry bar / coordinator |
-| Zarge | door frame |
-| Bänder / Federband | hinges / spring hinge |
-| abZ / aBG | German building approval (DIBt) |
-| DIBt | Deutsches Institut für Bautechnik – approval body |
-| Sachkundiger | competent person (gate inspection) |
-| Fachkraft für Feststellanlagen | certified hold-open specialist (DIN 14677-2) |
-| Betreiber | operator / owner – legally responsible |
-| Totmann | hold-to-run operation |
-| Mängel | defects |
-| Angebot | quote / offer |
+| THM | Türhaftmagnet |
+| abZ / aBG | allgemeine bauaufsichtliche Zulassung / Bauartgenehmigung (DIBt) |
+| DIBt | Deutsches Institut für Bautechnik – Zulassungsstelle |
+| Fachkraft für Feststellanlagen | geschulte Fachkraft nach DIN 14677-2 |
+
+## Tor-Bauteile und Steuerung
+
+| Begriff | Bedeutung |
+|---|---|
+| NES / DES | Nocken- / Digitaler Endschalter |
+| FU | Frequenzumrichter (Sanftanlauf/-stopp) |
+| NHK | Nothandkurbel |
+| SKS | Schließkantensicherung |
+| Totmann | Bedienung nur bei gedrücktem Taster |
+| Panzer | Behang eines Rolltors |
+| Torblatt / Gitter | Torflügel / Rollgitter |
+| Fangvorrichtung | verhindert den Absturz des Torblatts |
+| Sperrklinke / Sperrrad | Teile der Fangvorrichtung |
+| Zwangstrenner | zwangsöffnender Sicherheitsschalter |
+| Passfeder | Verbindung Welle – Nabe |
+| Federbruch- / Seilbruchsicherung | hält das Tor bei Feder- oder Seilbruch |
+| Schlupftür | Tür im Torblatt |
+
+## Tür-Bauteile
+
+| Begriff | Bedeutung |
+|---|---|
+| Gangflügel / Standflügel | aktiver / feststehender Flügel |
+| Schließfolgeregler (SFR) | sorgt dafür, dass der Standflügel zuerst schließt |
+| Mitnehmerklappe | nimmt den Standflügel beim Öffnen mit |
+| Zarge | Türrahmen |
+| Bänder / Federband | Scharniere / selbstschließendes Band |
+
+## Personen und Unterlagen
+
+| Begriff | Bedeutung |
+|---|---|
+| Sachkundiger | befähigte Person für die Torprüfung |
+| Betreiber | Eigentümer / Nutzer – rechtlich verantwortlich |
+| Mängel | festgestellte Fehler |
+| Angebot | Kostenvoranschlag für die Reparatur |
