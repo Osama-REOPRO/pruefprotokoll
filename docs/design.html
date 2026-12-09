@@ -94,9 +94,12 @@
   .trow { display: flex; gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--attn); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
   .trow .txt { flex: 1; } .trow .sub { font-size: .85em; color: var(--muted); }
   .cb { flex: none; width: 40px; height: 40px; border-radius: 10px; border: 2px solid var(--attn); background: var(--card); display: grid; place-items: center; font-weight: 800; }
-  .trow.ticked { border-left-color: var(--line); background: var(--quiet-bg); }
-  .trow.ticked .txt { color: var(--quiet); }
-  .trow.ticked .cb { border-color: var(--quiet); background: var(--quiet); color: var(--card); }
+  /* Done door in the Termin list: one slim line, muted green, not greyed */
+  .trow.slim { border-left-color: var(--ok-tint); padding: 4px 12px; white-space: nowrap; }
+  .trow.slim .txt { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+  .trow.slim .txt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .trow.slim .sub { flex: none; }
+  .trow.slim .cb { width: 32px; height: 32px; border-color: var(--ok-tint); background: var(--ok-tint); color: #fff; }
   .pill { font-size: .75em; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--quiet-bg); color: var(--muted); white-space: nowrap; }
   .pill.attn { background: var(--attn-bg); color: var(--attn); }
 
@@ -185,11 +188,10 @@
   </div>
 
   <h2>3. Greyed out <span class="badge agreed">AGREED</span></h2>
-  <p>One look for "done and out of the way": grey text, no colour, light grey background, and <b>it stays in place</b> (lists don't re-order while you tick). Use it for ticked to-dos, doors not in the current Termin and disabled buttons. <b>Don't</b> use it for a protocol section you just finished (section 6).</p>
+  <p>One look for "done and out of the way": grey text, no colour, light grey background, and <b>it stays in place</b> (lists don't re-order while you tick). Use it for doors not in the current Termin, pins that are done on the plan and disabled buttons. A done door in the Termin list is <b>not</b> greyed out (section 5). <b>Don't</b> use it for a protocol section you just finished (section 6).</p>
   <div class="grid">
     <div class="panel"><h4>Example</h4>
       <div class="trow"><div class="txt"><b>Raum 2</b><div class="sub">Tür T2 · Wartung</div></div><div class="cb"></div></div>
-      <div class="trow ticked"><div class="txt"><b>Raum 1</b><div class="sub">Tür T1 · Wartung</div></div><div class="cb">✓</div></div>
       <button class="btn" disabled>Disabled button</button>
     </div>
   </div>
@@ -230,11 +232,11 @@
   <div class="grid">
     <div class="panel"><h4>Rows</h4>
       <div class="trow"><div class="txt"><b>Raum 2</b><div class="sub">Tür T2 · Wartung <span class="pill attn">in Arbeit</span></div></div><div class="cb"></div></div>
-      <div class="trow ticked"><div class="txt"><b>Raum 1</b><div class="sub">Tür T1 · Wartung <span class="pill">ausgefüllt</span></div></div><div class="cb">✓</div></div>
+      <div class="trow slim"><div class="txt"><b>Raum 1</b><span class="sub">Tür-Nr. T1</span></div><div class="cb">✓</div></div>
       <div class="trow"><div class="txt"><b>Raum 3</b><div class="sub">Tür T3 · Wartung ✓ · Reparatur offen</div></div><div class="cb"></div></div>
       <ul class="rules muted" style="font-size:.9em">
         <li>Open: orange edge and an empty orange tick box.</li>
-        <li>Ticked: greyed out, <b>stays where it is</b>.</li>
+        <li>Done: shrinks to <b>one slim line</b> (location and door number, phone and PC), muted green edge, filled muted green tick with a white ✓. Not greyed out, never wraps (long names are cut with …), <b>stays where it is</b>. On the PC the protocol state stays as plain muted text, no pill.</li>
         <li>A door stays open until <i>all</i> of its to-dos are ticked.</li>
         <li>No Mängel colour on the row.</li>
       </ul>
