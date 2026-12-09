@@ -1,16 +1,20 @@
-// Feldhandbuch: Kapitel lesen, suchen, Bilder vergrößern. Inhalt kommt aus guide/data.js
-// (erzeugt mit tools/build-guide.py aus dem Obsidian-Vault) und funktioniert offline.
-import { PAGES, INDEX } from './guide/data.js';
+// Feldhandbuch: Kapitel lesen, suchen, Bilder vergrößern. Inhalt kommt aus guide/data.js (deutsch)
+// und guide/data-en.js (englisch), beide erzeugt mit tools/build-guide.py, und funktioniert offline.
+// Beide Sprachen haben dieselben Seiten- und Abschnitts-IDs; die 📖-Links werden am deutschen Text gesucht.
+import * as GDE from './guide/data.js';
+import * as GEN from './guide/data-en.js';
 import { matchGuide } from './guide-match.js';
-import { L } from './i18n.js';
+import { L, LANG } from './i18n.js';
 
+const INDEX = GDE.INDEX;
 export { INDEX };
+const G = () => (LANG === 'en' ? GEN : GDE);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const norm = (s = '') => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
-const pageById = (id) => PAGES.find(p => p.id === id);
+const pageById = (id) => G().PAGES.find(p => p.id === id);
 // Abschnitte für das Inhaltsverzeichnis: ## und ###, bei flachen Seiten auch ####
 function tocOf(pid) {
-  const all = INDEX.filter(e => e.p === pid);
+  const all = G().INDEX.filter(e => e.p === pid);
   const top = all.filter(e => e.l === 2 || e.l === 3);
   return top.length > 2 ? top : all.filter(e => e.l >= 2 && e.l <= 4);
 }
@@ -26,14 +30,15 @@ export function guideHref(kind, sectionTitle, label) {
   return linkCache.get(k);
 }
 
-let shownPage = null; // welche Seite gerade im DOM steht (Sprünge innerhalb einer Seite ohne Neuaufbau)
+let shownPage = null, shownLang = null; // welche Seite gerade im DOM steht (Sprünge innerhalb einer Seite ohne Neuaufbau)
 let lastQuery = '';
 
 export function renderGuide($app, pid, anchor) {
   const page = pid && pageById(pid);
   if (!page) return renderIndex($app);
-  if (shownPage !== pid || !document.querySelector('main.guide .gdoc')) {
-    shownPage = pid;
+  if (shownPage !== pid || shownLang !== LANG || !document.querySelector('main.guide .gdoc')) {
+    shownPage = pid; shownLang = LANG;
+    const { PAGES } = G();
     const i = PAGES.indexOf(page);
     const prev = PAGES[i - 1], next = PAGES[i + 1];
     const toc = tocOf(pid);
@@ -77,7 +82,7 @@ function renderIndex($app) {
   const start = pageById('start');
   // Einleitung + "Alle Abbildungen" aus der Übersicht; die Inhaltsliste ersetzen die Kapitel-Knöpfe
   const intro = start.html.replace(/<h2 id="inhalt">[\s\S]*?(?=<h2 )/, '');
-  const chapters = PAGES.filter(p => p.id !== 'start');
+  const chapters = G().PAGES.filter(p => p.id !== 'start');
   $app.innerHTML = `
     <header class="bar">
       <button class="icon-btn" data-act="guideClose" aria-label="Zurück">‹</button>
@@ -90,7 +95,7 @@ function renderIndex($app) {
       <div id="gresults"></div>
       <div id="gindex">
         <section class="card"><h2>Kapitel</h2>
-          ${chapters.map((p, i) => `<a class="list-row as-a" href="#/handbuch/${p.id}"><span class="notr"><strong>${i + 1} · ${esc(p.short)}</strong><br><span class="muted small">${esc(p.title.replace(/^[^–]*–\s*/, ''))}</span></span><span class="chev">›</span></a>`).join('')}
+          ${chapters.map((p, i) => `<a class="list-row as-a" href="#/handbuch/${p.id}"><span class="notr"><strong>${i + 1} · ${esc(p.short)}</strong><br><span class="muted small">${esc(p.desc)}</span></span><span class="chev">›</span></a>`).join('')}
         </section>
         <article class="gdoc notr">${intro}</article>
       </div>
@@ -108,7 +113,7 @@ function search(q) {
   if (!toks.length) { box.innerHTML = ''; idx.classList.remove('hidden'); return; }
   idx.classList.add('hidden');
   const hits = [];
-  for (const e of INDEX) {
+  for (const e of G().INDEX) {
     if (e.l < 2) continue;
     const t = norm(e.t), all = `${t} ${norm(e.s)} ${norm(e.x || '')}`;
     if (!toks.every(k => all.includes(k))) continue;
@@ -166,8 +171,9 @@ export function closeZoom() { const z = document.getElementById('gzoom'); if (!z
 // dann die Erklärung. Schließen führt genau dorthin zurück, wo man war.
 const pageDom = new Map();
 function domOf(pid) {
-  if (!pageDom.has(pid)) { const t = document.createElement('div'); t.innerHTML = pageById(pid)?.html || ''; pageDom.set(pid, t); }
-  return pageDom.get(pid);
+  const k = `${LANG}|${pid}`;
+  if (!pageDom.has(k)) { const t = document.createElement('div'); t.innerHTML = pageById(pid)?.html || ''; pageDom.set(k, t); }
+  return pageDom.get(k);
 }
 const lvl = (el) => /^H([1-6])$/.test(el?.tagName || '') ? +el.tagName[1] : 0;
 // Ein Abschnitt: die Überschrift mit id=anchor und alles bis zur nächsten gleich hohen oder höheren Überschrift
@@ -201,8 +207,8 @@ export function guidePopHTML(href) {
     if (f && !figs.some(x => x.id === a2)) figs.push({ id: a2, html: f.querySelector('img')?.outerHTML || '', cap: a.textContent });
     a.setAttribute('data-gpop', a.getAttribute('href')); a.setAttribute('href', 'javascript:void 0');
   });
-  // Die Zeile „Bild / drawing“ steht schon als Bild oben
-  body.querySelectorAll('li').forEach(li => { if (/^Bild\s*\/\s*drawing/i.test(li.textContent.trim())) li.remove(); });
+  // Die Zeile „Bild:“ / „Drawing:“ steht schon als Bild oben
+  body.querySelectorAll('li').forEach(li => { if (/^(Bild|Drawing)\s*:/i.test(li.textContent.trim())) li.remove(); });
   const sub = body.querySelector('.gsub'); const subTxt = sub ? sub.textContent : ''; sub?.remove();
   const imgs = figs.map(f => `<figure class="gpop-fig">${f.html.replace('loading="lazy"', '').replace('<img ', '<img data-zoom ')}${f.cap ? `<figcaption>${esc(f.cap)}</figcaption>` : ''}</figure>`).join('');
   return `<div class="gpop notr">
