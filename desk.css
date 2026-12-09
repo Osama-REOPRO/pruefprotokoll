@@ -418,4 +418,9 @@ html.desk .file-meta { padding-left: 0; align-self: center; margin-right: 6px; }
 html.desk .file-dl, html.desk .file-x { width: 32px; height: 32px; }
 html.desk .file-open { min-height: 32px; }
 html.desk .file-note { margin-top: 2px; }
-.dt tr.st-fertig td, .dt tr.st-maengel td { color: var(--quiet); background: var(--quiet-bg); }
+/* Erledigt: schmale Zeile, gedeckt grüne Kante, Protokoll-Stand als schlichter Text, nicht ausgegraut */
+.dt :is(tr.st-fertig, tr.st-maengel) td { padding-top: 2px; padding-bottom: 2px; white-space: nowrap; }
+.dt :is(tr.st-fertig, tr.st-maengel) td:first-child { box-shadow: inset 3px 0 var(--ok); }
+.dt :is(tr.st-fertig, tr.st-maengel) .pill { background: none; padding: 0; color: var(--muted); font-weight: 500; }
+.dt :is(tr.st-fertig, tr.st-maengel) b { font-weight: 600; }
+html.desk .dt :is(tr.st-fertig, tr.st-maengel) .vt-cb { height: 22px; min-height: 22px; }

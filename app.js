@@ -2448,7 +2448,7 @@ function vDoorRow(r, dup = false, pin = false) {
   const pins = (r.gate.todos || []).filter(t => !t.done);
   return `<div class="vt-item vt-card st-${cls}"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
     <button class="gate-row vt-main st-${cls}" data-act="rowOpen" data-id="${r.id}">
-    <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>
+    <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b>${u.nr ? `<span class="vt-nr">${L(`${esc(u.nrLabel)} ${esc(u.nr)}`, `${esc(T(u.nrLabel))} ${esc(u.nr)}`)}</span>` : ''}<br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>
     ${w ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="${L(`Neuestes Protokoll ${u.noun === 'Tor' ? 'dieses Tors' : 'dieser ' + esc(u.noun)}`, `Latest report of this ${esc(lc(u.noun))}`)}">${esc(pl)}</span></span>` : ''}</span>
     ${dup ? dupPill : ''}</button>
     ${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`)) : '<span class="vt-cb none"></span>'}
