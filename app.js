@@ -4468,12 +4468,11 @@ function openCard(gid) {
       <button class="pv-find-x" data-act="pvCardX" aria-label="Schließen">✕</button></div>
     <div class="muted small">${esc([u.standort || 'ohne Standort', u.typ].filter(Boolean).join(' · '))}${planCtx.vid ? (it ? ' · in diesem Termin' : ' · nicht in diesem Termin') : ''}</div>
     <div class="pv-card-acts">
-      ${it ? `<button class="pv-cb primary" data-act="pvRowOpen" data-id="${gid}">▶ ${it.wartung ? 'Prüfen' : 'Öffnen'}</button>` : ''}
       ${open ? `<button class="pv-cb primary" data-act="pvOpenItem" data-id="${open.id}">▶ Heutige Prüfung</button>` : ''}
       ${planCtx.vid && !it ? `<button class="pv-cb primary" data-act="pvAddToVisit" data-id="${gid}">＋ Zum Termin</button>` : ''}
       <button class="pv-cb" data-act="menuGo" data-href="#/d/${gid}">🚪 ${esc(u.noun)} öffnen</button>
       ${FINE.matches ? '' : `<button class="pv-cb" data-act="pvMove" data-id="${gid}">↔ Verschieben</button>`}
-      <button class="pv-cb" data-act="pvUnpin" data-id="${gid}" title="Vom Plan nehmen ( Entf )">✕ Vom Plan</button>
+      <button class="pv-cb" data-act="pvUnpin" data-id="${gid}" title="Vom Plan entfernen ( Entf )">✕ Vom Plan entfernen</button>
     </div></div>`);
 }
 function closeCard() { document.getElementById('pvCard')?.remove(); if (PS) PS.sel = null; }
@@ -4870,7 +4869,6 @@ document.addEventListener('click', async (e) => {
     case 'pvFindPick': return findPick(+b.dataset.i);
     case 'pvCardX': closeCard(); return drawPins();
     case 'pvOpenItem': { const i = await db.get('inspections', b.dataset.id); return i && openItem(i); }
-    case 'pvRowOpen': { const v = planCtx.vid && ensurePairs(await db.get('visits', planCtx.vid)); return v && rowOpen(b.dataset.id, v); }
     case 'pvAddToVisit': return planAddToVisit(b.dataset.id);
     case 'pvMove': PS.armed = b.dataset.id; closeCard(); drawPins(); return setPlaceHint();
     case 'pvUnpin': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g) return; await savePos(g, null); closeCard(); drawPins(); return snack(`${gateUnit(g).noun} ${gateUnit(g).nr || ''} vom Plan genommen.`); }
