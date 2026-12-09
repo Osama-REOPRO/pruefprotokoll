@@ -339,6 +339,17 @@ export const EN = {
   'Liste des Termins': 'Appointment list', 'mit Mängeln': 'with defects', 'offen im Termin': 'open in this appointment', '1 Termin an diesem Objekt': '1 appointment at this site',
   'Im Termin, nicht auf dem Plan': 'In this appointment, not on the plan', 'Weitere auf dieser Etage': 'Others on this floor', 'Wartung öffnen': 'Open maintenance',
   'Noch nicht auf dem Plan': 'Not on the plan yet', 'Alle Türen dieser Etage sind gesetzt.': 'All doors on this floor are placed.', 'in diesem Termin': 'in this appointment', 'nicht in diesem Termin': 'not in this appointment',
+  // Türen aus Excel übernehmen, Sortieren nach Anlegedatum, mehrere Türen löschen
+  'Angelegt': 'Created', 'nach Nr.': 'by no.', 'Neueste zuerst': 'Newest first', 'Ausgewählte Türen und Tore löschen': 'Delete the selected doors and gates',
+  'Türen oder Tore aus einer Excel-Liste (.xlsx) an diesem Objekt anlegen': 'Create doors or gates at this site from an Excel list (.xlsx)', '⇪ Aus Excel': '⇪ From Excel',
+  'Die Datei ließ sich nicht lesen. Bitte eine .xlsx-Datei wählen (ältere .xls in Excel als .xlsx speichern).': 'The file could not be read. Please choose an .xlsx file (save older .xls files as .xlsx in Excel).',
+  'Tore aus Excel übernehmen': 'Import gates from Excel', 'Türen aus Excel übernehmen': 'Import doors from Excel', '1 Zeilen und Spalten': '1 Rows and columns', '2 Vorschau': '2 Preview',
+  'Erste Zeile ist die Überschrift': 'First row is the header', 'Blatt': 'Sheet',
+  'Zeilennummer anklicken zum Markieren, mit Umschalt einen Bereich. ✕ über einer Spalte löscht sie. Alles andere bitte vorher in Excel.': 'Click a row number to mark it, with Shift a range. ✕ above a column deletes it. Do everything else in Excel beforehand.',
+  'Markierte Zeilen löschen': 'Delete marked rows', '↺ Gelöschte zurückholen': '↺ Bring back deleted', 'Spalte löschen': 'Delete column', 'Markieren': 'Mark', 'Dieses Blatt ist leer.': 'This sheet is empty.',
+  'Weiter: Vorschau ›': 'Next: preview ›', 'Oben jeder Spalte, die übernommen werden soll, ein Feld geben.': 'At the top, give each column you want to import a field.',
+  'neue Etage': 'new floor', 'gibt es schon': 'already exists', 'Überspringen': 'Skip', 'Leeres ergänzen': 'Fill empty fields', 'doppelt in der Liste': 'twice in the list',
+  'Alle überspringen': 'Skip all', 'Bei allen Leeres ergänzen': 'Fill empty fields for all', 'Zeile': 'Row', 'Nichts zu übernehmen': 'Nothing to import', 'aus Excel-Liste': 'from Excel list',
 };
 
 const RULES = [

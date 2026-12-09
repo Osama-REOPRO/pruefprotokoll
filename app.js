@@ -9,6 +9,7 @@ import { exportAll, backupFileName, isBackup, previewRestore, restoreAll } from 
 import { mountPlan, preparePlanImage } from './plan.js';
 import { PDF_U, isPdfFile, openPdf, closePdf, pageSize, renderThumb, guessFloor, mountPdfLayer } from './pdfplan.js';
 import { liveFiles, fmtSize, viewable, fileIcon } from './files.js';
+import { readXlsx } from './xlsx.js';
 import { renderGuide, guideHref, guidePopHTML, openGuideToc, openZoom, closeZoom } from './guide-view.js';
 
 const TEMPLATES = { [TEMPLATE_TORE.id]: TEMPLATE_TORE, [TEMPLATE_TUER.id]: TEMPLATE_TUER };
@@ -393,7 +394,7 @@ async function routeInner() {
   }
   if (!['p', 'd', 'druck', 'druck-t', 'handbuch'].includes(parts[0])) {
     // Woher man kam: Türseite, Objekt und Kunde führen mit ‹ genau dorthin zurück
-    if ((parts[0] === 'o' || parts[0] === 'k') && parts[1]) backOf[parts[0]] = trailPrev() || `#/${parts[0]}`;
+    if ((parts[0] === 'o' || parts[0] === 'k') && parts[1] && !parts[2]) backOf[parts[0]] = trailPrev() || `#/${parts[0]}`;
   }
   if ((parts[0] === 'druck' || parts[0] === 'druck-t') && parts[1]) {
     if (insp) await saveNow();
@@ -443,6 +444,7 @@ async function routeInner() {
     curDoor = null; doorScope = null;
     if (screenOf(location.hash) !== screenOf(prevHash)) { regQuery = ''; selDoors = new Set(); }
     if (parts[0] === 'k') return parts[1] ? renderKunde(parts[1]) : renderKunden();
+    if (parts[0] === 'o' && parts[1] && parts[2] === 'import') return renderImport(parts[1]);
     if (parts[0] === 'o') return parts[1] ? renderObjekt(parts[1]) : renderObjekte();
     return renderDoors();
   }
@@ -1902,6 +1904,7 @@ async function deletePlan(kind, id) {
   }
   if (kind === 'visit') p.visits = [id];
   if (kind === 'gate') { p.gates = [id]; p.inspections = inspections.filter(i => i.gateId === id).map(i => i.id); }
+  if (kind === 'gates') { const G = new Set(id); p.gates = gates.filter(g => G.has(g.id)).map(g => g.id); p.inspections = inspections.filter(i => G.has(i.gateId)).map(i => i.id); }
   if (kind === 'inspection') p.inspections = [id];
   if (kind === 'todo') p.aufgaben = [id];
   if (kind === 'vdoor') { const [vid, gid] = id.split(':'); p.aufgaben = todos.filter(t => t.visitId === vid && t.gateId === gid).map(t => t.id); }
@@ -1934,6 +1937,7 @@ async function deletePlan(kind, id) {
     : kind === 'site' ? [sites.find(x => x.id === id)?.name, sites.find(x => x.id === id)?.strasse].filter(Boolean).join(', ')
     : kind === 'visit' ? visitTitle(visits.find(x => x.id === id) || {})
     : kind === 'gate' ? (gates.find(x => x.id === id)?.standort || gates.find(x => x.id === id)?.label)
+    : kind === 'gates' ? cnt(p.gates.length, 'Tür / Tor', 'Türen und Tore')
     : kind === 'vdoor' ? (() => { const g = gates.find(x => x.id === id.split(':')[1]); return g ? gateUnit(g).standort || g.standort || gateUnit(g).noun : ''; })()
     : kind === 'todo' ? (todos.find(x => x.id === id)?.text || TYPEN[todos.find(x => x.id === id)?.typ] || 'Aufgabe')
     : unitOf(inspections.find(x => x.id === id) || {}).standort;
@@ -1976,6 +1980,7 @@ async function runDelete(p) {
     if (visit?.id === v.id) visit = v;
   }
   if (visit && p.visits.includes(visit.id)) visit = null;
+  if (p.kind === 'gates') selDoors = new Set();
 }
 function rerenderAfterDelete(p) {
   const h = location.hash;
@@ -1988,13 +1993,14 @@ function rerenderAfterDelete(p) {
 async function askDelete(kind, id) {
   const p = await deletePlan(kind, id);
   pendingDelete = p;
-  const noun = { customer: 'Kunde', site: 'Objekt', visit: 'Termin', gate: 'Tür / Tor', inspection: 'Protokoll', pair: 'Paar', todo: 'Aufgabe', vdoor: 'Aus dem Termin' }[kind];
+  const noun = { customer: 'Kunde', site: 'Objekt', visit: 'Termin', gate: 'Tür / Tor', gates: 'Türen und Tore', inspection: 'Protokoll', pair: 'Paar', todo: 'Aufgabe', vdoor: 'Aus dem Termin' }[kind];
   const n = (k, one, many) => p[k].length ? cnt(p[k].length, one, many) : '';
   const also = [n('sites', 'Objekt', 'Objekte'), n('gates', 'Tür / Tor', 'Türen und Tore'), n('visits', 'Termin', 'Termine'), n('inspections', 'Protokoll', 'Protokolle')]
     .filter((x, i) => x && !(kind === 'site' && i === 0)).filter(x => !(kind === 'gate') && !(kind === 'inspection'));
   const note = kind === 'pair' ? L(`${p.aufgaben.length ? `Dabei werden auch ${n('aufgaben', 'Aufgabe', 'Aufgaben')} aus dem Termin gelöscht. ` : ''}Kunde, Objekt und die Protokolle der Türen bleiben gespeichert.`, `${p.aufgaben.length ? `This also deletes ${n('aufgaben', 'Aufgabe', 'Aufgaben')} from the appointment. ` : ''}Customer, site and the door reports stay saved.`)
     : kind === 'visit' ? L(`${p.aufgaben.length ? `Dabei werden seine ${n('aufgaben', 'Aufgabe', 'Aufgaben')} gelöscht. ` : ''}Die Protokolle gehören zu den Türen und bleiben erhalten.`, `${p.aufgaben.length ? `Its ${n('aufgaben', 'Aufgabe', 'Aufgaben')} are deleted too. ` : ''}The reports belong to the doors and are kept.`)
     : kind === 'gate' ? L(`Sie verschwindet aus dem Register und wird nicht mehr vorgeschlagen.${p.inspections.length ? ` Ihre ${n('inspections', 'Protokoll', 'Protokolle')} werden mitgelöscht.` : ''}${p.aufgaben.length ? ` Sie verschwindet aus ${p.aufgaben.length === 1 ? '1 Aufgabe' : p.aufgaben.length + ' Aufgaben'} in Terminen.` : ''}`, `It disappears from the register and is no longer suggested.${p.inspections.length ? ` Its ${n('inspections', 'Protokoll', 'Protokolle')} are deleted too.` : ''}${p.aufgaben.length ? ` It is removed from ${n('aufgaben', 'Aufgabe', 'Aufgaben')} in appointments.` : ''}`)
+    : kind === 'gates' ? L(`Sie verschwinden aus dem Register.${p.inspections.length ? ` Ihre ${n('inspections', 'Protokoll', 'Protokolle')} werden mitgelöscht.` : ''}${p.aufgaben.length ? ` Sie verschwinden aus ${n('aufgaben', 'Aufgabe', 'Aufgaben')} in Terminen.` : ''}`, `They disappear from the register.${p.inspections.length ? ` Their ${n('inspections', 'Protokoll', 'Protokolle')} are deleted too.` : ''}${p.aufgaben.length ? ` They are removed from ${n('aufgaben', 'Aufgabe', 'Aufgaben')} in appointments.` : ''}`)
     : kind === 'todo' || kind === 'vdoor' ? L(`${kind === 'vdoor' ? `${n('aufgaben', 'Aufgabe', 'Aufgaben')} dieser Tür im Termin. ` : ''}Die Tür und ihre Protokolle bleiben erhalten.`, `${kind === 'vdoor' ? `${n('aufgaben', 'Aufgabe', 'Aufgaben')} of this door in the appointment. ` : ''}The door and its reports are kept.`)
     : also.length ? L(`Dabei wird auch gelöscht: ${also.join(', ')}.`, `This also deletes: ${also.join(', ')}.`) : '';
   const sheet = document.getElementById('sheet');
@@ -3217,19 +3223,21 @@ const regDupPill = '<span class="pill red dup-pill" title="Diese Nummer gibt es 
 const onPlan = (g, st) => !!(g?.pos && floorsOf(st).some(f => f.id === g.pos.etageId && f.map));
 const pinBtnRow = (gid) => DESK ? `<button class="ib" data-act="planFor" data-id="${gid}" title="Auf dem Plan zeigen">📍</button>` : `<button class="dup-btn pin-row" data-act="planFor" data-id="${gid}" aria-label="Auf dem Plan zeigen">📍</button>`;
 // Eine Tür in einer Liste (Handy: Zeile, PC: Tabellenzeile)
-function doorRow(g, R, { site = false, kunde = false, sel = false, dup = false } = {}) {
+// Wann die Tür angelegt wurde (von Hand, aus einem Protokoll oder aus Excel: egal), z. B. 09.12.2026 20:31
+const createdTxt = (g) => { const d = g.createdAt && new Date(g.createdAt); return d && !isNaN(d) ? `${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })} ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''; };
+function doorRow(g, R, { site = false, kunde = false, sel = false, dup = false, created = false } = {}) {
   const u = gateUnit(g), s = R.sById.get(g.siteId), c = R.cById.get(g.customerId);
   const cb = sel ? `<input type="checkbox" class="sel-in" data-sel="${g.id}" ${selDoors.has(g.id) ? 'checked' : ''} aria-label="Auswählen">` : '';
   if (DESK) return `<tr class="dt-click" data-act="openDoor" data-id="${g.id}">${sel ? `<td class="cb">${cb}</td>` : ''}
     <td class="nw"><b>${esc(u.nr || '')}</b></td><td><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span></td><td class="nw">${esc(floorName(s, g.etageId))}</td>
     <td><b>${esc(u.standort || '–')}</b>${dup ? ' ' + regDupPill : ''}</td><td>${esc(u.typ || '')}</td>
-    ${site ? `<td>${esc(sname(s))}</td>` : ''}${kunde ? `<td>${esc(c?.name || '')}</td>` : ''}<td class="nw">${lastPill(g)}</td><td class="acts">${onPlan(g, s) ? pinBtnRow(g.id) : ''}</td></tr>`;
+    ${site ? `<td>${esc(sname(s))}</td>` : ''}${kunde ? `<td>${esc(c?.name || '')}</td>` : ''}<td class="nw">${lastPill(g)}</td><td class="nw muted small">${esc(createdTxt(g))}</td><td class="acts">${onPlan(g, s) ? pinBtnRow(g.id) : ''}</td></tr>`;
   return `<div class="gate-line">${sel ? `<label class="sel-cb">${cb}</label>` : ''}<button class="gate-row door-row" data-act="openDoor" data-id="${g.id}">
     <span class="gate-txt"><b>${u.nr ? `<span class="nr-tag">${esc(u.nr)}</span> ` : ''}${esc(u.standort || `${u.noun} ohne Standort`)}</b>${dup ? ' ' + regDupPill : ''}<br>
-    <span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc([floorName(s, g.etageId), u.typ, site && sname(s), kunde && c?.name].filter(Boolean).join(' · '))}</span></span>
+    <span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc([floorName(s, g.etageId), u.typ, site && sname(s), kunde && c?.name].filter(Boolean).join(' · '))}${created ? ` · ${L(`angelegt ${createdTxt(g)}`, `created ${createdTxt(g)}`)}` : ''}</span></span>
     ${lastPill(g)}</button>${onPlan(g, s) ? pinBtnRow(g.id) : ''}</div>`;
 }
-const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th></th></tr></thead>`;
+const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th>Angelegt</th><th></th></tr></thead>`;
 const doorTable = (rows, opts) => DESK ? `<table class="dt">${doorHead(opts)}<tbody>${rows}</tbody></table>` : rows;
 const regBar = (back, title, sub, right = '') => DESK
   ? `<header class="bar dk-tb">${back ? `<button class="tb-btn icon" data-act="menuGo" data-href="${back}" title="Zurück">‹</button>` : ''}<div class="bar-title"><span class="t">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${right}${xBtn('tb-btn icon')}</header>`
@@ -3238,7 +3246,7 @@ const panel = (h, body, cls = '') => DESK ? `<section class="dk-panel ${cls}"><h
 
 // Türenliste: gleiche Suche, Filter und Gruppierung auf „Türen und Tore“ und auf jedem Objekt.
 // Auf einem Objekt (doorScope) ist das Objekt fest, gruppiert wird dort standardmäßig nach Etage.
-const DF0 = { site: '', kunde: '', kind: '', herst: '', etage: '', group: '' };
+const DF0 = { site: '', kunde: '', kind: '', herst: '', etage: '', group: '', sort: '' };
 let doorScope = null;
 const getDF = () => {
   if (!doorScope) return { ...DF0, ...(settings.get('doorFilter', {}) || {}) };
@@ -3263,6 +3271,7 @@ function doorList(R, F, q) {
   let list = base.filter(g => (!F.kunde || g.customerId === F.kunde) && (!F.kind || gateKind(g) === F.kind) && (!F.herst || herstOf(g) === F.herst) && etOk(g));
   const total = list.length;
   list = q ? list.map(g => [g, doorScore(g, q, R)]).filter(([, sc]) => sc > 0).sort((a, b) => b[1] - a[1] || byNr(a[0], b[0])).map(([g]) => g)
+    : F.sort === 'neu' ? list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || byNr(a, b))
     : list.sort((a, b) => sname(R.sById.get(a.siteId)).localeCompare(sname(R.sById.get(b.siteId)), 'de') || byNr(a, b));
   const dups = regDupSet(R.gates);
   const sel = (k, label, opts, all = 'Alle') => `<label class="flt ${F[k] ? 'on' : ''}"><span class="lbl">${label}</span><select class="field" data-flt="${k}">
@@ -3276,9 +3285,10 @@ function doorList(R, F, q) {
     ${sel('kunde', 'Kunde', kunden.map(c => [c.id, c.name]))}
     ${sel('kind', 'Art', [['tuer', 'Türen'], ['tor', 'Tore']])}
     ${hersts.length ? sel('herst', 'Hersteller', hersts.map(h => [h, h])) : ''}
+    <label class="flt flt-g ${F.sort ? 'on' : ''}"><span class="lbl">Sortieren</span><select class="field" data-flt="sort"><option value="">nach Nr.</option><option value="neu" ${F.sort === 'neu' ? 'selected' : ''}>Neueste zuerst</option></select></label>
     <label class="flt flt-g"><span class="lbl">Gruppieren nach</span><select class="field" data-flt="group"><option value="">nichts</option>${groups.map(([k, t]) => `<option value="${k}" ${group === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     ${anyF ? '<button class="flt-x" data-act="fltReset">Filter zurücksetzen</button>' : ''}</div>`;
-  const opts = { site: !F.site, kunde: !F.kunde, sel: true };
+  const opts = { site: !F.site, kunde: !F.kunde, sel: true, created: F.sort === 'neu' };
   const fKunde = F.kunde && R.cById.get(F.kunde);
   const info = !scoped && (fSite || fKunde) ? `<p class="muted small flt-info">${fSite ? `<span>🏢 <a class="link-ish" href="#/o/${fSite.id}">${esc([sname(fSite), fSite.plzOrt].filter(Boolean).join(', '))} ›</a></span>` : ''}
     ${fKunde ? `<span>👤 <a class="link-ish" href="#/k/${fKunde.id}">${esc([fKunde.name, fKunde.plzOrt].filter(Boolean).join(', '))} ›</a></span>` : ''}</p>` : '';
@@ -3295,7 +3305,7 @@ const addDoorBtns = (cls) => `<button class="${cls}" data-act="newDoorAsk" data-
 const inTermin = () => !!visit && /^#\/t\//.test(location.hash);
 const selSet = () => inTermin() ? selItems : selDoors;
 const selBar = () => `<div class="sel-bar ${selSet().size ? '' : 'hidden'}" id="selBar"><span id="selN">${L(`${selSet().size} ausgewählt`, `${selSet().size} selected`)}</span>
-      <button class="sel-b" data-act="selAll" title="Alle in der Liste auswählen">Alle</button><button class="sel-b primary" data-act="bulkOpen">✎ Ändern</button><button class="sel-b" data-act="selClear" title="Auswahl aufheben" aria-label="Auswahl aufheben">✕</button></div>`;
+      <button class="sel-b" data-act="selAll" title="Alle in der Liste auswählen">Alle</button><button class="sel-b primary" data-act="bulkOpen">✎ Ändern</button>${inTermin() ? '' : '<button class="sel-b danger" data-act="bulkDel" title="Ausgewählte Türen und Tore löschen">🗑 Löschen</button>'}<button class="sel-b" data-act="selClear" title="Auswahl aufheben" aria-label="Auswahl aufheben">✕</button></div>`;
 async function renderDoors() {
   doorScope = null;
   const R = await regData(), D = doorList(R, getDF(), regQuery.trim());
@@ -3425,7 +3435,7 @@ async function renderObjekt(id) {
   const plan = `<p class="muted small plan-soon">Mit „＋ Plan“ ein Bild des Grundrisses zu einer Etage hinzufügen. Türen auf dem Plan markieren kommt als Nächstes.</p>`;
   const planRow = maps.length ? `<section class="${DESK ? 'dk-sum' : 'card'} ent-kunden ent-plans"><span class="muted">🗺 Pläne</span> ${maps.slice().reverse().map(f => `<button class="chip" data-act="planGo" data-site="${id}" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</section>` : '';
   $app.innerHTML = `
-    ${regBar(backOf.o, `<span id="scrT">${esc(hasName(st) ? sname(st) : 'Neues Objekt')}</span>`, `Objekt${st.plzOrt ? ' · ' + esc(st.plzOrt) : ''}`, `${DESK ? `<button class="tb-btn primary" data-act="siteVisit" data-id="${id}" title="Neuer Termin an diesem Objekt: alle Türen des Kunden kommen als Wartung hinein">📅 Neuer Termin</button>${addDoorBtns('tb-btn primary')}${searchBox('regSearch', regQuery, 'Tür suchen …')}` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="site" data-id="${id}" aria-label="Mehr">⋯</button>`)}
+    ${regBar(backOf.o, `<span id="scrT">${esc(hasName(st) ? sname(st) : 'Neues Objekt')}</span>`, `Objekt${st.plzOrt ? ' · ' + esc(st.plzOrt) : ''}`, `${DESK ? `<button class="tb-btn primary" data-act="siteVisit" data-id="${id}" title="Neuer Termin an diesem Objekt: alle Türen des Kunden kommen als Wartung hinein">📅 Neuer Termin</button>${addDoorBtns('tb-btn primary')}<label class="tb-btn" title="Türen oder Tore aus einer Excel-Liste (.xlsx) an diesem Objekt anlegen">⇪ Aus Excel<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-xlsx="${id}" hidden></label>${searchBox('regSearch', regQuery, 'Tür suchen …')}` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="site" data-id="${id}" aria-label="Mehr">⋯</button>`)}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page ent-page">
       ${extrasSection('sites', st, id)}
       <section class="${DESK ? 'dk-sum' : 'card'} ent-kunden"><span class="muted">Kunden</span> ${kChips || '<span class="muted small">noch keiner</span>'} <button class="mini-link" data-act="siteKundeAdd" data-id="${id}">＋ Kunde</button></section>
@@ -3442,6 +3452,170 @@ async function renderObjekt(id) {
     </main>
     ${selBar()}`;
   if (!hasName(st)) document.querySelector('input[data-os="name"]')?.focus();
+}
+// ---------- Türen aus Excel übernehmen ----------
+// Bewusst einfach: die Liste wird vorher in Excel aufgeräumt (eine Überschrift, eine Zeile je Tür, die Nummer in einer Spalte).
+// Hier nur: Zeilen und Spalten löschen, jeder Spalte ein Feld geben, Vorschau, anlegen. Alle Türen kommen an dieses Objekt.
+// Vorhandene Türen (gleiche Nummer an diesem Objekt) werden je Zeile übersprungen oder nur in leeren Feldern ergänzt.
+// Die Zuordnung der Spalten wird je Überschrift gemerkt (settings xlsMap) und beim nächsten Mal wieder gesetzt.
+let XI = null;
+const xiNorm = (s) => normTxt(s).replace(/\s+/g, ' ').trim();
+const flKey = (s) => normTxt(s).replace(/[\s.]/g, '');
+function xiFields(kind) {
+  const t = BY_KIND[kind], out = [];
+  for (const g of t.header.filter(x => x.scope === 'gate')) for (const f of g.fields.filter(f => !f.perInspection)) out.push({ k: `${g.id}.${f.key}`, gid: g.id, f, gt: g.title });
+  const n = new Map(); out.forEach(x => n.set(x.f.label, (n.get(x.f.label) || 0) + 1));
+  out.forEach(x => { x.label = n.get(x.f.label) > 1 ? `${x.f.label} (${x.gt})` : x.f.label; });
+  return out;
+}
+const xiRows = () => XI.sheets[XI.si]?.rows || [];
+const xiNum = (r) => XI.sheets[XI.si]?.nums?.[r] ?? r + 1; // Zeilennummer wie in Excel
+const xiCols = () => { const w = Math.max(0, ...xiRows().map(r => r.length)); return Array.from({ length: w }, (_, i) => i).filter(i => !XI.delC.has(i)); };
+const xiVisRows = () => xiRows().map((r, i) => i).filter(i => !XI.delR.has(i));
+const xiHeadRow = () => XI.head ? xiVisRows()[0] : undefined;
+const xiHeadText = (c) => { const h = xiHeadRow(); return h === undefined ? '' : xiRows()[h][c] || ''; };
+// Gemerkte Zuordnung auf die Spalten legen (beim Öffnen, bei anderem Blatt, anderer Art oder Überschrift an/aus)
+function xiApplyMem() {
+  XI.map = {};
+  if (!XI.head) return;
+  const mem = (settings.get('xlsMap', {}) || {})[XI.kind] || {}, keys = new Set(xiFields(XI.kind).map(x => x.k));
+  for (const c of xiCols()) { const k = mem[xiNorm(xiHeadText(c))]; if (k && keys.has(k)) XI.map[c] = k; }
+}
+function xiRemember(c, k) {
+  const h = xiNorm(xiHeadText(c)); if (!h) return;
+  const all = settings.get('xlsMap', {}) || {}, mem = all[XI.kind] ||= {};
+  if (k) mem[h] = k; else delete mem[h];
+  settings.set('xlsMap', all);
+}
+async function xiOpen(sid, file) {
+  if (!file) return;
+  let sheets;
+  try { sheets = await readXlsx(file); } catch { sheets = null; }
+  if (!sheets?.length) return snack('Die Datei ließ sich nicht lesen. Bitte eine .xlsx-Datei wählen (ältere .xls in Excel als .xlsx speichern).');
+  const R = await regData(), st = R.sById.get(sid); if (!st) return;
+  const ks = kundenAt(st, R.gates), F = getDF();
+  const si = Math.max(0, sheets.findIndex(s => s.rows.length > 1));
+  XI = { sid, file: file.name, sheets, si, kind: 'tuer', head: true, delR: new Set(), delC: new Set(), mark: new Set(), last: null, map: {}, step: 1, choice: {}, kunde: (F.kunde && ks.includes(F.kunde) ? F.kunde : ks[0]) || '' };
+  xiApplyMem();
+  location.hash = `#/o/${sid}/import`;
+}
+function xiReset() { XI.delR = new Set(); XI.delC = new Set(); XI.mark = new Set(); XI.last = null; XI.choice = {}; xiApplyMem(); }
+// Aus den Zeilen werden Türen: je Zeile die Werte der zugeordneten Spalten (mehrere Spalten für ein Feld: mit Leerzeichen verbunden)
+async function xiBuild() {
+  const R = await regData(), st = R.sById.get(XI.sid), fields = xiFields(XI.kind), fk = new Map(fields.map(x => [x.k, x]));
+  const t = BY_KIND[XI.kind], nrK = `${t.unit.group}.${t.unit.nr}`;
+  const used = [...new Set(Object.values(XI.map).filter(Boolean))].sort((a, b) => fields.findIndex(x => x.k === a) - fields.findIndex(x => x.k === b));
+  const head = xiHeadRow(), floors = floorsOf(st);
+  const have = R.gates.filter(g => g.siteId === XI.sid && gateKind(g) === XI.kind);
+  const byNr = new Map(); have.forEach(g => { const n = normNr(gateUnit(g).nr); if (n && !byNr.has(n)) byNr.set(n, g); });
+  const out = [];
+  for (const r of xiVisRows()) {
+    if (r === head) continue;
+    const row = xiRows()[r], vals = {}, bad = {};
+    for (const c of xiCols()) { const k = XI.map[c], v = (row[c] || '').replace(/\s*\n\s*/g, ' ').trim(); if (k && v) vals[k] = !vals[k] ? v : /[-/.]$/.test(vals[k]) ? vals[k] + v : `${vals[k]} ${v}`; }
+    for (const [k, v] of Object.entries(vals)) {
+      const f = fk.get(k).f;
+      if (f.type === 'choice') { const o = f.options.find(o => xiNorm(o) === xiNorm(v)); if (o) vals[k] = o; else { bad[k] = v; delete vals[k]; } }
+    }
+    if (!Object.keys(vals).length && !Object.keys(bad).length) continue;
+    const n = normNr(vals[nrK]), g = n ? byNr.get(n) : null;
+    out.push({ r, vals, bad, g, n });
+  }
+  const cnt0 = new Map(); out.forEach(x => x.n && cnt0.set(x.n, (cnt0.get(x.n) || 0) + 1));
+  out.forEach(x => { x.dup = !!x.n && cnt0.get(x.n) > 1; });
+  const oldVal = (g, k) => { const [gid, key] = k.split('.'); return isEtF(key) ? floorName(st, g.etageId) : (gateVal(g, gid, key) ?? ''); };
+  const newFloor = (name) => !floors.some(f => flKey(f.name) === flKey(name));
+  return { st, fields: used.map(k => fk.get(k)), rows: out, oldVal, newFloor };
+}
+function xiRedraw() { const y = window.scrollY, sx = document.querySelector('.xi-scroll')?.scrollLeft || 0; return renderImport(XI.sid).then(() => { window.scrollTo(0, y); const s = document.querySelector('.xi-scroll'); if (s) s.scrollLeft = sx; }); }
+const xiTitle = () => XI.kind === 'tor' ? 'Tore aus Excel übernehmen' : 'Türen aus Excel übernehmen';
+async function renderImport(sid) {
+  if (!XI || XI.sid !== sid) { location.hash = `#/o/${sid}`; return; }
+  const R = await regData(), st = R.sById.get(sid);
+  if (!st) { XI = null; location.hash = '#/o'; return; }
+  const sub = `${esc(sname(st))} · ${esc(XI.file)}`;
+  const steps = `<div class="xi-steps"><span class="${XI.step === 1 ? 'on' : ''}">1 Zeilen und Spalten</span><span class="${XI.step === 2 ? 'on' : ''}">2 Vorschau</span></div>`;
+  const body = XI.step === 1 ? await xiStep1(R, st) : await xiStep2();
+  $app.innerHTML = `${regBar(`#/o/${sid}`, xiTitle(), sub)}
+    <main class="${DESK ? 'dk-page' : 'home'} xi-page">${steps}${body}</main>`;
+}
+async function xiStep1(R, st) {
+  const rows = xiRows(), cols = xiCols(), vis = xiVisRows(), head = xiHeadRow(), fields = xiFields(XI.kind);
+  const ks = kundenAt(st, R.gates).map(k => R.cById.get(k)).filter(Boolean);
+  const nMark = [...XI.mark].filter(r => !XI.delR.has(r)).length, nMapped = cols.filter(c => XI.map[c]).length;
+  const nDoors = vis.filter(r => r !== head && cols.some(c => XI.map[c] && rows[r][c])).length;
+  const opt = (c) => `<select class="field sm xi-sel ${XI.map[c] ? 'on' : ''}" data-xicol="${c}" title="${esc(xiHeadText(c))}"><option value="">–</option>${fields.map(x => `<option value="${x.k}" ${XI.map[c] === x.k ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`;
+  const cell = (v) => `<td title="${esc(v)}">${esc(v.replace(/\s*\n\s*/g, ' '))}</td>`;
+  const top = `<div class="xi-top">
+    <span class="xi-seg"><button class="chip ${XI.kind === 'tuer' ? 'on' : ''}" data-act="xiKind" data-v="tuer">Türen</button><button class="chip ${XI.kind === 'tor' ? 'on' : ''}" data-act="xiKind" data-v="tor">Tore</button></span>
+    ${XI.sheets.length > 1 ? `<label class="flt"><span class="lbl">Blatt</span><select class="field" data-xi="sheet">${XI.sheets.map((s, i) => `<option value="${i}" ${i === XI.si ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
+    ${ks.length > 1 ? `<label class="flt"><span class="lbl">Kunde</span><select class="field" data-xi="kunde">${ks.map(c => `<option value="${c.id}" ${c.id === XI.kunde ? 'selected' : ''}>${esc(c.name || 'ohne Namen')}</option>`).join('')}</select></label>` : ''}
+    <label class="xi-cb"><input type="checkbox" data-xi="head" ${XI.head ? 'checked' : ''}> Erste Zeile ist die Überschrift</label></div>`;
+  const bar = `<div class="xi-bar">
+    <button class="tb-btn danger" data-act="xiDelRows" ${nMark ? '' : 'disabled'}>✕ ${nMark ? L(`${nMark} markierte ${nMark === 1 ? 'Zeile' : 'Zeilen'} löschen`, `Delete ${nMark} marked row${nMark === 1 ? '' : 's'}`) : 'Markierte Zeilen löschen'}</button>
+    ${XI.delR.size || XI.delC.size ? '<button class="tb-btn" data-act="xiRestore">↺ Gelöschte zurückholen</button>' : ''}
+    <span class="muted small">Zeilennummer anklicken zum Markieren, mit Umschalt einen Bereich. ✕ über einer Spalte löscht sie. Alles andere bitte vorher in Excel.</span></div>`;
+  const table = rows.length && cols.length ? `<div class="xi-scroll"><table class="dt xi-grid">
+    <thead><tr><th class="rn"></th>${cols.map(c => `<th><div class="xi-th"><button class="xi-x" data-act="xiDelCol" data-c="${c}" title="Spalte löschen" aria-label="Spalte löschen">✕</button>${opt(c)}</div></th>`).join('')}</tr></thead>
+    <tbody>${vis.map(r => `<tr class="${r === head ? 'xi-head' : ''} ${XI.mark.has(r) ? 'xi-mark' : ''}"><td class="rn" data-act="xiMark" data-r="${r}" title="Markieren">${xiNum(r)}</td>${cols.map(c => cell(rows[r][c] || '')).join('')}</tr>`).join('')}</tbody></table></div>`
+    : '<p class="dk-empty">Dieses Blatt ist leer.</p>';
+  const foot = `<div class="xi-foot"><span class="muted">${nMapped ? L(`${nDoors} ${nDoors === 1 ? 'Zeile wird' : 'Zeilen werden'} übernommen`, `${nDoors} row${nDoors === 1 ? '' : 's'} will be imported`) : 'Oben jeder Spalte, die übernommen werden soll, ein Feld geben.'}</span>
+    <button class="tb-btn" data-act="menuGo" data-href="#/o/${XI.sid}">Abbrechen</button><button class="tb-btn primary" data-act="xiStep" data-v="2" ${nDoors ? '' : 'disabled'}>Weiter: Vorschau ›</button></div>`;
+  return `<section class="dk-panel">${top}${bar}${table}${foot}</section>`;
+}
+async function xiStep2() {
+  const B = await xiBuild(), { fields, rows } = B, kind = XI.kind;
+  const old = rows.filter(x => x.g), nNew = rows.length - old.length, nFill = old.filter(x => XI.choice[x.r] === 'fill').length;
+  const fill = (x) => XI.choice[x.r] === 'fill';
+  const td = (x, fd) => {
+    const v = x.vals[fd.k], bad = x.bad[fd.k], o = x.g ? B.oldVal(x.g, fd.k) : null;
+    const willFill = x.g && fill(x) && v && !o;
+    const nf = !x.g && fd.f.type === 'etage' && v && B.newFloor(v) ? ' <span class="pill">neue Etage</span>' : '';
+    const main = bad ? `<s class="muted" title="${esc(L(`Passt zu keiner Auswahl (${fd.f.options.join(', ')}), wird nicht übernommen`, `Matches no option (${fd.f.options.join(', ')}), not imported`))}">${esc(bad)}</s>` : esc(v || '');
+    return `<td class="${willFill ? 'xi-fill' : ''}">${main}${nf}${x.g ? `<div class="xi-old">${o ? esc(o) : '<i>leer</i>'}</div>` : ''}</td>`;
+  };
+  const stat = (x) => x.g
+    ? `<div class="xi-have">${x.dup ? '<span class="pill dup-pill">doppelt in der Liste</span> ' : ''}<span class="pill attn">gibt es schon</span><br><span class="xi-seg"><button class="chip sm ${fill(x) ? '' : 'on'}" data-act="xiChoice" data-r="${x.r}" data-v="skip">Überspringen</button><button class="chip sm ${fill(x) ? 'on' : ''}" data-act="xiChoice" data-r="${x.r}" data-v="fill">Leeres ergänzen</button></span></div>`
+    : `${x.dup ? '<span class="pill dup-pill">doppelt in der Liste</span> ' : ''}<span class="pill">neu</span>`;
+  const noun = (n) => kind === 'tor' ? cnt(n, 'Tor', 'Tore') : cnt(n, 'Tür', 'Türen');
+  const allBtns = old.length > 1 ? `<span class="xi-seg"><button class="tb-btn sm" data-act="xiChoiceAll" data-v="skip">Alle überspringen</button><button class="tb-btn sm" data-act="xiChoiceAll" data-v="fill">Bei allen Leeres ergänzen</button></span>` : '';
+  const sum = `<div class="xi-bar"><b>${esc(L(`${noun(nNew)} neu`, `${noun(nNew)} new`))}</b>${old.length ? `<span class="muted">· ${esc(L(`${old.length} gibt es schon an diesem Objekt (gleiche Nummer). Grau darunter: was in der App steht.`, `${old.length} already exist at this site (same number). Grey below: what the app has.`))}</span> ${allBtns}` : ''}</div>`;
+  const table = `<div class="xi-scroll"><table class="dt xi-prev"><thead><tr><th class="rn">Zeile</th>${fields.map(fd => `<th>${esc(fd.label)}</th>`).join('')}<th></th></tr></thead>
+    <tbody>${rows.map(x => `<tr class="${x.g && !fill(x) ? 'xi-skip' : ''}"><td class="rn">${xiNum(x.r)}</td>${fields.map(fd => td(x, fd)).join('')}<td class="nw">${stat(x)}</td></tr>`).join('')}</tbody></table></div>`;
+  const go = nNew || nFill ? [nNew ? L(`${noun(nNew)} anlegen`, `Create ${noun(nNew)}`) : '', nFill ? L(`${nFill} ergänzen`, `fill in ${nFill}`) : ''].filter(Boolean).join(' · ') : 'Nichts zu übernehmen';
+  const foot = `<div class="xi-foot"><button class="tb-btn" data-act="xiStep" data-v="1">‹ Zurück</button><button class="tb-btn primary" data-act="xiGo" ${nNew || nFill ? '' : 'disabled'}>${esc(go)}</button></div>`;
+  return `<section class="dk-panel">${sum}${table}${foot}</section>`;
+}
+async function xiGo() {
+  if (!XI) return;
+  const B = await xiBuild(), st = await db.get('sites', XI.sid); if (!st) return;
+  const t = BY_KIND[XI.kind], floorId = (name) => addFloor(st, name)?.id || null;
+  const etK = B.fields.find(fd => fd.f.type === 'etage')?.k;
+  // Neue Etagen zuerst am Objekt speichern
+  const nFl = floorsOf(st).length;
+  if (etK) B.rows.forEach(x => { if (x.vals[etK] && (!x.g || XI.choice[x.r] === 'fill')) floorId(x.vals[etK]); });
+  if (floorsOf(st).length !== nFl) await db.put('sites', st);
+  let made = 0, filled = 0;
+  for (const x of B.rows) {
+    if (x.g && XI.choice[x.r] !== 'fill') continue;
+    const g = x.g ? await db.get('gates', x.g.id) : { id: uid(), siteId: XI.sid, customerId: XI.kunde || null, templateId: t.id, data: {} };
+    if (!g) continue;
+    const changes = [];
+    for (const fd of B.fields) {
+      const v = x.vals[fd.k]; if (!v) continue;
+      const val = fd.f.type === 'etage' ? floorId(v) : v;
+      if (x.g && !blank(gateVal(g, fd.gid, fd.f.key))) continue;
+      setGateVal(g, fd.gid, fd.f.key, val);
+      if (x.g) changes.push({ field: fd.f.label, from: '(leer)', to: v });
+    }
+    if (x.g) { if (!changes.length) continue; logDoor(g, changes, 'aus Excel-Liste'); filled++; } else made++;
+    await saveGate(g);
+  }
+  const sid = XI.sid, noun = XI.kind === 'tor' ? cnt(made, 'Tor', 'Tore') : cnt(made, 'Tür', 'Türen');
+  XI = null;
+  buzz();
+  location.hash = `#/o/${sid}`;
+  setTimeout(() => snack([made ? L(`${noun} angelegt`, `${noun} created`) : '', filled ? L(`${filled} ergänzt`, `${filled} filled in`) : ''].filter(Boolean).join(', ') + '.'), 250);
 }
 // Neuer Termin an einem Objekt: für welchen Kunden (bei mehreren fragen); seine Türen dort kommen als Wartung hinein
 async function siteVisitAsk(sid) {
@@ -5302,6 +5476,16 @@ document.addEventListener('click', async (e) => {
     case 'selAll': return selAllToggle(true);
     case 'selMode': selMode = !selMode; if (!selMode) selItems = new Set(); return renderVisit();
     case 'bulkOpen': await flushReg(); return bulkOpen();
+    case 'bulkDel': await flushReg(); return selDoors.size ? askDelete('gates', [...selDoors]) : null;
+    case 'xiKind': if (XI && XI.kind !== b.dataset.v) { XI.kind = b.dataset.v; XI.choice = {}; xiApplyMem(); } return xiRedraw();
+    case 'xiMark': { const r = +b.dataset.r; if (e.shiftKey && XI.last != null) { const vis = xiVisRows(), i = vis.indexOf(XI.last), j = vis.indexOf(r); if (i >= 0 && j >= 0) vis.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(x => XI.mark.add(x)); } else XI.mark.has(r) ? XI.mark.delete(r) : XI.mark.add(r); XI.last = r; return xiRedraw(); }
+    case 'xiDelRows': XI.mark.forEach(r => XI.delR.add(r)); XI.mark = new Set(); XI.last = null; return xiRedraw();
+    case 'xiDelCol': XI.delC.add(+b.dataset.c); delete XI.map[b.dataset.c]; return xiRedraw();
+    case 'xiRestore': XI.delR = new Set(); XI.delC = new Set(); return xiRedraw();
+    case 'xiStep': XI.step = +b.dataset.v; window.scrollTo(0, 0); return renderImport(XI.sid);
+    case 'xiChoice': XI.choice[b.dataset.r] = b.dataset.v; return xiRedraw();
+    case 'xiChoiceAll': { const B = await xiBuild(); B.rows.filter(x => x.g).forEach(x => { XI.choice[x.r] = b.dataset.v; }); return xiRedraw(); }
+    case 'xiGo': b.disabled = true; return xiGo();
     case 'beField': return bulkField(b.dataset.k);
     case 'beBack': return bulkDraw();
     case 'bePick': { const x = document.getElementById('beVal'); if (x) { x.value = b.dataset.v; x.focus(); } document.querySelectorAll('.be-opt').forEach(c => c.classList.toggle('on', c === b)); return; }
@@ -5404,6 +5588,15 @@ document.addEventListener('change', (e) => {
     const gid = e.target.dataset.etage, v = e.target.value;
     if (v === '__new') { e.target.value = (insp ? ctxEtage : curDoor?.etageId) || ''; const sid = insp ? insp.siteId : curDoor?.siteId; return askNewEtage(sid, gid); }
     return setDoorEtage(gid, v).then(() => { buzz(); if (!insp) { const y = scrollY; renderDoor(gid).then(() => window.scrollTo(0, y)); } });
+  }
+  if (e.target.dataset?.xlsx) { const f = e.target.files[0]; e.target.value = ''; return xiOpen(e.target.dataset.xlsx, f); }
+  if (XI && e.target.dataset?.xicol !== undefined) { const c = e.target.dataset.xicol; XI.map[c] = e.target.value; if (!e.target.value) delete XI.map[c]; xiRemember(c, e.target.value); return xiRedraw(); }
+  if (XI && e.target.dataset?.xi) {
+    const k = e.target.dataset.xi;
+    if (k === 'sheet') { XI.si = +e.target.value; xiReset(); }
+    if (k === 'kunde') XI.kunde = e.target.value;
+    if (k === 'head') { XI.head = e.target.checked; xiApplyMem(); }
+    return xiRedraw();
   }
   if (e.target.dataset?.flt !== undefined) { const F = getDF(); F[e.target.dataset.flt] = e.target.value; if (e.target.dataset.flt === 'site') { F.kunde = ''; F.etage = ''; } setDF(F); selDoors = new Set(); return rerenderDL(); }
   if (e.target.id === 'ndSite' || e.target.id === 'ndKunde') e.target.dispatchEvent(new Event('input', { bubbles: true }));
