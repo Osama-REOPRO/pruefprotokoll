@@ -5,6 +5,7 @@
 // Ältere Dateien (Version 1: Protokolle mit visitId) werden danach von der App umgestellt (migrateTodos).
 import { db } from './db.js';
 import { L } from './i18n.js';
+import { fileIdsOf, unionFiles } from './files.js';
 
 const FORMAT = 'hotz-pruefprotokoll-termin';
 
@@ -35,10 +36,13 @@ export async function exportVisit(visitId) {
   sites.forEach(s => custIds.add(s.customerId));
   // Etagenpläne der Objekte mitschicken
   sites.forEach(s => (s.etagen || []).forEach(f => { if (f.map?.photoId) photoIds.add(f.map.photoId); if (f.map?.pdfId) photoIds.add(f.map.pdfId); }));
+  const customers = await pick('customers', custIds);
+  // Angehängte Dateien von Termin, Kunden und Objekten kommen mit, damit sie vor Ort da sind
+  fileIdsOf([visit, ...customers, ...sites]).forEach(id => photoIds.add(id));
   const photos = await Promise.all((await pick('photos', photoIds)).map(async ({ blob, ...rest }) => ({ ...rest, data: blob ? await blobToDataURL(blob) : null })));
   return {
     format: FORMAT, version: 2, exportedAt: new Date().toISOString(),
-    visit, aufgaben, inspections, customers: await pick('customers', custIds), sites, gates, photos,
+    visit, aufgaben, inspections, customers, sites, gates, photos,
   };
 }
 
@@ -74,8 +78,10 @@ export async function importFile(file) {
     await db.putRaw(store, prep ? await prep(rec) : rec);
     local ? res.updated++ : res.added++;
   };
-  for (const r of data.customers || []) await merge('customers', r);
-  for (const r of data.sites || []) await merge('sites', r);
+  // Kunden und Objekte: neuere Fassung gewinnt, angehängte Dateien von beiden Seiten bleiben
+  const mergeF = async (store, r) => { const local = r?.id && await db.get(store, r.id); await merge(store, r); await unionFiles(store, local, r); };
+  for (const r of data.customers || []) await mergeF('customers', r);
+  for (const r of data.sites || []) await mergeF('sites', r);
   // Türen: neuere Fassung gewinnt, aber 📌-Einträge werden einzeln zusammengeführt (Häkchen hier, neuer Eintrag dort)
   for (const r of data.gates || []) {
     if (!r?.id) continue;
@@ -96,6 +102,7 @@ export async function importFile(file) {
   // Termin: neuere Fassung gewinnt, aber Paare (Kunde + Objekt) von beiden Seiten bleiben erhalten
   const localV = await db.get('visits', data.visit.id);
   await merge('visits', data.visit);
+  await unionFiles('visits', localV, data.visit);
   if (localV) {
     const now = await db.get('visits', data.visit.id);
     const other = now.updatedAt === localV.updatedAt ? data.visit : localV;

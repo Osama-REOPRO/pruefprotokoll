@@ -8,6 +8,7 @@ import { exportVisit, sendFile, importFile, fileName } from './sync.js';
 import { exportAll, backupFileName, isBackup, previewRestore, restoreAll } from './backup.js';
 import { mountPlan, preparePlanImage } from './plan.js';
 import { PDF_U, isPdfFile, openPdf, closePdf, pageSize, renderThumb, guessFloor, mountPdfLayer } from './pdfplan.js';
+import { liveFiles, fmtSize, viewable, fileIcon } from './files.js';
 import { renderGuide, guideHref, guidePopHTML, openGuideToc, openZoom, closeZoom } from './guide-view.js';
 
 const TEMPLATES = { [TEMPLATE_TORE.id]: TEMPLATE_TORE, [TEMPLATE_TUER.id]: TEMPLATE_TUER };
@@ -1543,7 +1544,7 @@ async function migrateStamm() {
     if (a || b) await db.put('inspections', i);
   }
 }
-const strip = ({ id, createdAt, updatedAt, customerId, kundenIds, intNote, mergedFrom, etageAlias, ...rest }) => rest;
+const strip = ({ id, createdAt, updatedAt, customerId, kundenIds, intNote, files, filesDel, mergedFrom, etageAlias, ...rest }) => rest;
 async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
   const g = await db.get('gates', gateId);
   const site = await db.get('sites', g.siteId) || {};
@@ -1954,7 +1955,9 @@ async function runDelete(p) {
   }
   if (p.kind === 'gate' && curDoor?.id === p.id) { p.backTo = listBack && !/^#\/d\//.test(listBack) ? listBack : `#/o/${curDoor.siteId}`; curDoor = null; }
   const S = new Set(p.sites || []);
-  const photos = (await db.all('photos')).filter(ph => I.has(ph.inspectionId) || S.has(ph.planSite));
+  // Angehängte Dateien gelöschter Termine, Kunden und Objekte
+  const F = new Set(['visits', 'sites', 'customers'].flatMap(st => (p[st] || []).map(id => `${st}:${id}`)));
+  const photos = (await db.all('photos')).filter(ph => I.has(ph.inspectionId) || S.has(ph.planSite) || F.has(ph.fileOf));
   for (const ph of photos) await db.del('photos', ph.id);
   for (const id of p.inspections) await db.del('inspections', id);
   for (const id of p.aufgaben || []) await db.del('aufgaben', id);
@@ -2013,7 +2016,7 @@ async function askDelete(kind, id) {
 // Unterschriebene Protokolle behalten ihre Kopfdaten (so wie sie unterschrieben wurden), offene bekommen die neuen.
 // Der bleibende Eintrag merkt sich die alte id (mergedFrom). Kommt sie über „Termin empfangen“ oder eine Sicherung
 // wieder herein, wird sie gleich wieder umgehängt (reconcileMerges).
-const MERGE_META = new Set(['id', 'createdAt', 'updatedAt', 'customerId', 'kundenIds', 'etagen', 'intNote', 'log', 'mergedFrom', 'etageAlias']);
+const MERGE_META = new Set(['id', 'createdAt', 'updatedAt', 'customerId', 'kundenIds', 'etagen', 'intNote', 'files', 'filesDel', 'log', 'mergedFrom', 'etageAlias']);
 const MERGE_EXTRA = { ansprech: 'Ansprechpartner', tel: 'Telefon', email: 'E-Mail' };
 const mergeLabel = (kind, r) => kind === 'site' ? sname(r) : (r?.name || 'Kunde ohne Namen');
 const canonStr = (o) => JSON.stringify(Object.entries(o || {}).filter(([, v]) => v != null && v !== '').sort());
@@ -2070,6 +2073,12 @@ async function mergeRecords(kind, keepId, dropId, picks = null) {
     for (const [k, v] of Object.entries(D)) if (!MERGE_META.has(k) && (K[k] == null || K[k] === '')) K[k] = v;
     if (picks) Object.assign(K, picks);
     if (D.intNote && D.intNote !== K.intNote) K.intNote = [K.intNote, D.intNote].filter(Boolean).join('\n\n');
+    // Angehängte Dateien wandern mit
+    const dF = liveFiles(D).filter(f => !(K.files || []).some(x => x.id === f.id));
+    if (dF.length) {
+      K.files = [...(K.files || []), ...dF];
+      for (const f of dF) { const ph = await db.get('photos', f.id); if (ph) { ph.fileOf = `${store}:${keepId}`; await db.put('photos', ph); } }
+    }
     if (isSite) {
       K.customerId ||= D.customerId;
       K.kundenIds = uniq([...(K.kundenIds || []), ...(D.kundenIds || []), D.customerId]);
@@ -2479,7 +2488,7 @@ async function renderVisit() {
       ${xBtn()}
     </header>
     <main class="home visit-page">
-      ${noteSection('visits', v.id, v.intNote)}
+      ${extrasSection('visits', v)}
       ${pairChips(v, V.R.doors)}
       <section class="card visit-head">
         ${one ? `<div class="muted small">${esc([one.kunde?.name, [one.objekt?.name, one.objekt?.strasse, one.objekt?.plzOrt].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>` : ''}
@@ -3370,7 +3379,7 @@ async function renderKunde(id) {
   $app.innerHTML = `
     ${regBar(backOf.k, `<span id="scrT">${esc(c.name || 'Neuer Kunde')}</span>`, 'Kunde', `${DESK ? '<button class="tb-btn primary" data-act="newSiteFor" data-id="' + id + '">＋ Objekt</button>' : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="customer" data-id="${id}" aria-label="Mehr">⋯</button>`)}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page ent-page">
-      ${noteSection('customers', id, c.intNote)}
+      ${extrasSection('customers', c, id)}
       <div class="ent-top">
         ${fold('kData', 'Kundendaten', fieldGrid(kg.fields, c, 'data-ck', 'data-cid'), !c.name || DESK)}
       </div>
@@ -3418,7 +3427,7 @@ async function renderObjekt(id) {
   $app.innerHTML = `
     ${regBar(backOf.o, `<span id="scrT">${esc(hasName(st) ? sname(st) : 'Neues Objekt')}</span>`, `Objekt${st.plzOrt ? ' · ' + esc(st.plzOrt) : ''}`, `${DESK ? `<button class="tb-btn primary" data-act="siteVisit" data-id="${id}" title="Neuer Termin an diesem Objekt: alle Türen des Kunden kommen als Wartung hinein">📅 Neuer Termin</button>${addDoorBtns('tb-btn primary')}${searchBox('regSearch', regQuery, 'Tür suchen …')}` : ''}<button class="${DESK ? 'tb-btn icon' : 'icon-btn'}" data-act="menu" data-for="site" data-id="${id}" aria-label="Mehr">⋯</button>`)}
     <main class="${DESK ? 'dk-page' : 'home'} reg-page ent-page">
-      ${noteSection('sites', id, st.intNote)}
+      ${extrasSection('sites', st, id)}
       <section class="${DESK ? 'dk-sum' : 'card'} ent-kunden"><span class="muted">Kunden</span> ${kChips || '<span class="muted small">noch keiner</span>'} <button class="mini-link" data-act="siteKundeAdd" data-id="${id}">＋ Kunde</button></section>
       ${planRow}
       <div class="ent-top">
@@ -3982,6 +3991,125 @@ function saveINote(key, val) {
   if (insp) ctxNotes[store] = val;
   inoteChain = inoteChain.then(async () => { const r = await db.get(store, id); if (r) { r.intNote = val; await db.put(store, r); } });
 }
+
+// ---------- Dateien (Anhänge) an Termin, Kunde, Objekt ----------
+// Beliebig viele Dateien (PDF, Excel, Bilder …), jede mit eigener kurzer Notiz. Inhalt liegt in photos (siehe files.js).
+// Steht direkt bei der internen Notiz. Ohne Dateien nur ein kleiner Knopf „📎 ＋ Datei“.
+const FILE_WARN = 50 * 1024 * 1024; // ab hier Hinweis: Sicherung und „Termin senden“ werden groß
+const fileUrls = new Map();          // Datei-id → blob:-URL (für Öffnen und Herunterladen)
+function extrasSection(store, rec, id = rec?.id) {
+  const n = noteSection(store, id, rec?.intNote), f = filesSection(store, rec, id);
+  return n.startsWith('<button') && f.startsWith('<label') ? `<div class="extra-btns">${n}${f}</div>` : n + f;
+}
+const fileAddBtn = (key, cls) => `<label class="${cls} file-add" title="${L('Datei anhängen (PDF, Excel, Bild …). Am PC auch einfach ins Fenster ziehen.', 'Attach a file (PDF, Excel, image …). On a PC you can also drag it into the window.')}">📎 ＋ Datei<input type="file" multiple data-fileadd="${key}" hidden></label>`;
+function filesSection(store, rec, id = rec?.id) {
+  if (!id) return '';
+  const key = `${store}:${id}`, fs = liveFiles(rec);
+  if (!fs.length) return fileAddBtn(key, 'inote-btn');
+  const total = fs.reduce((a, f) => a + (f.size || 0), 0);
+  return `<section class="${DESK ? 'dk-panel' : 'card'} files-card" data-files="${key}">
+    <div class="files-h"><span class="lbl">📎 ${cnt(fs.length, 'Datei', 'Dateien')} <span class="muted small">${fmtSize(total)}</span></span>${fileAddBtn(key, 'mini-link')}</div>
+    <ul class="file-list">${fs.map(f => fileRow(key, f)).join('')}</ul></section>`;
+}
+function fileRow(key, f) {
+  const meta = [fmtSize(f.size), f.addedAt ? new Date(f.addedAt).toLocaleDateString(LANG === 'en' ? 'en-GB' : 'de-DE') : ''].filter(Boolean).join(' · ');
+  const url = fileUrls.get(f.id), view = viewable(f.type);
+  const href = url ? ` href="${url}"` : '';
+  return `<li class="file-row" data-fid="${f.id}">
+    <a class="file-open"${href} data-fopen="${f.id}" ${view ? 'target="_blank" rel="noopener"' : `download="${esc(f.name)}"`} title="${view ? 'Öffnen' : 'Herunterladen'}"><span class="file-ic">${fileIcon(f)}</span><span class="file-nm notr">${esc(f.name || 'Datei')}</span></a>
+    <span class="muted small file-meta notr">${esc(meta)}</span>
+    <a class="file-dl"${href} data-fopen="${f.id}" download="${esc(f.name || 'Datei')}" title="Herunterladen" aria-label="Herunterladen">⤓</a>
+    <button type="button" class="file-x" data-act="fileDel" data-key="${key}" data-id="${f.id}" title="Datei löschen" aria-label="Datei löschen">✕</button>
+    <input class="field sm file-note" data-filenote="${key}:${f.id}" value="${esc(f.note || '')}" placeholder="${L('Notiz zur Datei (was ist das?)', 'Note on this file (what is it?)')}" autocomplete="off" enterkeyhint="done">
+  </li>`;
+}
+// Nach jedem Neuzeichnen: echte Links (blob:) eintragen, damit Öffnen ohne Umweg über ein Popup klappt.
+// Fehlt der Inhalt auf diesem Gerät, wird die Zeile ausgegraut.
+let fileHydrating = false;
+async function hydrateFiles() {
+  if (fileHydrating) return; fileHydrating = true;
+  try {
+    for (const a of document.querySelectorAll('a[data-fopen]:not([href])')) {
+      const id = a.dataset.fopen;
+      if (!fileUrls.has(id)) {
+        const ph = await db.get('photos', id).catch(() => null);
+        if (!ph?.blob) { a.closest('.file-row')?.classList.add('file-missing'); a.removeAttribute('data-fopen'); a.title = L('Inhalt fehlt auf diesem Gerät', 'Content is missing on this device'); continue; }
+        fileUrls.set(id, URL.createObjectURL(ph.blob));
+      }
+      a.href = fileUrls.get(id);
+    }
+  } finally { fileHydrating = false; }
+  if (document.querySelector('a[data-fopen]:not([href])')) setTimeout(hydrateFiles, 50);
+}
+new MutationObserver(() => { if (document.querySelector('a[data-fopen]:not([href])')) hydrateFiles(); }).observe(document.getElementById('app'), { childList: true, subtree: true });
+// Datensatz ändern (über dieselbe Kette wie die Felder von Kunde/Objekt, damit nichts überschrieben wird)
+function fileUpdate(key, fn) {
+  const [store, id] = key.split(':');
+  return (ckChain = ckChain.then(async () => {
+    const r = await db.get(store, id); if (!r) return;
+    fn(r);
+    if (!(r.filesDel || []).length) delete r.filesDel;
+    await db.put(store, r);
+    if (store === 'visits' && visit?.id === id) Object.assign(visit, { files: r.files, filesDel: r.filesDel, updatedAt: r.updatedAt });
+    if (!r.filesDel && visit?.id === id) delete visit.filesDel;
+  }).catch(e => console.warn('Datei', e)));
+}
+async function addFiles(key, list) {
+  const files = [...(list || [])].filter(f => f && f.size >= 0);
+  if (!files.length) return;
+  const need = files.reduce((a, f) => a + f.size, 0);
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est?.quota && est.quota - (est.usage || 0) < need * 1.2) return snack(L(`Nicht genug Speicher auf diesem Gerät (${fmtSize(need)} nötig, ${fmtSize(Math.max(0, est.quota - (est.usage || 0)))} frei).`, `Not enough storage on this device (needs ${fmtSize(need)}, ${fmtSize(Math.max(0, est.quota - (est.usage || 0)))} free).`));
+  } catch {}
+  snack(L(`${cnt(files.length, 'Datei', 'Dateien')} wird gespeichert …`, `Saving ${cnt(files.length, 'Datei', 'Dateien')} …`));
+  const added = [];
+  for (const file of files) {
+    const id = uid();
+    try { await db.put('photos', { id, blob: file, fileOf: key, name: file.name || '', type: file.type || '' }); }
+    catch (e) { snack(e?.name === 'QuotaExceededError' ? L(`Kein Platz mehr für „${file.name}“.`, `No space left for “${file.name}”.`) : L(`„${file.name}“ ließ sich nicht speichern.`, `“${file.name}” could not be saved.`)); continue; }
+    added.push({ id, name: file.name || 'Datei', type: file.type || '', size: file.size, note: '', addedAt: new Date().toISOString() });
+  }
+  if (!added.length) return;
+  await fileUpdate(key, (r) => { r.files = [...liveFiles(r), ...added]; });
+  requestPersistence();
+  buzz();
+  await route();
+  const big = added.some(f => f.size >= FILE_WARN);
+  setTimeout(() => snack(big ? L('Gespeichert. Große Datei: Sicherung und „Termin senden“ werden dadurch entsprechend größer.', 'Saved. Large file: backups and “Send appointment” get bigger accordingly.')
+    : L(`${cnt(added.length, 'Datei', 'Dateien')} angehängt.`, `${cnt(added.length, 'Datei', 'Dateien')} attached.`)), 200);
+}
+function askFileDel(key, fid) {
+  const [store, id] = key.split(':');
+  db.get(store, id).then(r => {
+    const f = liveFiles(r).find(x => x.id === fid); if (!f) return;
+    const sheet = document.getElementById('sheet');
+    sheet.innerHTML = `<div class="sheet-inner">
+      <div class="sheet-grab"></div>
+      <h2 class="sheet-h">Datei löschen?</h2>
+      <p class="notr"><b>${esc(f.name)}</b>${f.note ? `<br><span class="muted">${esc(f.note)}</span>` : ''}</p>
+      <p class="muted small">Die Datei wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</p>
+      <button class="big-btn danger solid" data-act="fileDelYes" data-key="${key}" data-id="${fid}">🗑 Datei löschen</button>
+      <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+    </div>`;
+    sheet.classList.add('show');
+  });
+}
+async function delFile(key, fid) {
+  await fileUpdate(key, (r) => { r.files = (r.files || []).filter(f => f.id !== fid); r.filesDel = [...new Set([...(r.filesDel || []), fid])]; });
+  await db.del('photos', fid);
+  const u = fileUrls.get(fid); if (u) { URL.revokeObjectURL(u); fileUrls.delete(fid); }
+  await route();
+  setTimeout(() => snack('Datei gelöscht.'), 200);
+}
+const fileNoteTimers = new Map();
+function saveFileNote(ref, val) {
+  const [store, id, fid] = ref.split(':');
+  clearTimeout(fileNoteTimers.get(ref));
+  fileNoteTimers.set(ref, setTimeout(() => fileUpdate(`${store}:${id}`, (r) => { const f = (r.files || []).find(x => x.id === fid); if (f) f.note = val; }), 400));
+}
+// Laptop: Datei auf eine Seite mit Dateien ziehen (Termin, Kunde, Objekt)
+const fileDropKey = () => document.querySelector('#app [data-fileadd]')?.dataset.fileadd || null;
 let ctxPos = false;
 // Knopf „Auf dem Plan zeigen/setzen“ für die Tür dieses Protokolls (nur wenn das Objekt einen Plan hat)
 const planBtnInsp = () => insp?.gateId && floorsOf(ctxSite).some(f => f.map) ? `<button type="button" class="mini-link plan-btn" data-act="planFor" data-id="${insp.gateId}">📍 ${ctxPos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}</button>` : '';
@@ -5096,6 +5224,8 @@ document.addEventListener('click', async (e) => {
     }
     case 'confirmDel': { closeJump(); const p = pendingDelete; pendingDelete = null; await runDelete(p); buzz([20, 40, 20]); await rerenderAfterDelete(p); return setTimeout(() => snack('Gelöscht.'), 250); }
     case 'cancelDel': pendingDelete = null; mg = null; return closeJump();
+    case 'fileDel': return askFileDel(b.dataset.key, b.dataset.id);
+    case 'fileDelYes': closeJump(); return delFile(b.dataset.key, b.dataset.id);
     case 'mergeSite': return openMerge('site', b.dataset.id);
     case 'mergeCustomer': return openMerge('customer', b.dataset.id);
     case 'mgPick': return mgPick(b.dataset.id);
@@ -5217,6 +5347,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'mgSearch') return drawMg(t.value);
   if (t.id === 'pvFindIn' && PS) { PS.fq = t.value; PS.fIdx = 0; return drawFind(); }
   if (t.dataset.inote) return saveINote(t.dataset.inote, t.value);
+  if (t.dataset.filenote) return saveFileNote(t.dataset.filenote, t.value);
   if (t.dataset.flname) { const [sid, fid] = t.dataset.flname.split(':'), val = t.value; flChain = flChain.then(async () => { const st = await db.get('sites', sid); const f = st?.etagen?.find(x => x.id === fid); if (f && val.trim()) { f.name = val.trim(); await db.put('sites', st); } }); return; }
   if (t.dataset.sel) { t.checked ? selDoors.add(t.dataset.sel) : selDoors.delete(t.dataset.sel); return updSelBar(); }
   if (t.dataset.seli) { t.checked ? selItems.add(t.dataset.seli) : selItems.delete(t.dataset.seli); return updSelBar(); }
@@ -5466,7 +5597,7 @@ async function renderVisitDesk() {
       ${xBtn('tb-btn icon')}
     </header>
     <main class="dk-page">
-      ${noteSection('visits', v.id, v.intNote)}
+      ${extrasSection('visits', v)}
       ${multi ? pairChips(v, V.R.doors) : ''}
       <div class="dk-sum">
         ${one ? `<span>${esc([one.kunde?.name, [one.objekt?.name, one.objekt?.strasse, one.objekt?.plzOrt].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span>` : `<span>${v.pairs.length} Paare aus Kunde und Objekt</span>`}
@@ -5565,7 +5696,7 @@ async function backupAll() {
     if (r === 'cancelled') return snack('Sicherung abgebrochen, nichts gespeichert.');
     settings.set('lastBackup', new Date().toISOString());
     const mb = blob.size < 1048576 ? `${Math.max(1, Math.round(blob.size / 1024))} KB` : `${(blob.size / 1048576).toFixed(blob.size < 10485760 ? 1 : 0).replace('.', ',')} MB`;
-    snack(L(`Gesichert: ${counts.visits} Termine, ${counts.gates} Türen und Tore, ${counts.inspections} Protokolle, ${counts.photos} Fotos und Pläne (${mb}).`, `Backed up: ${counts.visits} appointments, ${counts.gates} doors and gates, ${counts.inspections} reports, ${counts.photos} photos and plans (${mb}).`));
+    snack(L(`Gesichert: ${counts.visits} Termine, ${counts.gates} Türen und Tore, ${counts.inspections} Protokolle, ${counts.photos} Fotos, Pläne und Dateien (${mb}).`, `Backed up: ${counts.visits} appointments, ${counts.gates} doors and gates, ${counts.inspections} reports, ${counts.photos} photos, plans and files (${mb}).`));
     if (/^#\/?$/.test(location.hash) || !location.hash) route();
   } catch (e) { snack(L('Sichern ging nicht: ', 'Backup failed: ') + e.message); }
 }
@@ -5573,7 +5704,7 @@ let pendingRestore = null;
 async function askRestore(data) {
   const pv = await previewRestore(data);
   pendingRestore = data;
-  const rows = [['customers', 'Kunden'], ['sites', 'Objekte'], ['gates', 'Türen und Tore'], ['visits', 'Termine'], ['inspections', 'Protokolle'], ['photos', 'Fotos und Pläne']];
+  const rows = [['customers', 'Kunden'], ['sites', 'Objekte'], ['gates', 'Türen und Tore'], ['visits', 'Termine'], ['inspections', 'Protokolle'], ['photos', 'Fotos, Pläne und Dateien']];
   const changes = rows.reduce((n, [k]) => n + pv[k].add + pv[k].upd, 0);
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
@@ -5645,12 +5776,15 @@ async function receiveFile(file) {
 }
 document.addEventListener('change', (e) => {
   if (e.target.matches?.('input[data-import]')) { receiveFile(e.target.files[0]); e.target.value = ''; }
+  if (e.target.matches?.('input[data-fileadd]')) { const fl = [...(e.target.files || [])]; e.target.value = ''; addFiles(e.target.dataset.fileadd, fl); }
 });
 // Laptop: Datei einfach ins Fenster ziehen
 document.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', (e) => {
   const f = e.dataTransfer?.files?.[0];
-  if (f && /\.json$/i.test(f.name)) { e.preventDefault(); receiveFile(f); }
+  if (f && /\.json$/i.test(f.name) && e.dataTransfer.files.length === 1) { e.preventDefault(); receiveFile(f); return; }
+  const key = f && fileDropKey();
+  if (key) { e.preventDefault(); addFiles(key, e.dataTransfer.files); }
 });
 // Installierte App am Laptop (Chrome/Edge): Datei per Doppelklick öffnen
 if ('launchQueue' in window) {

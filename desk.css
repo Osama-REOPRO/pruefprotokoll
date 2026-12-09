@@ -410,3 +410,12 @@ html.desk .dk-tb .search-box { flex: 0 1 340px; width: auto; min-width: 120px; }
   html.desk .bar [data-act=guideToc] { display: inline-flex; }
 }
 html.desk .sec-sw.grp-sw { margin: 0 0 0 8px; }
+
+/* Dateien (Anhänge) */
+html.desk .files-card { padding: 8px 14px; margin-bottom: 12px; }
+html.desk .extra-btns { margin-bottom: 10px; }
+html.desk .file-row { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "open meta dl x" "note note note note"; padding: 4px 0; }
+html.desk .file-meta { padding-left: 0; align-self: center; margin-right: 6px; }
+html.desk .file-dl, html.desk .file-x { width: 32px; height: 32px; }
+html.desk .file-open { min-height: 32px; }
+html.desk .file-note { margin-top: 2px; }
