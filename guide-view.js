@@ -2,6 +2,7 @@
 // (erzeugt mit tools/build-guide.py aus dem Obsidian-Vault) und funktioniert offline.
 import { PAGES, INDEX } from './guide/data.js';
 import { matchGuide } from './guide-match.js';
+import { L } from './i18n.js';
 
 export { INDEX };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -52,7 +53,7 @@ export function renderGuide($app, pid, anchor) {
           ${next ? `<a class="big-btn" href="#/handbuch/${next.id}"><span class="notr">${esc(next.short)}</span> ›</a>` : '<span></span>'}
         </nav>
       </main>`;
-    document.title = `${page.short} · Feldhandbuch`;
+    document.title = `${page.short} · ${L('Feldhandbuch', 'Field guide')}`;
   }
   markToc(anchor);
   if (anchor) {
@@ -94,7 +95,7 @@ function renderIndex($app) {
         <article class="gdoc notr">${intro}</article>
       </div>
     </main>`;
-  document.title = 'Feldhandbuch';
+  document.title = L('Feldhandbuch', 'Field guide');
   const inp = document.getElementById('gsearch');
   inp.addEventListener('input', () => search(inp.value));
   if (lastQuery) search(lastQuery);

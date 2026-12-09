@@ -150,9 +150,10 @@ export const TEMPLATE_TORE = {
   // Schnellbausteine für Mängel (antippen statt tippen)
   defectChips: ['defekt', 'verschlissen', 'fehlt', 'lose', 'korrodiert', 'muss getauscht werden', 'nachgestellt', 'geschmiert', 'Angebot folgt'],
 
+  // i18n: der ganze Text (mit Leerzeichen verbunden) steht in EN; die einzelnen Zeilen nicht
   disclaimer: [
-    'Die Prüfung wurde nach bestem Wissen und Gewissen durchgeführt.',
-    'Für versteckte Mängel, die bei der Anwendung der erforderlichen Sorgfalt nicht zu erkennen sind, wird eine Haftung ausgeschlossen.',
-    'Der Betreiber hat die Mängelbeseitigung umgehend zu veranlassen.',
+    'Die Prüfung wurde nach bestem Wissen und Gewissen durchgeführt.', // i18n-ok
+    'Für versteckte Mängel, die bei der Anwendung der erforderlichen Sorgfalt nicht zu erkennen sind, wird eine Haftung ausgeschlossen.', // i18n-ok
+    'Der Betreiber hat die Mängelbeseitigung umgehend zu veranlassen.', // i18n-ok
   ],
 };

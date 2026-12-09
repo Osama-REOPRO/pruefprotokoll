@@ -10,3 +10,5 @@ Tablets (Touch, Maßstab iPad mini) bekommen in `tablet.css` mehr Breite: quer d
 
 Kein Build-Schritt: die Dateien werden direkt über GitHub Pages ausgeliefert.
 Nach einer Änderung `VERSION` in `sw.js` erhöhen, damit installierte Apps das Update laden.
+
+Sprache: Die Oberfläche gibt es auf Deutsch und Englisch (`i18n.js`). Jeder neue Text braucht beide Sprachen; `node tools/check-i18n.mjs` prüft das (auch als GitHub Action). Details in `CLAUDE.md`.
