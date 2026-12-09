@@ -6,5 +6,7 @@ Offline-fähige Web-App (PWA) zum Ausfüllen von Prüfprotokollen für kraftbet�
 - Jeder Tipp wird sofort gespeichert. Nach einer Unterbrechung geht es dort weiter, wo man aufgehört hat.
 - Formulare sind reine Daten (`template-tore.js`). Weitere Formulare, z. B. für Türen, kommen als eigene Vorlage dazu.
 
+Tablets (Touch, Maßstab iPad mini) bekommen in `tablet.css` mehr Breite: quer die Abschnitte des Protokolls links, Türen in zwei Spalten, Formulare vierspaltig. Handy (`styles.css`) und PC (`desk.css`) bleiben davon unberührt.
+
 Kein Build-Schritt: die Dateien werden direkt über GitHub Pages ausgeliefert.
 Nach einer Änderung `VERSION` in `sw.js` erhöhen, damit installierte Apps das Update laden.

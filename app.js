@@ -25,7 +25,7 @@ function unitOf(i) {
 const unitHead = (u) => u.nr ? `<b class="h-nr">${esc(u.nr)}</b>${u.standort ? ` <span class="h-st">${esc(u.standort)}</span>` : ''}` : `<b>${esc(u.standort || u.noun)}</b>`;
 const unitSub = (u) => [u.typ, u.nr && `${u.nrLabel} ${u.nr}`].filter(Boolean).join(' · ');
 const $app = document.getElementById('app');
-// Laptop / PC (Maus): eigene, dichte Oberfläche bei jeder Fensterbreite; im schmalen Fenster rückt sie zusammen (desk.css). Handy und Tablet bleiben unverändert.
+// Laptop / PC (Maus): eigene, dichte Oberfläche bei jeder Fensterbreite; im schmalen Fenster rückt sie zusammen (desk.css). Handy und Tablet (Touch) haben ihre eigene Oberfläche; Tablet: tablet.css.
 const deskMQ = matchMedia('(hover: hover) and (pointer: fine)');
 let DESK = false;
 function applyDesk() { DESK = deskMQ.matches; document.documentElement.classList.toggle('desk', DESK); if (!DESK) document.getElementById('dknav').innerHTML = ''; }
@@ -84,6 +84,34 @@ document.addEventListener('click', (e) => {
   const ov = document.querySelector('.tb-over[open]');
   if (ov && (!ov.contains(e.target) || e.target.closest('.tb-over-menu [data-act], .tb-over-menu a'))) ov.open = false;
 }, true);
+
+// Tablet (Touch, ab 700 px, Maßstab iPad mini; tablet.css): quer steht im Protokoll die Abschnittsleiste links.
+// Sie beginnt unter der Kopfzeile (deren Höhe als --hdr) und hält den aktuellen Abschnitt in Sicht.
+function tabFit() {
+  if (DESK) return;
+  const bar = $app.querySelector(':scope > header.bar');
+  if (bar) document.documentElement.style.setProperty('--hdr', bar.offsetHeight + 'px');
+  const rail = $app.querySelector(':scope > .side-steps'), cur = rail?.querySelector('.side-step.cur');
+  if (cur && rail.offsetParent !== null && getComputedStyle(rail).display !== 'none') {
+    const r = rail.getBoundingClientRect(), c = cur.getBoundingClientRect();
+    if (c.top < r.top + 8) rail.scrollTop -= r.top + 8 - c.top;
+    else if (c.bottom > r.bottom - 100) rail.scrollTop += c.bottom - (r.bottom - 100);
+  }
+}
+new MutationObserver(tabFit).observe($app, { childList: true });
+addEventListener('resize', tabFit);
+// Bildschirmtastatur offen (Handy/Tablet, nicht PC): html.kb. Auf dem Tablet blendet tablet.css dann die untere Leiste aus,
+// damit sie nicht das Feld verdeckt, in das man gerade tippt. Die Tastatur verkleinert nur den sichtbaren Bereich (visualViewport).
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const kb = () => {
+    const typing = !!document.activeElement?.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, [contenteditable]');
+    document.documentElement.classList.toggle('kb', !DESK && typing && vv.scale < 1.05 && window.innerHeight - vv.height > 150);
+  };
+  vv.addEventListener('resize', kb);
+  document.addEventListener('focusin', kb);
+  document.addEventListener('focusout', () => setTimeout(kb, 60));
+}
 
 // ---------- kleine Helfer ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2449,7 +2477,7 @@ async function renderVisit() {
       <button class="icon-btn" data-act="menu" data-for="visit" data-id="${v.id}" aria-label="Mehr">⋯</button>
       ${xBtn()}
     </header>
-    <main class="home">
+    <main class="home visit-page">
       ${noteSection('visits', v.id, v.intNote)}
       ${pairChips(v, V.R.doors)}
       <section class="card visit-head">
