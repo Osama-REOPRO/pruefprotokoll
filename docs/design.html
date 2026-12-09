@@ -24,10 +24,12 @@
     /* Error / destructive: delete, duplicate number, invalid input. Text or outline only. */
     --error: #c81e1e;
 
-    /* Protocol answers (PROPOSED): darker pastel tints, readable but calm */
-    --ok-tint: #a9d8b7;  --ok-tint-ink: #0f4d2a;  --ok-tint-line: #7fbf93;
-    --bad-tint: #f0adad; --bad-tint-ink: #7a1515; --bad-tint-line: #d98a8a;
-    --na-tint: #cbd0d8;  --na-tint-ink: #2d3540;  --na-tint-line: #a9b1bc;
+    /* Protocol answers (PROPOSED, option C): dark desaturated solid fill, white text */
+    --ok-tint: #4f7a5f;  --ok-tint-ink: #fff;  --ok-tint-line: #4f7a5f;
+    --bad-tint: #9b5656; --bad-tint-ink: #fff; --bad-tint-line: #9b5656;
+    --na-tint: #6b7280;  --na-tint-ink: #fff;  --na-tint-line: #6b7280;
+    /* Neutral info box (replaces the yellow hints) */
+    --info-bg: #eef1f5; --info-line: #cfd5de;
 
     /* Old values, only to show "today" next to "proposed" */
     --old-ok: #15803d; --old-bad: #c81e1e; --old-na: #4b5563;
@@ -38,9 +40,10 @@
     --tap: #3b82f6; --tap-ink: #fff;
     --quiet: #5f6875; --quiet-bg: #1b222d;
     --error: #f87171;
-    --ok-tint: #24553a;  --ok-tint-ink: #c4f1d3;  --ok-tint-line: #35704f;
-    --bad-tint: #6a2a2a; --bad-tint-ink: #ffd4d4; --bad-tint-line: #8a3a3a;
-    --na-tint: #3a4350;  --na-tint-ink: #dbe2ea;  --na-tint-line: #4d5866;
+    --ok-tint: #456b54;  --ok-tint-ink: #fff; --ok-tint-line: #456b54;
+    --bad-tint: #864a4a; --bad-tint-ink: #fff; --bad-tint-line: #864a4a;
+    --na-tint: #556070;  --na-tint-ink: #fff; --na-tint-line: #556070;
+    --info-bg: #1b222d; --info-line: #2f3a4a;
     --old-ok: #22c55e; --old-bad: #f87171; --old-na: #cbd5e1;
   }
 
@@ -114,6 +117,14 @@
   .new .s-na.on { background: var(--na-tint); border-color: var(--na-tint-line); color: var(--na-tint-ink); }
   .new .row.ok { border-left-color: var(--ok-tint-line); } .new .row.b { border-left-color: var(--bad-tint-line); } .new .row.na { border-left-color: var(--na-tint-line); }
 
+  /* Switch (section on/off) and info box */
+  .tsw { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; margin-right: 18px; }
+  .tsw .sw { width: 46px; height: 28px; border-radius: 99px; background: var(--quiet-bg); border: 1px solid var(--line); position: relative; }
+  .tsw .sw i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .tsw.on .sw { background: var(--tap); border-color: var(--tap); } .tsw.on .sw i { left: 21px; }
+  .tsw.old.on .sw { background: var(--old-ok); border-color: var(--old-ok); }
+  .info { background: var(--info-bg); border: 1px solid var(--info-line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-size: .92em; }
+  .info.old { background: #fef3c7; border-color: #fef3c7; color: #111827; }
   /* "Abschnitt fertig" button */
   .check-btn { width: 100%; min-height: 52px; border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; }
   .check-btn.due { background: var(--attn); border: 2px solid var(--attn); color: var(--attn-ink); }
@@ -163,10 +174,11 @@
       <div class="sw"><i style="background:var(--error)"></i><div><b>--error</b><span>Error, delete (text or outline only)</span></div></div>
     </div>
     <div class="panel"><h4>Protocol answers <span class="badge proposed">PROPOSED</span></h4>
-      <div class="sw"><i style="background:var(--ok-tint);border-color:var(--ok-tint-line)"></i><div><b>--ok-tint</b><span>o.B. selected (darker pastel green)</span></div></div>
-      <div class="sw"><i style="background:var(--bad-tint);border-color:var(--bad-tint-line)"></i><div><b>--bad-tint</b><span>B. selected (darker pastel red)</span></div></div>
-      <div class="sw"><i style="background:var(--na-tint);border-color:var(--na-tint-line)"></i><div><b>--na-tint</b><span>n.v. selected (pastel grey)</span></div></div>
-      <p class="muted" style="font-size:.85em;margin:8px 0 0">Text on a tint uses the matching dark <code>-ink</code> colour, so it stays readable in sunlight.</p>
+      <div class="sw"><i style="background:var(--ok-tint)"></i><div><b>--ok-tint</b><span>o.B. selected (dark greyish green, white text)</span></div></div>
+      <div class="sw"><i style="background:var(--bad-tint)"></i><div><b>--bad-tint</b><span>B. selected (dark greyish red, white text)</span></div></div>
+      <div class="sw"><i style="background:var(--na-tint)"></i><div><b>--na-tint</b><span>n.v. selected (grey, white text)</span></div></div>
+      <div class="sw"><i style="background:var(--info-bg);border-color:var(--info-line)"></i><div><b>--info-bg</b><span>Neutral info box (instead of yellow)</span></div></div>
+      <p class="muted" style="font-size:.85em;margin:8px 0 0">Option C: a dark, desaturated solid fill. It's clear at a glance and readable in sunlight, but calmer than full green or red. The ✓ / ✗ symbols in unselected buttons use the same muted tones.</p>
     </div>
   </div>
 
@@ -228,19 +240,24 @@
   </div>
 
   <h2>6. Filling a protocol <span class="badge proposed">PROPOSED</span></h2>
-  <p>Selected answers use a <b>darker pastel tint</b> instead of a solid fill. That's still clear at a glance but much calmer. A finished section keeps its colours. It does <b>not</b> turn grey.</p>
+  <p>Selected answers use a <b>dark desaturated solid fill</b> (option C) instead of full green or red. It's still clear at a glance but much calmer. A finished section keeps its colours and does <b>not</b> turn grey. The whole page follows the same language: the "Abschnitt an" switches are blue (a control, not a status), and hint boxes are neutral grey instead of yellow.</p>
   <div class="grid">
     <div class="panel old"><h4>Today (solid fills)</h4>
       <div class="row ok"><div class="row-lbl">Feststellanlage funktioniert</div><div class="seg"><button class="s-ok on">o.B.</button><button class="s-b">B.</button><button class="s-na">n.v.</button></div></div>
       <div class="row b"><div class="row-lbl">Schließer dicht</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b on">B.</button><button class="s-na">n.v.</button></div></div>
       <div class="row na"><div class="row-lbl">Rauchmelder</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b">B.</button><button class="s-na on">n.v.</button></div></div>
     </div>
-    <div class="panel new"><h4>Proposed (darker pastel tint)</h4>
+    <div class="panel new"><h4>Proposed (option C: dark desaturated fill)</h4>
       <div class="row ok"><div class="row-lbl">Feststellanlage funktioniert</div><div class="seg"><button class="s-ok on">o.B.</button><button class="s-b">B.</button><button class="s-na">n.v.</button></div></div>
       <div class="row b"><div class="row-lbl">Schließer dicht</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b on">B.</button><button class="s-na">n.v.</button></div></div>
       <div class="row na"><div class="row-lbl">Rauchmelder</div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b">B.</button><button class="s-na on">n.v.</button></div></div>
       <div class="row todo"><div class="row-lbl">Türblatt frei beweglich <span class="muted" style="font-weight:400">(not answered yet)</span></div><div class="seg"><button class="s-ok">o.B.</button><button class="s-b">B.</button><button class="s-na">n.v.</button></div></div>
     </div>
+  </div>
+  <h3>Switches and hint boxes</h3>
+  <div class="grid">
+    <div class="panel"><h4>Today</h4><span class="tsw old on"><span class="sw"><i></i></span>Abschnitt an</span><div class="info old">Daten der Tür übernommen. Nur prüfen, was sich geändert hat.</div></div>
+    <div class="panel"><h4>Proposed</h4><span class="tsw on"><span class="sw"><i></i></span>Abschnitt an</span><span class="tsw"><span class="sw"><i></i></span>aus</span><div class="info">Daten der Tür übernommen. Nur prüfen, was sich geändert hat.</div></div>
   </div>
   <h3>"Abschnitt fertig" button</h3>
   <p>It stands out (orange) until you tap it, then goes quiet. The section's answers keep their colours either way.</p>
@@ -265,7 +282,8 @@
   <div class="do"><b>Do</b> ask "does this need the user right now?" If yes: orange. If it's done: greyed out, in place.</div>
   <div class="do"><b>Do</b> make tappable things blue (or a plain outlined button) and keep blue out of status.</div>
   <div class="do"><b>Do</b> check light mode, dark mode, phone (<code>styles.css</code>), PC (<code>desk.css</code>) and tablet (<code>tablet.css</code>).</div>
-  <div class="dont"><b>Don't</b> use large green or red fills for status. Green and red only appear as the protocol's answer tints.</div>
+  <div class="dont"><b>Don't</b> use bright green or red for status. Green and red only appear as the muted protocol answer colours.</div>
+  <div class="dont"><b>Don't</b> use green for switches or yellow for hints. Switches are blue, hints are neutral grey.</div>
   <div class="dont"><b>Don't</b> show Mängel on pins, list rows or row edges.</div>
   <div class="dont"><b>Don't</b> add a new colour without adding it here first.</div>
 </main>
