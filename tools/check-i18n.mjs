@@ -59,12 +59,12 @@ function pieces(parts) {
 
 const has = (t) => SAME.has(t) || knows(t);
 // Zusammengesetzte Sätze: mit Beispielwerten füllen und prüfen, ob eine Regel (RULES) greift.
-const SAMPLES = ['1', '2', 'X', 'Tür', 'Tor', '01.01.2026', ''];
+const SAMPLES = ['1', '2', 'X', 'Tür', 'Tor', '01.01.2026'];
 function known(t) {
   if (!t.includes(HOLE)) return has(t);
-  const fill = (v, edge) => { const a = t.split(HOLE); return a.map((x, k) => (k ? (k === a.length - 1 && !x.trim() || k === 1 && !a[0].trim() ? edge : v) : '') + x).join('').replace(/\s+/g, ' ').trim(); };
-  const fill2 = (v) => { const a = t.split(HOLE); return a.map((x, k) => (k ? (k === a.length - 1 && !x.trim() ? '' : v) : '') + x).join('').replace(/\s+/g, ' ').trim(); };
-  return SAMPLES.some(v => [fill(v, v), fill(v, ''), fill2(v)].some(f => !f || has(f)));
+  // Lücke am Ende darf leer sein (dort steht oft ein eigenes Element); jede andere Lücke bekommt den Beispielwert
+  const fill = (v, end) => { const a = t.split(HOLE); return a.map((x, k) => (k ? (k === a.length - 1 && !x.trim() ? end : v) : '') + x).join('').replace(/\s+/g, ' ').trim(); };
+  return SAMPLES.some(v => [fill(v, v), fill(v, '')].some(f => !f || has(f)));
 }
 const list = process.argv.includes('--list');
 const missing = new Map();

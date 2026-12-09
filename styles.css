@@ -815,3 +815,27 @@ html.desk .sec-sw.grp-sw .sw i { top: 2px; left: 2px; width: 12px; height: 12px;
 html.desk .sec-sw.grp-sw.on .sw i { left: 16px; }
 .grp-off .off-note { margin: 4px 0 0; }
 html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
+
+/* Etagenplan: Termin-Schalter (Aufgaben eines Termins über dem Plan des Objekts) */
+.pv-vbar { display: flex; align-items: center; gap: 8px; padding: 0 10px 8px; background: rgba(20,24,30,.92); z-index: 2; overflow-x: auto; scrollbar-width: none; white-space: nowrap; font-size: .9em; }
+.pv-vbar.hidden { display: none; }
+.pv-vt { flex: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,.25); background: none; color: #fff; border-radius: 999px; padding: 6px 12px 6px 6px; min-height: 36px; font: inherit; font-weight: 700; cursor: pointer; }
+.pv-sw { width: 30px; height: 18px; border-radius: 99px; background: rgba(255,255,255,.25); position: relative; transition: background .15s; }
+.pv-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.pv-vt.on { border-color: #facc15; } .pv-vt.on .pv-sw { background: #facc15; } .pv-vt.on .pv-sw::after { transform: translateX(12px); }
+.pv-vsel { flex: none; font: inherit; color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 8px; padding: 7px 8px; min-height: 36px; max-width: 70vw; }
+.pv-vsel option { color: #111; }
+.pv-vlbl, .pv-voff { flex: none; opacity: .85; } .pv-voff { opacity: .6; }
+.pv-vgo { flex: none; border: 0; background: rgba(255,255,255,.14); color: #fff; border-radius: 8px; padding: 7px 10px; min-height: 36px; font: inherit; font-weight: 600; cursor: pointer; }
+.pv-leg { flex: none; display: inline-flex; align-items: center; gap: 5px; opacity: .85; font-size: .9em; margin-left: 4px; }
+.pv-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #fff; margin-left: 6px; }
+.pv-leg i.st-offen { background: #2563eb; } .pv-leg i.st-arbeit { background: #d97706; } .pv-leg i.st-fertig { background: #15803d; } .pv-leg i.st-maengel { background: #c81e1e; }
+.pv-tab-n { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 99px; background: #2563eb; color: #fff; font-size: .8em; line-height: 20px; text-align: center; }
+.pv.has-vbar .pv-list.fine { top: 172px; max-height: calc(100% - 304px); }
+.pv.has-vbar:not(.fine) .pv-hint { top: calc(env(safe-area-inset-top) + 174px); }
+.pv-list-sub { margin: 6px 8px 2px; font-size: .75em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #facc15; }
+.pv-list-sub ~ .pv-list-sub { color: #94a3b8; }
+.pv-list-t { font-weight: 600; color: #facc15; }
+.pv-todos { margin: 6px 0 2px; max-height: 40vh; overflow-y: auto; }
+.pv-card .pv-todo { padding: 4px 0; border-top: 1px solid var(--line); min-height: 44px; }
+.pv-card .pv-todo .vt-cb { flex-basis: 40px; width: 40px; min-height: 36px; }

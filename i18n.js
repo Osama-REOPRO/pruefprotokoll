@@ -330,6 +330,12 @@ export const EN = {
   'Im Handbuch weiterlesen ›': 'Read more in the guide ›', 'Im Handbuch weiterlesen': 'Read more in the guide', 'Tür-Nr. / Tor-Nr. suchen oder neu': 'Find door / gate no. or create new', 'Prüfprotokoll kraftbetätigte Tore': 'Inspection report for power-operated gates',
   'ASR A1.7 und DIN 14677': 'ASR A1.7 and DIN 14677', 'Abnahme- / Inbetriebnahme- & Prüfprotokoll': 'Acceptance / commissioning & inspection report',
   'Zahnstange': 'Rack', 'Prüfprotokoll': 'Inspection report', 'TT.MM.JJJJ': 'DD.MM.YYYY', 'Seite': 'Page', 'Einspielen': 'Restore',
+  '✕ Vom Plan entfernen': '✕ Remove from plan', 'Vom Plan entfernen ( Entf )': 'Remove from plan ( Del )',
+  // Etagenplan: Termin-Schalter
+  'Termin ausblenden': 'Hide appointment', 'Aufgaben eines Termins auf dem Plan zeigen': 'Show an appointment’s tasks on the plan', 'Termin wählen': 'Choose appointment',
+  'Liste des Termins': 'Appointment list', 'mit Mängeln': 'with defects', 'offen im Termin': 'open in this appointment', '1 Termin an diesem Objekt': '1 appointment at this site',
+  'Im Termin, nicht auf dem Plan': 'In this appointment, not on the plan', 'Weitere auf dieser Etage': 'Others on this floor', 'Wartung öffnen': 'Open maintenance',
+  'Noch nicht auf dem Plan': 'Not on the plan yet', 'Alle Türen dieser Etage sind gesetzt.': 'All doors on this floor are placed.', 'in diesem Termin': 'in this appointment', 'nicht in diesem Termin': 'not in this appointment',
 };
 
 const RULES = [
@@ -347,6 +353,9 @@ const RULES = [
   [/^(\d+) von (\d+) fertig$/, (m) => `${m[1]} of ${m[2]} done`],
   [/^(\d+) von (\d+) erledigt$/, (m) => `${m[1]} of ${m[2]} done`],
   [/^(\d+) von (\d+) erledigt · (\d+) mit Mängeln$/, (m) => `${m[1]} of ${m[2]} done · ${m[3]} with defects`],
+  [/^(\d\d\.\d\d\.\d{4}|ohne Datum) · (\d+) von (\d+) erledigt$/, (m) => `${m[1] === 'ohne Datum' ? 'no date' : m[1]} · ${m[2]} of ${m[3]} done`],
+  [/^(\d+) Termine an diesem Objekt$/, (m) => `${m[1]} appointments at this site`],
+  [/^(\d+) im Termin$/, (m) => `${m[1]} in appointment`],
   [/^(\d\d\.\d\d\.\d{4}|ohne Datum) · (.+)$/, (m) => `${m[1] === 'ohne Datum' ? 'no date' : m[1]} · ${({ 'o.B.': 'OK', 'angelegt': 'created', 'in Arbeit': 'in progress', 'wartet auf Unterschrift': 'awaiting signature' })[m[2]] || m[2].replace(/^(\d+) (Mangel|Mängel)$/, (x, n) => `${n} defect${n === '1' ? '' : 's'}`)}`],
   [/^erledigt · (\d+) (?:Mangel|Mängel)$/, (m) => `done · ${m[1]} defect${m[1] === '1' ? '' : 's'}`],
   [/^(\d+) Protokolle drucken$/, (m) => `Print ${m[1]} reports`],
