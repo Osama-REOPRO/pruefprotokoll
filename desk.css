@@ -460,3 +460,4 @@ html.desk .dt :is(tr.st-fertig, tr.st-maengel) .vt-cb { height: 22px; min-height
 .xi-page .dk-panel { padding: 12px 14px; }
 .xi-grid thead th:not(.rn) { min-width: 130px; }
 .xi-prev td.xi-note { min-width: 220px; font-size: .9em; }
+.xi-bar .xi-seg { align-items: center; }
