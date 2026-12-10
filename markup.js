@@ -68,32 +68,91 @@ export function moveMarks(marks, f, k = 1) {
   });
 }
 
-// world: .pv-world; ctl(): Plansteuerung (view, toImage); onSave(marks); onChange(): Knöpfe neu zeichnen (Rückgängig)
+// Mitte und Radius einer Zeichnung (für Auswahl, Verschieben, Größe, Drehung)
+function centerOf(m) {
+  if (!m.p) return [m.x, m.y];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < m.p.length; i += 2) { x0 = Math.min(x0, m.p[i]); x1 = Math.max(x1, m.p[i]); y0 = Math.min(y0, m.p[i + 1]); y1 = Math.max(y1, m.p[i + 1]); }
+  return [(x0 + x1) / 2, (y0 + y1) / 2];
+}
+function radiusOf(m) {
+  if (!m.p) return m.s / 2 * (m.t === 'warn' ? 1.15 : 1) + m.w / 2;
+  const [cx, cy] = centerOf(m); let r = 0;
+  for (let i = 0; i < m.p.length; i += 2) r = Math.max(r, Math.hypot(m.p[i] - cx, m.p[i + 1] - cy));
+  return r + m.w / 2;
+}
+const clone = (m) => JSON.parse(JSON.stringify(m));
+const restore = (m, b) => { for (const key of Object.keys(m)) delete m[key]; Object.assign(m, clone(b)); };
+
+// world: .pv-world; ctl(): Plansteuerung (view, toImage); onSave(marks); onChange(): Knöpfe neu zeichnen (Rückgängig, Auswahl)
+// Auswahl: eine Zeichnung antippen (Werkzeug „Auswählen“, oder ein eben gesetztes Zeichen ist schon gewählt).
+// Gewählt: ziehen = verschieben, runder Griff = Größe und Drehung, Farbe / Stärke wählen = ändern.
 export function mountMarkup(world, { w, h, marks = [], ctl, onSave, onChange }) {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('class', 'pv-mk'); svg.setAttribute('width', w); svg.setAttribute('height', h); svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  svg.innerHTML = '<g></g><g></g>';
+  svg.innerHTML = '<g></g><g></g><g></g>';
   world.appendChild(svg);
-  const [gAll, gLive] = svg.children;
+  const [gAll, gLive, gSel] = svg.children;
   const list = marks.slice(), undo = [];
   const st = { tool: 'pen', ink: 'red', wi: 1 };
-  let cur = null, erased = null, t0 = 0, k = 1;
-  const paint = () => { gAll.innerHTML = list.map(markSvg).join(''); };
+  let cur = null, erased = null, t0 = 0, k = 1, sel = null, drag = null;
+  const touch = !matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const paint = () => { gAll.innerHTML = list.map(markSvg).join(''); paintSel(); };
   const live = () => { gLive.innerHTML = cur ? markSvg(cur) : ''; };
   const changed = () => { onSave?.(list.slice()); onChange?.(); };
+  const view = () => ctl().view;
   const img = (sx, sy) => ctl().toImage(sx, sy).map(R);
+  const kNow = () => 1 / view().s;
+  // Griff: rechts unten am Auswahlkreis (bei Zeichen dreht er mit)
+  const handle = (m) => {
+    const [cx, cy] = centerOf(m), kk = kNow(), r = radiusOf(m) + 8 * kk, a = ((m.p ? -view().r : m.a || 0) + 45) * Math.PI / 180;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  };
+  function paintSel() {
+    if (!sel) { gSel.innerHTML = ''; return; }
+    const kk = kNow(), [cx, cy] = centerOf(sel), r = radiusOf(sel) + 8 * kk, [hx, hy] = handle(sel);
+    gSel.innerHTML = `<circle class="mk-sel" cx="${cx}" cy="${cy}" r="${r}" stroke-width="${2 * kk}" stroke-dasharray="${6 * kk} ${4 * kk}"/>`
+      + `<line class="mk-sel" x1="${cx}" y1="${cy}" x2="${hx}" y2="${hy}" stroke-width="${1.5 * kk}" stroke-dasharray="${3 * kk} ${3 * kk}"/>`
+      + `<circle class="mk-hd" cx="${hx}" cy="${hy}" r="${(touch ? 12 : 9) * kk}" stroke-width="${2.5 * kk}"/>`;
+  }
+  const select = (m) => { sel = m || null; paintSel(); onChange?.(); };
+  const topHit = (x, y, tol) => { for (let i = list.length - 1; i >= 0; i--) if (hits(list[i], x, y, tol)) return list[i]; return null; };
   const eraseAt = (x, y) => {
-    for (let i = list.length - 1; i >= 0; i--) if (hits(list[i], x, y, 10 * k)) { erased.push([i, list[i]]); list.splice(i, 1); }
+    for (let i = list.length - 1; i >= 0; i--) if (hits(list[i], x, y, 10 * k)) { erased.push([i, list[i]]); if (list[i] === sel) sel = null; list.splice(i, 1); }
     paint();
   };
+  // Eine Änderung an der gewählten Zeichnung als ein Schritt (für Rückgängig)
+  const edit = (fn) => { if (!sel) return; const before = clone(sel); fn(sel); if (JSON.stringify(before) === JSON.stringify(sel)) return; undo.push({ edit: sel, before }); paint(); changed(); };
   paint();
   return {
     st,
     get canUndo() { return undo.length > 0; },
     get count() { return list.length; },
+    get selected() { return sel; },
+    select, deselect: () => select(null),
+    // Ansicht geändert: Auswahlkreis und Griff bleiben gleich groß auf dem Bildschirm
+    viewChanged() { if (sel) paintSel(); },
+    restyle(key, v) {
+      edit(m => {
+        if (key === 'ink') m.c = v;
+        if (key === 'wi') { const nw = R(WIDTHS[v] * kNow()); if (m.t === 'arrow') m.s = R(m.s * nw / m.w); m.w = nw; }
+      });
+    },
+    remove() {
+      if (!sel) return; const i = list.indexOf(sel); if (i < 0) return;
+      undo.push({ del: [[i, sel]] }); list.splice(i, 1); sel = null; paint(); changed();
+    },
     start(sx, sy) {
-      const v = ctl().view; k = 1 / v.s; t0 = Date.now();
+      const v = view(); k = 1 / v.s; t0 = Date.now();
       const [x, y] = img(sx, sy), lw = R(WIDTHS[st.wi] * k), c = st.ink;
+      // Gewählte Zeichnung: Griff = Größe/Drehung, die Zeichnung selbst = verschieben
+      if (sel && st.tool !== 'erase') {
+        const [hx, hy] = handle(sel), [cx, cy] = centerOf(sel);
+        if (Math.hypot(x - hx, y - hy) <= (touch ? 24 : 14) * k) { drag = { mode: 'xf', c: [cx, cy], v0: [hx - cx, hy - cy], before: clone(sel) }; return; }
+        if (hits(sel, x, y, (touch ? 16 : 8) * k)) { drag = { mode: 'mv', p0: [x, y], before: clone(sel) }; return; }
+      }
+      if (st.tool === 'select') { const m = topHit(x, y, (touch ? 16 : 8) * k); select(m); if (m) drag = { mode: 'mv', p0: [x, y], before: clone(m) }; return; }
+      if (sel) select(null);
       if (st.tool === 'erase') { erased = []; return eraseAt(x, y); }
       if (st.tool === 'pen') cur = { t: 'pen', c, w: lw, p: [x, y] };
       else if (st.tool === 'arrow') cur = { t: 'arrow', c, w: lw, s: R((10 + WIDTHS[st.wi] * 2.5) * k), p: [x, y, x, y] };
@@ -102,6 +161,22 @@ export function mountMarkup(world, { w, h, marks = [], ctl, onSave, onChange }) 
     },
     move(sx, sy) {
       const [x, y] = img(sx, sy);
+      if (drag && sel) {
+        const b = drag.before; restore(sel, b);
+        if (drag.mode === 'mv') {
+          const dx = x - drag.p0[0], dy = y - drag.p0[1];
+          if (sel.p) sel.p = sel.p.map((q, i) => R(q + (i % 2 ? dy : dx))); else { sel.x = R(sel.x + dx); sel.y = R(sel.y + dy); }
+        } else {
+          const [cx, cy] = drag.c, vx = x - cx, vy = y - cy;
+          const f = Math.max(0.1, Math.hypot(vx, vy) / Math.max(1e-6, Math.hypot(...drag.v0)));
+          const da = Math.atan2(vy, vx) - Math.atan2(drag.v0[1], drag.v0[0]), co = Math.cos(da), si = Math.sin(da);
+          if (sel.p) {
+            const p = []; for (let i = 0; i < b.p.length; i += 2) { const ux = (b.p[i] - cx) * f, uy = (b.p[i + 1] - cy) * f; p.push(R(cx + ux * co - uy * si), R(cy + ux * si + uy * co)); }
+            sel.p = p; if (sel.s) sel.s = R(Math.max(b.s * f, sel.w * 2));
+          } else { sel.s = R(Math.max(b.s * f, 6 * k)); sel.a = Math.round(((b.a || 0) + da * 180 / Math.PI) % 360); }
+        }
+        return paint();
+      }
       if (erased) return eraseAt(x, y);
       if (!cur) return;
       if (cur.t === 'pen') { const p = cur.p; if (Math.hypot(x - p[p.length - 2], y - p[p.length - 1]) < 1.5 * k) return; p.push(x, y); }
@@ -110,20 +185,26 @@ export function mountMarkup(world, { w, h, marks = [], ctl, onSave, onChange }) 
       live();
     },
     end() {
+      if (drag) { const d = drag; drag = null; if (sel && JSON.stringify(d.before) !== JSON.stringify(sel)) { undo.push({ edit: sel, before: d.before }); changed(); } return; }
       if (erased) { if (erased.length) { undo.push({ del: erased }); changed(); } erased = null; return; }
       const m = cur; cur = null; live();
       if (!m || (m.t === 'arrow' && Math.hypot(m.p[2] - m.p[0], m.p[3] - m.p[1]) < 8 * k)) return;
-      list.push(m); undo.push({ add: m }); paint(); changed();
+      list.push(m); undo.push({ add: m });
+      // Ein eben gesetztes Zeichen ist gleich gewählt: sofort verschieben, drehen, größer machen
+      if (m.t !== 'pen') sel = m;
+      paint(); changed();
     },
     // Zweiter Finger kam dazu: ein eben erst begonnener Strich war keiner, ein längerer bleibt
     cancel() {
+      if (drag) return this.end();
       if (erased || (cur && Date.now() - t0 > 350)) return this.end();
       cur = null; live();
     },
     undo() {
       const op = undo.pop(); if (!op) return;
-      if (op.add) { const i = list.lastIndexOf(op.add); if (i >= 0) list.splice(i, 1); }
+      if (op.add) { const i = list.lastIndexOf(op.add); if (i >= 0) list.splice(i, 1); if (op.add === sel) sel = null; }
       if (op.del) for (const [i, m] of op.del.slice().reverse()) list.splice(i, 0, m);
+      if (op.edit) restore(op.edit, op.before);
       paint(); changed();
     },
   };
