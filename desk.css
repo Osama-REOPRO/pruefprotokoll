@@ -380,7 +380,10 @@ html.desk .dt-items :is(td, th).wcb { position: sticky; right: var(--acts-w, 0px
 html.desk .dt :is(td.acts, td.wcb) { background: var(--card); }
 html.desk .dt td.acts, html.desk .dt-items td.wcb { box-shadow: -8px 0 8px -8px rgb(0 0 0 / .2); }
 html.desk .dt-items:has(td.wcb) td.acts { box-shadow: none; }
-html.desk .dt tr.dt-click:hover :is(td.acts, td.wcb) { background: var(--hover); }
+html.desk .dt tr.dt-click:hover :is(td.acts, td.wcb, td.cb) { background: var(--hover); }
+/* Auswahlkästchen kleben links (Kopf und Zeilen) und scrollen nie seitlich weg */
+html.desk .dt :is(td, th).cb { position: sticky; left: 0; z-index: 2; }
+html.desk .dt td.cb { background: var(--card); }
 html.desk .dt .vt-sub { padding: 2px 0; gap: 6px; }
 html.desk .dt .vt-sub .vt-cb { flex-basis: 20px; width: 20px; min-height: 20px; height: 20px; font-size: .8em; }
 html.desk .dt .vt-sub .dup-btn { width: 22px; height: 22px; flex-basis: 22px; min-height: 22px; }
