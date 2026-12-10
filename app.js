@@ -3459,6 +3459,7 @@ async function renderObjekt(id) {
 // Vorhandene Türen (gleiche Nummer an diesem Objekt) werden je Zeile übersprungen oder nur in leeren Feldern ergänzt.
 // Die Zuordnung der Spalten wird je Überschrift gemerkt (settings xlsMap) und beim nächsten Mal wieder gesetzt.
 let XI = null;
+const XI_NOTE = '__note'; // Spalte ohne passendes Feld: kommt als Liste „Überschrift: Wert“ in die interne Notiz der Tür
 const xiNorm = (s) => normTxt(s).replace(/\s+/g, ' ').trim();
 const flKey = (s) => normTxt(s).replace(/[\s.]/g, '');
 function xiFields(kind) {
@@ -3478,7 +3479,7 @@ const xiHeadText = (c) => { const h = xiHeadRow(); return h === undefined ? '' :
 function xiApplyMem() {
   XI.map = {};
   if (!XI.head) return;
-  const mem = (settings.get('xlsMap', {}) || {})[XI.kind] || {}, keys = new Set(xiFields(XI.kind).map(x => x.k));
+  const mem = (settings.get('xlsMap', {}) || {})[XI.kind] || {}, keys = new Set([...xiFields(XI.kind).map(x => x.k), XI_NOTE]);
   for (const c of xiCols()) { const k = mem[xiNorm(xiHeadText(c))]; if (k && keys.has(k)) XI.map[c] = k; }
 }
 function xiRemember(c, k) {
@@ -3504,28 +3505,28 @@ function xiReset() { XI.delR = new Set(); XI.delC = new Set(); XI.mark = new Set
 async function xiBuild() {
   const R = await regData(), st = R.sById.get(XI.sid), fields = xiFields(XI.kind), fk = new Map(fields.map(x => [x.k, x]));
   const t = BY_KIND[XI.kind], nrK = `${t.unit.group}.${t.unit.nr}`;
-  const used = [...new Set(Object.values(XI.map).filter(Boolean))].sort((a, b) => fields.findIndex(x => x.k === a) - fields.findIndex(x => x.k === b));
+  const used = [...new Set(Object.values(XI.map).filter(k => k && k !== XI_NOTE))].sort((a, b) => fields.findIndex(x => x.k === a) - fields.findIndex(x => x.k === b));
   const head = xiHeadRow(), floors = floorsOf(st);
   const have = R.gates.filter(g => g.siteId === XI.sid && gateKind(g) === XI.kind);
   const byNr = new Map(); have.forEach(g => { const n = normNr(gateUnit(g).nr); if (n && !byNr.has(n)) byNr.set(n, g); });
   const out = [];
   for (const r of xiVisRows()) {
     if (r === head) continue;
-    const row = xiRows()[r], vals = {}, bad = {};
-    for (const c of xiCols()) { const k = XI.map[c], v = (row[c] || '').replace(/\s*\n\s*/g, ' ').trim(); if (k && v) vals[k] = !vals[k] ? v : /[-/.]$/.test(vals[k]) ? vals[k] + v : `${vals[k]} ${v}`; }
+    const row = xiRows()[r], vals = {}, bad = {}, note = [];
+    for (const c of xiCols()) { const k = XI.map[c], v = (row[c] || '').replace(/\s*\n\s*/g, ' ').trim(); if (k === XI_NOTE) { if (v) note.push(`${xiHeadText(c).replace(/\s*\n\s*/g, ' ').trim() || L(`Spalte ${c + 1}`, `Column ${c + 1}`)}: ${v}`); continue; } if (k && v) vals[k] = !vals[k] ? v : /[-/.]$/.test(vals[k]) ? vals[k] + v : `${vals[k]} ${v}`; }
     for (const [k, v] of Object.entries(vals)) {
       const f = fk.get(k).f;
       if (f.type === 'choice') { const o = f.options.find(o => xiNorm(o) === xiNorm(v)); if (o) vals[k] = o; else { bad[k] = v; delete vals[k]; } }
     }
-    if (!Object.keys(vals).length && !Object.keys(bad).length) continue;
+    if (!Object.keys(vals).length && !Object.keys(bad).length && !note.length) continue;
     const n = normNr(vals[nrK]), g = n ? byNr.get(n) : null;
-    out.push({ r, vals, bad, g, n });
+    out.push({ r, vals, bad, g, n, note: note.join('\n') });
   }
   const cnt0 = new Map(); out.forEach(x => x.n && cnt0.set(x.n, (cnt0.get(x.n) || 0) + 1));
   out.forEach(x => { x.dup = !!x.n && cnt0.get(x.n) > 1; });
   const oldVal = (g, k) => { const [gid, key] = k.split('.'); return isEtF(key) ? floorName(st, g.etageId) : (gateVal(g, gid, key) ?? ''); };
   const newFloor = (name) => !floors.some(f => flKey(f.name) === flKey(name));
-  return { st, fields: used.map(k => fk.get(k)), rows: out, oldVal, newFloor };
+  return { st, fields: used.map(k => fk.get(k)), rows: out, oldVal, newFloor, hasNote: Object.values(XI.map).includes(XI_NOTE) };
 }
 function xiRedraw() { const y = window.scrollY, sx = document.querySelector('.xi-scroll')?.scrollLeft || 0; return renderImport(XI.sid).then(() => { window.scrollTo(0, y); const s = document.querySelector('.xi-scroll'); if (s) s.scrollLeft = sx; }); }
 const xiTitle = () => XI.kind === 'tor' ? 'Tore aus Excel übernehmen' : 'Türen aus Excel übernehmen';
@@ -3544,7 +3545,7 @@ async function xiStep1(R, st) {
   const ks = kundenAt(st, R.gates).map(k => R.cById.get(k)).filter(Boolean);
   const nMark = [...XI.mark].filter(r => !XI.delR.has(r)).length, nMapped = cols.filter(c => XI.map[c]).length;
   const nDoors = vis.filter(r => r !== head && cols.some(c => XI.map[c] && rows[r][c])).length;
-  const opt = (c) => `<select class="field sm xi-sel ${XI.map[c] ? 'on' : ''}" data-xicol="${c}" title="${esc(xiHeadText(c))}"><option value="">–</option>${fields.map(x => `<option value="${x.k}" ${XI.map[c] === x.k ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`;
+  const opt = (c) => `<select class="field sm xi-sel ${XI.map[c] ? 'on' : ''}" data-xicol="${c}" title="${esc(xiHeadText(c))}"><option value="">–</option><option value="${XI_NOTE}" ${XI.map[c] === XI_NOTE ? 'selected' : ''}>→ Notiz (als Liste)</option>${fields.map(x => `<option value="${x.k}" ${XI.map[c] === x.k ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`;
   const cell = (v) => `<td title="${esc(v)}">${esc(v.replace(/\s*\n\s*/g, ' '))}</td>`;
   const top = `<div class="xi-top">
     <span class="xi-seg"><button class="chip ${XI.kind === 'tuer' ? 'on' : ''}" data-act="xiKind" data-v="tuer">Türen</button><button class="chip ${XI.kind === 'tor' ? 'on' : ''}" data-act="xiKind" data-v="tor">Tore</button></span>
@@ -3574,18 +3575,21 @@ async function xiStep2() {
     const main = bad ? `<s class="muted" title="${esc(L(`Passt zu keiner Auswahl (${fd.f.options.join(', ')}), wird nicht übernommen`, `Matches no option (${fd.f.options.join(', ')}), not imported`))}">${esc(bad)}</s>` : esc(v || '');
     return `<td class="${willFill ? 'xi-fill' : ''}">${main}${nf}${x.g ? `<div class="xi-old">${o ? esc(o) : '<i>leer</i>'}</div>` : ''}</td>`;
   };
+  // Notiz: neue Zeilen kommen unten an eine vorhandene Notiz (beim Ergänzen nur die, die dort noch fehlen)
+  const noteTd = (x) => { const add = xiNoteAdd(x.g?.intNote, x.note); return `<td class="xi-note ${x.g && fill(x) && add ? 'xi-fill' : ''}">${esc(x.g ? add : x.note).replace(/\n/g, '<br>')}${x.g && x.g.intNote ? `<div class="xi-old">${esc(x.g.intNote).replace(/\n/g, '<br>')}</div>` : ''}</td>`; };
   const stat = (x) => x.g
     ? `<div class="xi-have">${x.dup ? '<span class="pill dup-pill">doppelt in der Liste</span> ' : ''}<span class="pill attn">gibt es schon</span><br><span class="xi-seg"><button class="chip sm ${fill(x) ? '' : 'on'}" data-act="xiChoice" data-r="${x.r}" data-v="skip">Überspringen</button><button class="chip sm ${fill(x) ? 'on' : ''}" data-act="xiChoice" data-r="${x.r}" data-v="fill">Leeres ergänzen</button></span></div>`
     : `${x.dup ? '<span class="pill dup-pill">doppelt in der Liste</span> ' : ''}<span class="pill">neu</span>`;
   const noun = (n) => kind === 'tor' ? cnt(n, 'Tor', 'Tore') : cnt(n, 'Tür', 'Türen');
   const allBtns = old.length > 1 ? `<span class="xi-seg"><button class="tb-btn sm" data-act="xiChoiceAll" data-v="skip">Alle überspringen</button><button class="tb-btn sm" data-act="xiChoiceAll" data-v="fill">Bei allen Leeres ergänzen</button></span>` : '';
   const sum = `<div class="xi-bar"><b>${esc(L(`${noun(nNew)} neu`, `${noun(nNew)} new`))}</b>${old.length ? `<span class="muted">· ${esc(L(`${old.length} gibt es schon an diesem Objekt (gleiche Nummer). Grau darunter: was in der App steht.`, `${old.length} already exist at this site (same number). Grey below: what the app has.`))}</span> ${allBtns}` : ''}</div>`;
-  const table = `<div class="xi-scroll"><table class="dt xi-prev"><thead><tr><th class="rn">Zeile</th>${fields.map(fd => `<th>${esc(fd.label)}</th>`).join('')}<th></th></tr></thead>
-    <tbody>${rows.map(x => `<tr class="${x.g && !fill(x) ? 'xi-skip' : ''}"><td class="rn">${xiNum(x.r)}</td>${fields.map(fd => td(x, fd)).join('')}<td class="nw">${stat(x)}</td></tr>`).join('')}</tbody></table></div>`;
+  const table = `<div class="xi-scroll"><table class="dt xi-prev"><thead><tr><th class="rn">Zeile</th>${fields.map(fd => `<th>${esc(fd.label)}</th>`).join('')}${B.hasNote ? '<th>Interne Notiz</th>' : ''}<th></th></tr></thead>
+    <tbody>${rows.map(x => `<tr class="${x.g && !fill(x) ? 'xi-skip' : ''}"><td class="rn">${xiNum(x.r)}</td>${fields.map(fd => td(x, fd)).join('')}${B.hasNote ? noteTd(x) : ''}<td class="nw">${stat(x)}</td></tr>`).join('')}</tbody></table></div>`;
   const go = nNew || nFill ? [nNew ? L(`${noun(nNew)} anlegen`, `Create ${noun(nNew)}`) : '', nFill ? L(`${nFill} ergänzen`, `fill in ${nFill}`) : ''].filter(Boolean).join(' · ') : 'Nichts zu übernehmen';
   const foot = `<div class="xi-foot"><button class="tb-btn" data-act="xiStep" data-v="1">‹ Zurück</button><button class="tb-btn primary" data-act="xiGo" ${nNew || nFill ? '' : 'disabled'}>${esc(go)}</button></div>`;
   return `<section class="dk-panel">${sum}${table}${foot}</section>`;
 }
+const xiNoteAdd = (old, add) => (add || '').split('\n').filter(l => l && !(old || '').split('\n').includes(l)).join('\n');
 async function xiGo() {
   if (!XI) return;
   const B = await xiBuild(), st = await db.get('sites', XI.sid); if (!st) return;
@@ -3608,6 +3612,8 @@ async function xiGo() {
       setGateVal(g, fd.gid, fd.f.key, val);
       if (x.g) changes.push({ field: fd.f.label, from: '(leer)', to: v });
     }
+    const add = xiNoteAdd(g.intNote, x.note);
+    if (add) { g.intNote = [g.intNote, add].filter(Boolean).join('\n'); if (x.g) changes.push({ field: 'Interne Notiz', from: '', to: add.replace(/\n/g, ' · ') }); }
     if (x.g) { if (!changes.length) continue; logDoor(g, changes, 'aus Excel-Liste'); filled++; } else made++;
     await saveGate(g);
   }
