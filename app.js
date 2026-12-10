@@ -4712,8 +4712,8 @@ function layoutPins() {
     el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     if (g) pt[g.id] = [x, y];
   });
-  // Nummern stehen neben ihrem Punkt. Wer eine Nummer verschoben hat, dem bleibt sie dort (gate.pos.lx/ly =
-  // Abstand zum Punkt in Bildpixeln, dreht und zoomt also mit dem Plan). Ohne eigene Lage: rechts, links, oben
+  // Nummern stehen neben ihrem Punkt. Wer eine Nummer verschoben hat, dem bleibt sie dort (gate.pos.lbx/lby =
+  // eigene Stelle auf dem Plan in Bildpixeln, unabhängig vom Punkt; dreht und zoomt mit). Ohne eigene Lage: rechts, links, oben
   // oder unten neben dem Punkt, wo gerade Platz ist. Eine kurze Linie nur, wenn die Nummer etwas weiter weg liegt.
   const lbls = [...box.querySelectorAll('.pv-lbl')];
   const M = 4, NEAR = 9, taken = Object.values(pt).map(([x, y]) => ({ l: x - 6, r: x + 6, t: y - 6, b: y + 6 }));
@@ -4728,14 +4728,14 @@ function layoutPins() {
     if (!q || q[0] < 0 || q[1] < 0 || q[0] > W || q[1] > H) { el.style.display = 'none'; continue; }
     el.style.display = '';
     const g = PS.gates.find(x => x.id === el.dataset.gid);
-    items.push({ el, q, g, w: el._w || 40, h: el._h || 24, own: g?.pos && Number.isFinite(g.pos.lx) && Number.isFinite(g.pos.ly) });
+    items.push({ el, q, g, w: el._w || 40, h: el._h || 24, own: lblAt(g?.pos) });
   }
   // Zuerst die selbst gelegten Nummern (die stehen fest), dann die übrigen um sie herum
   items.sort((a, b) => (b.own ? 1 : 0) - (a.own ? 1 : 0));
   for (const a of items) {
     const { q, w, h } = a; let c;
     if (a.own) {
-      const s = planCtl.toScreen(a.g.pos.x + a.g.pos.lx, a.g.pos.y + a.g.pos.ly);
+      const s = planCtl.toScreen(...a.own);
       let dx = s[0] - q[0], dy = s[1] - q[1];
       // Weit herausgezoomt rückt die Nummer an den Punkt heran, deckt ihn aber nicht zu
       const len = Math.hypot(dx, dy), need = len ? Math.min(Math.abs(dx) > 1e-6 ? (w / 2) / Math.abs(dx / len) : 1e9, Math.abs(dy) > 1e-6 ? (h / 2) / Math.abs(dy / len) : 1e9) + 5 : 0;
@@ -4765,7 +4765,14 @@ function posFind(x, y) {
   el.style.left = `${Math.max(8, Math.min(st.width - el.offsetWidth - 8, x + 18))}px`;
   el.style.top = `${Math.max(8, Math.min(st.height - el.offsetHeight - 8, y - 20))}px`;
 }
+// Eigene Stelle der Nummer auf dem Plan (Bildpixel) oder null. lx/ly: frühere Form (Abstand zum Punkt, nur v129/v130).
+const lblAt = (p) => Number.isFinite(p?.lbx) && Number.isFinite(p?.lby) ? [p.lbx, p.lby] : Number.isFinite(p?.lx) && Number.isFinite(p?.ly) ? [p.x + p.lx, p.y + p.ly] : null;
+// Frühere Form in die feste Stelle umrechnen, damit die Nummer liegen bleibt, wenn der Punkt wandert
+const lblFix = (p) => { const a = lblAt(p); if (!p || !a) return p; const { lx, ly, ...q } = p; return { ...q, lbx: a[0], lby: a[1] }; };
 async function savePos(g, pos) {
+  // Tür auf derselben Etage neu gesetzt: ihre Nummer bleibt, wo sie war
+  const keep = pos && g.pos?.etageId === pos.etageId ? lblAt(g.pos) : null;
+  if (keep && !lblAt(pos)) pos = { ...pos, lbx: keep[0], lby: keep[1] };
   const st = await db.get('sites', g.siteId);
   if (pos && g.etageId !== pos.etageId) {
     const from = floorName(st, g.etageId);
@@ -4889,13 +4896,13 @@ function openCard(gid) {
       ${planCtx.vid && !it ? `<button class="pv-cb primary" data-act="pvAddToVisit" data-id="${gid}">＋ Zum Termin</button>` : ''}
       <button class="pv-cb" data-act="menuGo" data-href="#/d/${gid}">🚪 ${L(`${esc(u.noun)} öffnen`, `Open ${esc(lc(u.noun))}`)}</button>
       ${FINE.matches ? '' : `<button class="pv-cb" data-act="pvMove" data-id="${gid}">↔ Verschieben</button>`}
-      ${Number.isFinite(g.pos?.lx) ? `<button class="pv-cb" data-act="pvLblReset" data-id="${gid}" title="Nummer wieder direkt neben den Punkt setzen">↺ Nummer an den Punkt</button>` : ''}
+      ${lblAt(g.pos) ? `<button class="pv-cb" data-act="pvLblReset" data-id="${gid}" title="Nummer wieder direkt neben den Punkt setzen">↺ Nummer an den Punkt</button>` : ''}
       <button class="pv-cb" data-act="pvUnpin" data-id="${gid}" title="Vom Plan entfernen ( Entf )">✕ Vom Plan entfernen</button>
     </div></div>`);
 }
 function closeCard() { document.getElementById('pvCard')?.remove(); if (PS) PS.sel = null; }
 // Markierung ziehen: Maus sofort, Finger nach langem Drücken.
-// Am Punkt zieht man die Tür (die Nummer kommt mit), an der Nummer nur die Nummer.
+// Am Punkt zieht man nur die Tür, an der Nummer nur die Nummer; beide liegen unabhängig voneinander.
 function pinPointers(box) {
   let d = null;
   box.addEventListener('pointerdown', (e) => {
@@ -4916,8 +4923,8 @@ function pinPointers(box) {
     const st = document.getElementById('pvStage').getBoundingClientRect();
     const [x, y] = planCtl.toImage(e.clientX - st.left - (d.ox || 0), e.clientY - st.top - (d.oy || 0));
     const g = PS.gates.find(q => q.id === d.gid); if (!g?.pos) return;
-    if (d.lbl) g.pos = { ...g.pos, lx: Math.round((x - g.pos.x) * 10) / 10, ly: Math.round((y - g.pos.y) * 10) / 10 };
-    else g.pos = { ...g.pos, x: Math.max(0, Math.min(PS.w, x)), y: Math.max(0, Math.min(PS.h, y)) };
+    if (d.lbl) g.pos = { ...lblFix(g.pos), lbx: Math.round(x * 10) / 10, lby: Math.round(y * 10) / 10 };
+    else g.pos = { ...lblFix(g.pos), x: Math.max(0, Math.min(PS.w, x)), y: Math.max(0, Math.min(PS.h, y)) };
     layoutPins();
   });
   const end = (e) => {
@@ -5295,7 +5302,7 @@ document.addEventListener('click', async (e) => {
     case 'pvCardX': closeCard(); return drawPins();
     case 'pvOpenItem': { const i = await db.get('inspections', b.dataset.id); return i && openItem(i); }
     case 'pvAddToVisit': return planAddToVisit(b.dataset.id);
-    case 'pvLblReset': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g?.pos) return; const { lx, ly, ...p } = g.pos; await savePos(g, p); return openCard(g.id); }
+    case 'pvLblReset': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g?.pos) return; const { lx, ly, lbx, lby, ...p } = g.pos; g.pos = p; await savePos(g, p); return openCard(g.id); }
     case 'pvMove': PS.armed = b.dataset.id; closeCard(); drawPins(); return setPlaceHint();
     case 'pvUnpin': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g) return; await savePos(g, null); closeCard(); drawPins(); return snack(L(`${gateUnit(g).noun} ${gateUnit(g).nr || ''} vom Plan genommen.`, `${T(gateUnit(g).noun)} ${gateUnit(g).nr || ''} removed from the plan.`)); }
     case 'planOpenVisit': return planFromVisit();
