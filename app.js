@@ -2602,8 +2602,9 @@ async function todoSheet(vid, { id = null, gid = null } = {}) {
   sheet.innerHTML = `<div class="sheet-inner">
     <div class="sheet-grab"></div>
     <h2 class="sheet-h">${t ? 'Aufgabe ändern' : 'Neue Aufgabe'}</h2>
-    ${t?.typ === 'wartung' ? '' : `<label class="fld"><span class="lbl">Art</span><select class="field" id="tsTyp">
-      <option value="reparatur" ${typ === 'reparatur' ? 'selected' : ''}>Reparatur</option><option value="sonstiges" ${typ === 'sonstiges' ? 'selected' : ''}>Sonstiges</option></select></label>`}
+    ${t?.typ === 'wartung' ? '' : `<div class="fld"><span class="lbl">Art</span><div class="chips opt" role="group" id="tsTyp" data-v="${typ}">
+      ${['reparatur', 'sonstiges'].map(k => `<button type="button" class="chip ${typ === k ? 'on' : ''}" data-act="tsTyp" data-v="${k}" aria-pressed="${typ === k}">${TYPEN[k]}</button>`).join('')}</div>
+      <span class="muted small">Sonstiges: jede andere Aufgabe mit eigenem Text, mit oder ohne Tür / Tor.</span></div>`}
     <label class="fld"><span class="lbl">Tür / Tor</span><select class="field" id="tsGate" ${t?.typ === 'wartung' ? 'disabled' : ''}>
       <option value="">– ohne Tür / Tor –</option>${R.doors.map(doorOpt).join('')}</select></label>
     <label class="fld"><span class="lbl">Was ist zu tun?</span><textarea class="field" rows="3" id="tsText" placeholder="z. B. Federn tauschen, Schlüssel abholen">${esc(t?.text || '')}</textarea></label>
@@ -2617,7 +2618,7 @@ async function todoSheet(vid, { id = null, gid = null } = {}) {
 async function tsSave(b) {
   const v = ensurePairs(await db.get('visits', b.dataset.vid)); if (!v) return;
   const t = b.dataset.id ? await db.get('aufgaben', b.dataset.id) : null;
-  const typ = document.getElementById('tsTyp')?.value || t?.typ || 'sonstiges';
+  const typ = document.getElementById('tsTyp')?.dataset.v || t?.typ || 'sonstiges';
   const gateId = t?.typ === 'wartung' ? t.gateId : (document.getElementById('tsGate')?.value || null);
   const text = document.getElementById('tsText')?.value.trim() || '';
   if (typ === 'reparatur' && !gateId) return snack('Eine Reparatur braucht eine Tür oder ein Tor.');
@@ -5904,6 +5905,7 @@ document.addEventListener('click', async (e) => {
     case 'vTodoNew': { closeJump(); if (visit) await saveVisit(); return todoSheet(b.dataset.id || visit?.id); }
     case 'vAddTodo': closeJump(); return visit && todoSheet(visit.id, { gid: b.dataset.id });
     case 'tsSave': return tsSave(b);
+    case 'tsTyp': { const g = b.parentElement; g.dataset.v = b.dataset.v; g.querySelectorAll('.chip').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); return; }
     case 'vAddWartung': { closeJump(); const g = await db.get('gates', b.dataset.id); if (!g || !visit) return; await addTodo(visit, { typ: 'wartung', gateId: g.id, pairId: pairForTodo(visit, { pairId: null }, g)?.id }); return rerenderVisitKeep(); }
     case 'vNewProto': { closeJump(); if (!visit) return; await saveVisit(); const rec = await newProtoFor(b.dataset.id, visit); return (location.hash = `#/p/${rec.id}/1`); }
     case 'dupInVisit': { closeJump(); if (visit) setCtx(b.dataset.id, visit.id); return duplicateItem(b.dataset.id); }
