@@ -3528,7 +3528,8 @@ async function xiBuild() {
   const newFloor = (name) => !floors.some(f => flKey(f.name) === flKey(name));
   return { st, fields: used.map(k => fk.get(k)), rows: out, oldVal, newFloor, hasNote: Object.values(XI.map).includes(XI_NOTE) };
 }
-function xiRedraw() { const y = window.scrollY, sx = document.querySelector('.xi-scroll')?.scrollLeft || 0; return renderImport(XI.sid).then(() => { window.scrollTo(0, y); const s = document.querySelector('.xi-scroll'); if (s) s.scrollLeft = sx; }); }
+// Neu zeichnen, ohne die Stelle zu verlieren: Seite und die eigene Bildlaufleiste der Tabelle (senkrecht und waagrecht)
+function xiRedraw() { const y = window.scrollY, s0 = document.querySelector('.xi-scroll'), sx = s0?.scrollLeft || 0, sy = s0?.scrollTop || 0; return renderImport(XI.sid).then(() => { window.scrollTo(0, y); const s = document.querySelector('.xi-scroll'); if (s) { s.scrollLeft = sx; s.scrollTop = sy; } }); }
 const xiTitle = () => XI.kind === 'tor' ? 'Tore aus Excel übernehmen' : 'Türen aus Excel übernehmen';
 async function renderImport(sid) {
   if (!XI || XI.sid !== sid) { location.hash = `#/o/${sid}`; return; }
@@ -3581,8 +3582,9 @@ async function xiStep2() {
     ? `<div class="xi-have">${x.dup ? '<span class="pill dup-pill">doppelt in der Liste</span> ' : ''}<span class="pill attn">gibt es schon</span><br><span class="xi-seg"><button class="chip sm ${fill(x) ? '' : 'on'}" data-act="xiChoice" data-r="${x.r}" data-v="skip">Überspringen</button><button class="chip sm ${fill(x) ? 'on' : ''}" data-act="xiChoice" data-r="${x.r}" data-v="fill">Leeres ergänzen</button></span></div>`
     : `${x.dup ? '<span class="pill dup-pill">doppelt in der Liste</span> ' : ''}<span class="pill">neu</span>`;
   const noun = (n) => kind === 'tor' ? cnt(n, 'Tor', 'Tore') : cnt(n, 'Tür', 'Türen');
-  const allBtns = old.length > 1 ? `<span class="xi-seg"><button class="tb-btn sm" data-act="xiChoiceAll" data-v="skip">Alle überspringen</button><button class="tb-btn sm" data-act="xiChoiceAll" data-v="fill">Bei allen Leeres ergänzen</button></span>` : '';
-  const sum = `<div class="xi-bar"><b>${esc(L(`${noun(nNew)} neu`, `${noun(nNew)} new`))}</b>${old.length ? `<span class="muted">· ${esc(L(`${old.length} gibt es schon an diesem Objekt (gleiche Nummer). Grau darunter: was in der App steht.`, `${old.length} already exist at this site (same number). Grey below: what the app has.`))}</span> ${allBtns}` : ''}</div>`;
+  const nF = old.filter(fill).length;
+  const allBtns = old.length ? `<span class="xi-seg"><span class="muted small">${L(`Alle ${old.length} vorhandenen:`, `All ${old.length} existing:`)}</span><button class="chip sm ${nF === 0 ? 'on' : ''}" data-act="xiChoiceAll" data-v="skip">Alle überspringen</button><button class="chip sm ${nF === old.length ? 'on' : ''}" data-act="xiChoiceAll" data-v="fill">Bei allen Leeres ergänzen</button></span>` : '';
+  const sum = `<div class="xi-bar"><b>${esc(L(`${noun(nNew)} neu`, `${noun(nNew)} new`))}</b>${old.length ? `<span class="muted">· ${esc(L(`${old.length} gibt es schon an diesem Objekt (gleiche Nummer). Grau darunter: was in der App steht.`, `${old.length} already exist at this site (same number). Grey below: what the app has.`))}</span>` : ''}</div>${allBtns ? `<div class="xi-bar">${allBtns}</div>` : ''}`;
   const table = `<div class="xi-scroll"><table class="dt xi-prev"><thead><tr><th class="rn">Zeile</th>${fields.map(fd => `<th>${esc(fd.label)}</th>`).join('')}${B.hasNote ? '<th>Interne Notiz</th>' : ''}<th></th></tr></thead>
     <tbody>${rows.map(x => `<tr class="${x.g && !fill(x) ? 'xi-skip' : ''}"><td class="rn">${xiNum(x.r)}</td>${fields.map(fd => td(x, fd)).join('')}${B.hasNote ? noteTd(x) : ''}<td class="nw">${stat(x)}</td></tr>`).join('')}</tbody></table></div>`;
   const go = nNew || nFill ? [nNew ? L(`${noun(nNew)} anlegen`, `Create ${noun(nNew)}`) : '', nFill ? L(`${nFill} ergänzen`, `fill in ${nFill}`) : ''].filter(Boolean).join(' · ') : 'Nichts zu übernehmen';
