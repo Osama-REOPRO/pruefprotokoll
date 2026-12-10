@@ -307,6 +307,10 @@ html.desk .reg-page .dk-panel { margin-bottom: 12px; }
 html.desk .reg-page .dk-panel .grid { padding: 10px 14px; }
 html.desk .door-who { padding: 8px 14px; }
 html.desk .sel-bar { left: var(--nav-off); padding: 8px 16px; }
+html.desk .sel-bar.vt-sel { flex-wrap: nowrap; }
+html.desk .sel-bar.vt-sel .sel-br { display: none; }
+html.desk .sel-bar.vt-sel .sel-x, html.desk .sel-bar.vt-sel .sel-wide { order: 0; flex: none; }
+html.desk .snack .snack-undo { min-height: 0; padding: 2px 6px; }
 html.desk .sel-b { padding: 5px 12px; border-radius: 6px; }
 html.desk .reg-page .door-log { padding: 8px 14px 8px 30px; }
 html.desk .door-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; margin-bottom: 12px; }
