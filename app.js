@@ -3509,16 +3509,17 @@ const xiVisRows = () => xiRows().map((r, i) => i).filter(i => !XI.delR.has(i));
 const xiHeadRow = () => XI.head ? xiVisRows()[0] : undefined;
 const xiHeadText = (c) => { const h = xiHeadRow(); return h === undefined ? '' : xiRows()[h][c] || ''; };
 // Gemerkte Zuordnung auf die Spalten legen (beim Öffnen, bei anderem Blatt, anderer Art oder Überschrift an/aus)
+// Ohne gemerkte Wahl kommt jede Spalte in die Notiz (nichts geht verloren); „–“ wird als XI_OFF gemerkt
+const XI_OFF = '-';
 function xiApplyMem() {
   XI.map = {};
-  if (!XI.head) return;
-  const mem = (settings.get('xlsMap', {}) || {})[XI.kind] || {}, keys = new Set([...xiFields(XI.kind).map(x => x.k), XI_NOTE]);
-  for (const c of xiCols()) { const k = mem[xiNorm(xiHeadText(c))]; if (k && keys.has(k)) XI.map[c] = k; }
+  const mem = XI.head ? (settings.get('xlsMap', {}) || {})[XI.kind] || {} : {}, keys = new Set([...xiFields(XI.kind).map(x => x.k), XI_NOTE]);
+  for (const c of xiCols()) { const k = mem[xiNorm(xiHeadText(c))]; if (k === XI_OFF) continue; XI.map[c] = k && keys.has(k) ? k : XI_NOTE; }
 }
 function xiRemember(c, k) {
   const h = xiNorm(xiHeadText(c)); if (!h) return;
   const all = settings.get('xlsMap', {}) || {}, mem = all[XI.kind] ||= {};
-  if (k) mem[h] = k; else delete mem[h];
+  mem[h] = k || XI_OFF;
   settings.set('xlsMap', all);
 }
 async function xiOpen(sid, file) {
