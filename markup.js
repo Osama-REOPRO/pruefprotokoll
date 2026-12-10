@@ -1,15 +1,15 @@
-// Zeichnen auf dem Etagenplan: Stift, Pfeil und Zeichen (✕, ○, ✓, ⚠) in wählbarer Farbe und Stärke, Radierer, Rückgängig.
+// Zeichnen auf dem Etagenplan: Stift, Pfeil und Zeichen (✕, ○, ✓, ⚠, ?) in wählbarer Farbe und Stärke, Radierer, Rückgängig.
 // Gespeichert in Bildpixeln in etage.map.marks. Gezeichnet als SVG in der Welt des Plans: zoomt und dreht also mit.
 // Stärke und Größe gelten so, wie man es beim Zeichnen auf dem Bildschirm sieht (in Bildpixel umgerechnet).
 //
 // Ein Eintrag (mark):
 //   { t: 'pen',   c, w, p: [x0, y0, x1, y1, …] }          Freihand
 //   { t: 'arrow', c, w, s, p: [x1, y1, x2, y2] }           Pfeil (s = Länge der Spitze)
-//   { t: 'x' | 'o' | 'ok' | 'warn', c, w, s, x, y, a }    Zeichen (s = Größe, a = Drehung in Grad, damit es beim Setzen aufrecht steht)
+//   { t: 'x' | 'o' | 'ok' | 'warn' | 'q', c, w, s, x, y, a }    Zeichen (s = Größe, a = Drehung in Grad, damit es beim Setzen aufrecht steht)
 
 export const INKS = ['red', 'blue', 'green', 'pink', 'black'];
 export const WIDTHS = [2, 4, 8]; // Bildschirmpixel beim Zeichnen: dünn, mittel, dick
-export const STAMPS = ['x', 'o', 'ok', 'warn'];
+export const STAMPS = ['x', 'o', 'ok', 'warn', 'q'];
 const NS = 'http://www.w3.org/2000/svg';
 const R = (n) => Math.round(n * 10) / 10;
 
@@ -35,6 +35,8 @@ export function markSvg(m) {
   if (m.t === 'ok') return P(`M${R(x - r)} ${R(y)}L${R(x - r / 3)} ${R(y + r * 0.66)}L${R(x + r)} ${R(y - r * 0.66)}`);
   if (m.t === 'warn') return P(`M${x} ${R(y - r)}L${R(x + r * 1.1)} ${R(y + r * 0.85)}L${R(x - r * 1.1)} ${R(y + r * 0.85)}Z`
     + `M${x} ${R(y - r * 0.35)}L${x} ${R(y + r * 0.3)}M${x} ${R(y + r * 0.58)}L${x} ${R(y + r * 0.6)}`);
+  if (m.t === 'q') return P(`M${R(x - r * 0.5)} ${R(y - r * 0.4)}Q${R(x - r * 0.5)} ${R(y - r)} ${x} ${R(y - r)}Q${R(x + r * 0.55)} ${R(y - r)} ${R(x + r * 0.55)} ${R(y - r * 0.45)}`
+    + `Q${R(x + r * 0.55)} ${R(y - r * 0.05)} ${x} ${R(y + r * 0.15)}L${x} ${R(y + r * 0.4)}M${x} ${R(y + r * 0.8)}L${x} ${R(y + r * 0.82)}`);
   return '';
 }
 
