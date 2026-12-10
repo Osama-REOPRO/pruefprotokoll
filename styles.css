@@ -279,6 +279,14 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 5px; border: 1px sol
 .sg-item:first-child { border-top: 0; }
 .sg-item.on, .sg-item:hover { background: color-mix(in srgb, var(--brand) 10%, var(--card)); }
 .sg-new { padding: 8px 14px; border-top: 1px solid var(--line); background: var(--bg); }
+.sg-item.sg-add b { color: var(--brand); }
+/* Kunde und Objekt im Termin: Karte mit Link auf ihre Seite, daneben × zum Entfernen */
+.pair-ent h2 { margin: 0 0 8px; }
+.pair-ent .ent-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--ink); }
+.pair-ent .ent-card b { color: var(--brand); }
+.pair-ent .ent-card:active { background: var(--info-bg); }
+.pair-ent .ent-ic { font-size: 1.05em; }
+.pair-ent .ent-search { margin: 0; }
 
 /* Paare Kunde + Objekt im Termin */
 .pair-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 10px; margin-bottom: 2px; }

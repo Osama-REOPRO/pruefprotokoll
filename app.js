@@ -2599,13 +2599,6 @@ async function renderVisitEdit() {
   const knownRow = (g, kn) => `<div class="list-row static"><button class="row-main" data-act="addKnownGate" data-id="${g.id}">
             <span><b>${gateUnit(g).nr ? `<span class="nr-tag">${esc(gateUnit(g).nr)}</span> ` : ''}${esc(g.standort || g.label)}</b><br><span class="muted small"><span class="kind">${esc(TEMPLATES[g.templateId]?.unit.noun || 'Tor')}</span> ${esc([g.sub, kn].filter(Boolean).join(' · '))}</span></span><span class="pill">＋</span></button>
             <button class="more-btn" data-act="menu" data-for="gate" data-id="${g.id}" aria-label="Mehr">⋯</button></div>`;
-  const groupHTML = (gid) => {
-    const g = TEMPLATE_TORE.header.find(x => x.id === gid);
-    return `<section class="card form-group"><h2 class="h-menu">${esc(g.title)}<button class="more-btn" data-act="menu" data-for="${gid}" data-id="${v.id}" aria-label="Mehr zu ${esc(g.title)}">⋯</button></h2><div class="grid">${g.fields.map(f => `
-      <label class="fld ${f.half ? 'half' : ''}"><span class="lbl">${esc(f.label)}${f.required ? ' <i class="req">*</i>' : ''}</span>
-        <input class="field" data-vh="${gid}.${f.key}" value="${esc(P[gid]?.[f.key])}" enterkeyhint="next" autocomplete="off" ${f.key === 'name' ? `data-suggest="${gid}" role="combobox" aria-autocomplete="list"` : ''}>
-        ${f.key === 'name' ? `<div class="suggest hidden" id="sg-${gid}" role="listbox"></div>` : ''}</label>`).join('')}</div></section>`;
-  };
   $app.innerHTML = `
     <header class="bar">
       <button class="icon-btn" data-act="openVisit" data-id="${v.id}" aria-label="Zum Termin">‹</button>
@@ -2619,8 +2612,7 @@ async function renderVisitEdit() {
         <input class="field" data-vf="datum" data-date value="${esc(v.datum)}" inputmode="numeric" placeholder="TT.MM.JJJJ" autocomplete="off"></label></section>
       ${v.pairs.length > 1 ? '' : '<p class="muted small pair-tip">Mehrere Kunden oder Objekte in diesem Termin? Mit „＋ Paar“ ein weiteres Paar aus Kunde und Objekt anlegen.</p>'}
       ${pairChips(v, R.doors, { edit: true })}
-      ${groupHTML('objekt')}
-      ${groupHTML('kunde')}
+      <div class="pair-ents">${pairEntHTML('objekt', P)}${pairEntHTML('kunde', P)}</div>
       <section class="card">
         <h2>${v.pairs.length > 1 ? 'Tore und Türen für dieses Paar' : 'Tore und Türen in diesem Termin'} <span class="muted small">${items.length}</span></h2>
         ${items.map(r => {
@@ -2647,8 +2639,57 @@ async function renderVisitEdit() {
   await setupSuggest(sites);
 }
 
-// Kunde- und Objekt-Feld sind zugleich Suche: beim Tippen bekannte Einträge vorschlagen.
-// Antippen übernimmt den Eintrag, einfach weitertippen legt einen neuen an.
+// Kunde und Objekt sind eigene Datensätze: im Termin als Karte, Antippen öffnet ihre Seite (dort werden sie geändert).
+// × nimmt sie aus dem Termin; dann steht dort ein Suchfeld, mit dem man einen bekannten wählt oder einen neuen anlegt.
+function pairEntHTML(gid, P) {
+  const kunde = gid === 'kunde', e = P[gid] || {};
+  const has = kunde ? !!e.name : !!(e.name || e.strasse);
+  const head = `<h2>${kunde ? 'Kunde' : 'Objekt'}</h2>`;
+  if (!has) return `<section class="card pair-ent">${head}
+    <div class="fld ent-search"><input class="field" data-suggest="${gid}" role="combobox" aria-autocomplete="list" aria-expanded="false" enterkeyhint="go" autocomplete="off"
+      placeholder="${kunde ? 'Kunde suchen oder neuen Namen eingeben' : 'Objekt suchen oder neu anlegen: Name, Straße …'}" aria-label="${kunde ? 'Kunde suchen oder neu anlegen' : 'Objekt suchen oder neu anlegen'}">
+      <div class="suggest hidden" id="sg-${gid}" role="listbox"></div></div>
+  </section>`;
+  const main = kunde ? e.name : (e.name || e.strasse);
+  const sub = (kunde ? [e.zusatz, e.strasse, e.plzOrt] : [e.name ? e.strasse : '', e.plzOrt]).filter(Boolean).join(', ');
+  const href = kunde ? `#/k/${P.customerId}` : `#/o/${P.siteId}`;
+  return `<section class="card pair-ent">${head}
+    <div class="row-wrap">
+      <button class="list-row ent-card" data-act="pairEntOpen" data-href="${href}" title="${kunde ? 'Kunde öffnen' : 'Objekt öffnen'}">
+        <span><span class="ent-ic">${kunde ? '👤' : '🏢'}</span> <b>${esc(main)}</b><br>
+        <span class="muted small">${esc(sub)}</span>${!kunde && !e.plzOrt ? `${sub ? '<span class="muted small"> · </span>' : ''}<span class="attn-t small">PLZ Ort fehlt</span>` : ''}</span><span class="chev">›</span></button>
+      <button class="mini-x" data-act="pairEntDel" data-g="${gid}" aria-label="${kunde ? 'Kunde aus dem Termin entfernen' : 'Objekt aus dem Termin entfernen'}" title="${kunde ? 'Kunde aus dem Termin entfernen' : 'Objekt aus dem Termin entfernen'}">×</button>
+    </div>
+  </section>`;
+}
+// Kunde oder Objekt aus dem Paar nehmen: an seine Stelle tritt ein leerer Platzhalter. Kunde, Objekt und Türen selbst bleiben.
+async function pairEntDel(gid) {
+  clearTimeout(visitTimer);
+  const P = editPair(visit);
+  if (gid === 'kunde') { P.customerId = uid(); P.kunde = {}; delete P.kPicked; }
+  else { P.siteId = uid(); P.objekt = {}; }
+  await saveVisit();
+  await renderVisitEdit(); if (DESK) renderNav(); // Seitenleiste zeigt den Termin mit neuem Kunden / Objekt
+  document.querySelector(`input[data-suggest="${gid}"]`)?.focus();
+  if ((await visitRows(visit)).doors.some(r => r.pairId === P.id)) snack('Die Türen bleiben im Termin. Nicht gewollte mit × entfernen.');
+}
+// Neuen Kunden / neues Objekt mit dem getippten Namen anlegen. Der leere Platzhalter des Paars wird dieser Datensatz,
+// so bleiben Türen, die schon im Termin angelegt wurden, damit verbunden.
+async function pairEntNew(gid, q) {
+  q = String(q || '').trim(); if (!q) return;
+  clearTimeout(visitTimer);
+  const P = editPair(visit);
+  if (gid === 'kunde') { P.kunde = { ...(P.kunde || {}), name: q }; delete P.kPicked; }
+  else P.objekt = { ...(P.objekt || {}), name: q };
+  await saveVisit();
+  await renderVisitEdit(); if (DESK) renderNav(); // Seitenleiste zeigt den Termin mit neuem Kunden / Objekt
+  snack(gid === 'kunde' ? L(`Kunde „${q}“ angelegt. Antippen, um die Adresse einzutragen.`, `Customer “${q}” created. Tap it to enter the address.`)
+    : L(`Objekt „${q}“ angelegt. Antippen, um die Adresse einzutragen.`, `Site “${q}” created. Tap it to enter the address.`));
+  document.querySelector('main input[data-suggest]')?.focus();
+}
+
+// Suchfeld für Kunde / Objekt: beim Tippen bekannte Einträge vorschlagen, darunter immer „＋ Neu anlegen“.
+// Enter übernimmt den markierten Vorschlag (beim Tippen der erste), Pfeiltasten wählen.
 async function setupSuggest(sites) {
   const v = editPair(visit);
   const custs = await db.all('customers');
@@ -2659,7 +2700,7 @@ async function setupSuggest(sites) {
     if (gid === 'kunde') {
       if (!q) return [];
       return fuzzyFilter(custs.filter(c => c.id !== v.customerId && c.name), q, c => [c.name, c.zusatz, c.strasse, c.plzOrt].join(' ')).slice(0, 6)
-        .map(c => ({ act: 'pickCustomer', id: c.id, main: c.name, sub: [c.strasse, c.plzOrt].filter(Boolean).join(', ') }));
+        .map(c => ({ act: 'pickCustomer', id: c.id, main: c.name, sub: [c.zusatz, c.strasse, c.plzOrt].filter(Boolean).join(', ') }));
     }
     let list = sites.filter(st => st.id !== v.siteId && (st.name || st.strasse) && (q || st.customerId === v.customerId));
     list.sort((a, b) => (b.customerId === v.customerId) - (a.customerId === v.customerId));
@@ -2668,31 +2709,30 @@ async function setupSuggest(sites) {
   };
   for (const input of document.querySelectorAll('input[data-suggest]')) {
     const gid = input.dataset.suggest, box = document.getElementById('sg-' + gid);
-    // active: markierter Vorschlag (beim Tippen der erste), moved: mit Pfeiltasten gewählt
-    let active = -1, moved = false, hits = [];
+    let active = -1, items = [];
     const draw = () => {
-      hits = find(gid, input.value); moved = false;
-      active = hits.length && input.value.trim() ? 0 : -1;
-      box.classList.toggle('hidden', !hits.length);
-      input.setAttribute('aria-expanded', hits.length ? 'true' : 'false');
-      box.innerHTML = hits.map((h, i) => `<button type="button" class="sg-item" role="option" data-act="${h.act}" data-id="${h.id}" data-i="${i}">
+      const q = input.value.trim();
+      const hits = find(gid, input.value);
+      box.innerHTML = hits.map(h => `<button type="button" class="sg-item" role="option" data-act="${h.act}" data-id="${h.id}">
           <b>${esc(h.main)}</b>${h.sub ? `<span class="muted small">${esc(h.sub)}</span>` : ''}</button>`).join('')
-        + (input.value.trim() ? `<div class="sg-new muted small">${gid === 'kunde' ? 'Oder weitertippen: neuer Kunde' : 'Oder weitertippen: neues Objekt'}</div>` : '');
+        + (q ? `<button type="button" class="sg-item sg-add" role="option" data-act="pairEntNew" data-g="${gid}" data-q="${esc(q)}"><b>＋ ${gid === 'kunde' ? L(`Neuer Kunde „${esc(q)}“`, `New customer “${esc(q)}”`) : L(`Neues Objekt „${esc(q)}“`, `New site “${esc(q)}”`)}</b></button>` : '');
+      items = [...box.querySelectorAll('.sg-item')];
+      active = items.length && q ? 0 : -1;
+      box.classList.toggle('hidden', !items.length);
+      input.setAttribute('aria-expanded', items.length ? 'true' : 'false');
       mark();
     };
-    const mark = () => box.querySelectorAll('.sg-item').forEach((el, i) => el.classList.toggle('on', i === active));
+    const mark = () => items.forEach((el, i) => el.classList.toggle('on', i === active));
     input.addEventListener('input', draw);
     input.addEventListener('focus', draw);
     input.addEventListener('blur', () => setTimeout(() => box.classList.add('hidden'), 150));
     box.addEventListener('pointerdown', (e) => e.preventDefault()); // Fokus behalten, damit der Klick ankommt
     input.addEventListener('keydown', (e) => {
-      if (box.classList.contains('hidden') || !hits.length) return;
-      if (e.key === 'ArrowDown') { e.preventDefault(); moved = true; active = (active + 1) % hits.length; mark(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); moved = true; active = (active - 1 + hits.length) % hits.length; mark(); }
-      // Tab übernimmt den markierten Vorschlag und geht ins nächste Feld
-      else if (e.key === 'Tab' && !e.shiftKey && active >= 0) { e.preventDefault(); e.stopImmediatePropagation(); sgTabbed = input.dataset.vh; box.classList.add('hidden'); box.querySelectorAll('.sg-item')[active].click(); }
-      else if (e.key === 'Enter' && moved && active >= 0) { e.preventDefault(); e.stopImmediatePropagation(); box.querySelectorAll('.sg-item')[active].click(); }
-      else if (e.key === 'Escape') { box.classList.add('hidden'); }
+      if (e.key === 'Escape') { box.classList.add('hidden'); return; }
+      if (!items.length) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); box.classList.remove('hidden'); active = (active + 1) % items.length; mark(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); box.classList.remove('hidden'); active = (active - 1 + items.length) % items.length; mark(); }
+      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); e.stopImmediatePropagation(); box.classList.add('hidden'); items[active].click(); }
     });
   }
 }
@@ -2714,10 +2754,9 @@ async function pickCustomer(id) {
   await saveVisit();
   await dropIfUnused('customers', oldC);
   const n = await addDoorsOfPair(visit, P);
-  await renderVisitEdit();
+  await renderVisitEdit(); if (DESK) renderNav(); // Seitenleiste zeigt den Termin mit neuem Kunden / Objekt
   if (n) snack(L(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`, `${n === 1 ? '1 door' : `${n} doors and gates`} added as maintenance. Remove unwanted ones with ×.`));
-  const tabbed = sgTabbed; sgTabbed = null;
-  if (tabbed) focusAfter(tabbed); else document.querySelector('input[data-vh="objekt.name"]')?.focus();
+  document.querySelector('main input[data-suggest]')?.focus();
 }
 
 function refreshPairChip() {
@@ -2782,14 +2821,7 @@ async function saveVisit() {
   for (const p of v.pairs) await stammToProtos({ siteId: p.siteId, customerId: p.customerId });
   showSaved();
 }
-// Vorschlag mit Tab übernommen: nach dem Neuaufbau ins Feld nach diesem springen
-let sgTabbed = null;
-function focusAfter(vh) {
-  const ins = [...document.querySelectorAll('main input.field, main textarea.field')];
-  ins[ins.findIndex(x => x.dataset.vh === vh) + 1]?.focus();
-}
 async function pickSite(siteId) {
-  const tabbed = sgTabbed; sgTabbed = null;
   clearTimeout(visitTimer);
   const st = await db.get('sites', siteId); if (!st) return;
   const c = await db.get('customers', st.customerId) || {};
@@ -2800,9 +2832,9 @@ async function pickSite(siteId) {
   if (oldC !== P.customerId) await dropIfUnused('customers', oldC);
   // Alle bekannten Türen dieses Kunden an dem Objekt kommen als Wartung dazu; nicht gewollte einfach entfernen
   const n = await addDoorsOfPair(visit, P);
-  await renderVisitEdit();
+  await renderVisitEdit(); if (DESK) renderNav(); // Seitenleiste zeigt den Termin mit neuem Kunden / Objekt
   if (n) snack(L(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`, `${n === 1 ? '1 door' : `${n} doors and gates`} added as maintenance. Remove unwanted ones with ×.`));
-  if (tabbed) focusAfter(tabbed);
+  document.querySelector('main input[data-suggest]')?.focus();
 }
 // Tür in den Termin: als Wartung. Eine neue Tür ist nur die Tür mit ihren Grunddaten, ohne Protokoll;
 // Protokolle legt man in der Tür selbst an („＋ Protokoll“, mit beliebigem Datum).
@@ -5434,6 +5466,9 @@ document.addEventListener('click', async (e) => {
       await addGateToVisit(g.id, undefined, p); buzz(); return renderVisitEdit();
     }
     case 'filterPair': { ensurePairs(visit); visit.filter = b.dataset.id; if (b.dataset.id !== 'all') { visit.lastPair = visit.editPair = b.dataset.id; } await saveVisit(); return renderVisit(); }
+    case 'pairEntOpen': await saveVisit(); return (location.hash = b.dataset.href);
+    case 'pairEntDel': return pairEntDel(b.dataset.g);
+    case 'pairEntNew': return pairEntNew(b.dataset.g, b.dataset.q);
     case 'editPairSel': { await saveVisit(); visit.editPair = visit.filter = visit.lastPair = b.dataset.id; await saveVisit(); return renderVisitEdit(); }
     case 'addPair': {
       closeJump();
@@ -5444,7 +5479,7 @@ document.addEventListener('click', async (e) => {
       visit.pairs.push(p); visit.editPair = visit.filter = visit.lastPair = p.id;
       await saveVisit();
       if (!/\/edit$/.test(location.hash)) { location.hash = `#/t/${visit.id}/edit`; return; }
-      await renderVisitEdit(); document.querySelector('input[data-vh="objekt.name"]')?.focus(); return;
+      await renderVisitEdit(); document.querySelector('input[data-suggest="objekt"]')?.focus(); return;
     }
     case 'addNewGateIn': { closeJump(); const p = pairById(visit, b.dataset.pair); visit.lastPair = p.id; await saveVisit(); const r = await addGateToVisit(null, b.dataset.kind || 'tor', p); focusNr = true; return (location.hash = `#/d/${r.id}`); }
     case 'addAllKnown': {

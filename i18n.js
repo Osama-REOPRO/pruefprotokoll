@@ -4,6 +4,12 @@
 // und der Ausdruck (.ppage) wird nie übersetzt: das Papierformular bleibt deutsch.
 
 export const EN = {
+  // Kunde und Objekt im Termin als Karten
+  'Objekt suchen oder neu anlegen: Name, Straße …': 'Search or create a site: name, street …',
+  'Kunde suchen oder neu anlegen': 'Search or create a customer', 'Objekt suchen oder neu anlegen': 'Search or create a site',
+  'PLZ Ort fehlt': 'Postcode and town missing',
+  'Kunde aus dem Termin entfernen': 'Remove customer from the appointment', 'Objekt aus dem Termin entfernen': 'Remove site from the appointment',
+  'Die Türen bleiben im Termin. Nicht gewollte mit × entfernen.': 'The doors stay in the appointment. Remove unwanted ones with ×.',
   // Allgemein / Navigation
   'Prüfprotokolle': 'Inspection reports', 'Neuer Termin': 'New appointment', 'Termine': 'Appointments', 'Termin': 'Appointment',
   'Erledigt': 'Done', 'Einzelne Prüfungen': 'Single inspections', 'Weitermachen': 'Continue', 'Heute': 'Today',
