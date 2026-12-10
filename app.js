@@ -5145,6 +5145,12 @@ function planTap(sx, sy, ptype, dbl = false) {
   if (document.getElementById('pvSrch') && !dbl) return closeSrch();
   if (PS.find && !dbl) return closeFind();
   if (PS.find) closeFind();
+  // Eine Zeichnung angetippt (nicht beim Setzen einer Tür): Zeichenmodus an, Werkzeug „Auswählen“, sie ist gewählt.
+  // Türen gehen vor: deren Punkte und Nummern fangen das Antippen selbst ab.
+  if (!dbl && !PS.armed && !PS.place && MK) {
+    const m = MK.hitAt(sx, sy);
+    if (m) { if (PS.sel) { closeCard(); drawPins(); } mkMode(true); mkSet('tool', 'select'); MK.select(m); return; }
+  }
   if (PS.sel) { PS.sel = null; closeCard(); drawPins(); if (!PS.armed && !dbl) return; }
   if (ptype === 'mouse' && !dbl && !PS.armed) return;
   const touchPlace = ptype !== 'mouse' && !PS.place && !PS.armed;
