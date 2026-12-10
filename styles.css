@@ -308,6 +308,9 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 5px; border: 1px sol
 a.as-a { text-decoration: none; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
 a.list-row.as-a { display: flex; justify-content: space-between; }
 a.big-btn { text-decoration: none; color: inherit; display: flex; align-items: center; justify-content: center; }
+/* Knöpfe, die eine Tür / ein Protokoll öffnen, sind echte Links (Rechtsklick „In neuem Tab öffnen“). Sie sehen aus wie vorher. */
+:where(a.lk) { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; cursor: pointer; touch-action: manipulation; }
+a.row-main.lk { display: block; }
 .guide { max-width: 760px; }
 .gsearch { margin-bottom: 12px; }
 .gres strong { font-weight: 650; }

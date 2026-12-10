@@ -90,6 +90,10 @@ html.desk main.step { max-width: 1100px; }
 .dt .acts { width: 1%; white-space: nowrap; text-align: right; padding: 3px 6px; }
 .dt-click { cursor: pointer; }
 .dt-click:hover td { background: var(--hover); }
+/* Ganze Zeile als Link (app.js linkRows): unsichtbar darüber; Kästchen und Knöpfe der Zeile bleiben obenauf */
+tr.has-lk { position: relative; }
+.row-lk::after { content: ''; position: absolute; inset: 0; }
+tr.has-lk :is(td.cb, td.acts, td.wcb, button, input, select, label, a:not(.row-lk)) { position: relative; z-index: 1; }
 .dt-group td { background: color-mix(in srgb, var(--bg) 70%, var(--card)); font-weight: 600; padding: 5px 10px; }
 .dt-group .link { border: 0; background: none; color: var(--brand); font-weight: 700; padding: 0; }
 .ib { width: 28px; height: 26px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--muted); font-size: .95em; }
