@@ -977,3 +977,15 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .pv:not(.fine) .pv-ovedit { left: 8px; right: 8px; transform: none; width: auto; max-width: none; }
 .pv-ovedit .pv-b { font-size: .85em; padding: 0 12px; }
 .pv:not(.fine) .pv-ovedit .pv-ova input { width: auto; }
+
+/* Tür auf dem Plan suchen (🔍 oben) */
+.pv-b.on { background: #fff; color: #14181e; }
+.pv-srch { z-index: 6; }
+.pv-srch.touch { top: 8px; bottom: auto; max-height: 60%; }
+.pv-srch.fine { top: 12px; right: 16px; width: 360px; max-height: min(460px, calc(100% - 100px)); }
+.pv-srch .pv-find-list.hidden { display: none; }
+.pv-srch .pv-find-row { line-height: 1.35; }
+.pv:has(#pvSrch) .pv-list:not(.fine) { display: none; }
+.pv-pin.flash, .pv-lbl.flash { animation: pvflash .7s ease-out 3; z-index: 3; }
+@keyframes pvflash { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 80%, transparent), 0 1px 4px rgba(0,0,0,.45); } to { box-shadow: 0 0 0 20px color-mix(in srgb, var(--brand) 0%, transparent), 0 1px 4px rgba(0,0,0,.45); } }
+@media (prefers-reduced-motion: reduce) { .pv-pin.flash, .pv-lbl.flash { animation: none; outline: 3px solid var(--brand); outline-offset: 3px; } }
