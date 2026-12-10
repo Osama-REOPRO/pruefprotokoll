@@ -14,7 +14,7 @@ const rot = (vx, vy, a) => [vx * Math.cos(a) - vy * Math.sin(a), vx * Math.sin(a
 // bewegen Ziehen, Zoomen und Drehen nicht den Plan, sondern das, was adjust bewegt (z. B. einen aufgelegten Scan).
 export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, onRot, onChange, onTap, onDbl, tapMode, draw, adjust } = {}) {
   const world = stage.querySelector('.pv-world');
-  let v = { x: 0, y: 0, s: 1, r: r0 }, fitS = 1, raf = 0;
+  let v = { x: 0, y: 0, s: 1, r: r0 }, fitS = 1, raf = 0, focusRaf = 0;
   const box = () => stage.getBoundingClientRect();
   const apply = () => {
     if (raf) return;
@@ -75,6 +75,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   let tapTimer = 0;
   stage.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.pv-ui, .pv-pin, .pv-lbl')) return;
+    cancelAnimationFrame(focusRaf);
     stage.setPointerCapture(e.pointerId);
     if (e.pointerType === 'mouse' && (e.button === 2 || e.altKey)) {
       // Rechte Maustaste (oder Alt) ziehen: um die Mitte drehen
@@ -143,7 +144,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   // Mausrad / Touchpad: zoomen; mit Umschalt drehen
   stage.addEventListener('wheel', (e) => {
     if (e.target.closest('.pv-ui')) return;
-    e.preventDefault();
+    e.preventDefault(); cancelAnimationFrame(focusRaf);
     const [px, py] = local(e), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     if (e.shiftKey) return gRot((d || e.deltaX) * 0.15, px, py);
     gZoom(Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0015)), px, py);
@@ -175,9 +176,22 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
     toScreen: (px, py) => { const [dx, dy] = rot(px * v.s, py * v.s, v.r * DEG); return [v.x + dx, v.y + dy]; },
     toImage: toImg,
     // Einen Bildpunkt in die Mitte holen (z. B. eine Tür zeigen)
-    focus: (px, py, k = 3) => { const b = box(); v.s = clampS(Math.max(v.s, fitS * k)); const [dx, dy] = rot(px * v.s, py * v.s, v.r * DEG); v.x = b.width / 2 - dx; v.y = b.height / 2 - dy; apply(); },
+    // anim: sanft hinfahren (Suche auf dem Plan); Zoom wächst gleichmäßig, die Mitte wandert zum Punkt
+    focus: (px, py, k = 3, anim = false) => {
+      const b = box(), s1 = clampS(Math.max(v.s, fitS * k));
+      const at = (cx, cy, s) => { v.s = s; const [dx, dy] = rot(cx * s, cy * s, v.r * DEG); v.x = b.width / 2 - dx; v.y = b.height / 2 - dy; apply(); };
+      cancelAnimationFrame(focusRaf);
+      if (!anim || matchMedia('(prefers-reduced-motion: reduce)').matches) return at(px, py, s1);
+      const [c0x, c0y] = toImg(b.width / 2, b.height / 2), s0 = v.s, t0 = performance.now(), T = 450;
+      const step = (now) => {
+        const t = Math.min(1, (now - t0) / T), e = 1 - Math.pow(1 - t, 3);
+        at(c0x + (px - c0x) * e, c0y + (py - c0y) * e, s0 * Math.pow(s1 / s0, e));
+        if (t < 1) focusRaf = requestAnimationFrame(step);
+      };
+      focusRaf = requestAnimationFrame(step);
+    },
     refresh: apply,
-    destroy: () => { ro.disconnect(); window.removeEventListener('keydown', keyD); window.removeEventListener('keyup', keyU); },
+    destroy: () => { cancelAnimationFrame(focusRaf); ro.disconnect(); window.removeEventListener('keydown', keyD); window.removeEventListener('keyup', keyU); },
   };
 }
 

@@ -272,6 +272,8 @@ export const EN = {
   'Menü': 'Menu', 'Weitere Knöpfe': 'More buttons', 'Hat diese Tür das nicht? Ausschalten': 'Does this door not have it? Switch off',
   'Wieder einschalten': 'Switch back on', 'an': 'on', 'aus': 'off',
   'Diese Nummer gibt es in diesem Termin mehrmals': 'This number appears more than once in this appointment', 'Suche leeren': 'Clear search',
+  'Tür suchen': 'Find door', 'Tür suchen (Strg + F)': 'Find door (Ctrl + F)', 'Tür suchen: Nr., Standort, Typ …': 'Find door: no., location, type …', 'Suche schließen': 'Close search', 'Strg + F oder /': 'Ctrl + F or /',
+  'auf diesem Plan': 'on this plan', 'nicht auf dem Plan': 'not on the plan',
   'noch keine Aufgaben': 'no tasks yet', '📝 Interne Notiz': '📝 Internal note', 'Interne Notiz': 'Internal note',
   'nur für uns, nicht im Protokoll': 'only for us, not on the report', 'Unterschrift liegt auf Papier vor': 'Signature is on paper',
   'niemand vor Ort': 'nobody on site', 'keine Unterschrift': 'no signature', 'Bearbeiten': 'Edit', 'unterschrieben': 'signed',

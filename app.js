@@ -4475,6 +4475,7 @@ async function renderPlan(sid, fid) {
   const isPdf = !!f.map?.pdfId;
   const ph = f.map && await db.get('photos', isPdf ? f.map.pdfId : f.map.photoId);
   if (ph?.blob && !isPdf) planUrl = URL.createObjectURL(ph.blob);
+  if (planSqSid !== sid) { planSq = ''; planSqSid = sid; }
   planCur = { sid, fid: f.id }; planHashCur = location.hash;
   const rs = planRestore && planRestore.hash === location.hash ? planRestore : null; planRestore = null;
   const fine = FINE.matches;
@@ -4492,6 +4493,7 @@ async function renderPlan(sid, fid) {
     <header class="pv-ui pv-top">
       <button class="pv-b" data-act="menuGo" data-href="${esc(planBack || `#/o/${sid}`)}" aria-label="Zurück" title="Zurück">‹</button>
       <div class="pv-title"><b>${esc(f.name)}</b><span>${esc(sname(st))}</span></div>
+      ${ph ? `<button class="pv-b" data-act="pvSrch" aria-label="Tür suchen" title="${FINE.matches ? 'Tür suchen (Strg + F)' : 'Tür suchen'}">🔍</button>` : ''}
       ${ph ? `<button class="pv-b" data-act="planMenu" data-site="${sid}" data-id="${f.id}" aria-label="Plan ändern" title="Plan ersetzen oder entfernen">⋯</button>` : ''}
       ${xBtn('pv-b')}
     </header>
@@ -4550,7 +4552,7 @@ async function renderPlan(sid, fid) {
   if (rs) { if (rs.sel && PS.gates.some(g => g.id === rs.sel)) setTimeout(() => openCard(rs.sel), 150); return; }
   if (planCtx.gid) {
     const g = PS.gates.find(x => x.id === planCtx.gid);
-    if (g?.pos?.etageId === f.id) { setTimeout(() => { planCtl?.focus(g.pos.x, g.pos.y, 2.5); openCard(g.id); }, 120); }
+    if (g?.pos?.etageId === f.id) { const fl0 = planFlashNext === g.id; planFlashNext = null; setTimeout(() => { planCtl?.focus(g.pos.x, g.pos.y, 2.5, fl0); openCard(g.id); if (fl0) pinFlash(g.id); }, 120); }
     else if (g) { PS.armed = g.id; setPlaceHint(); }
   }
 }
@@ -4612,7 +4614,7 @@ function mkTextOk() {
 function mkMode(onOff) {
   if (!PS || !MK) return;
   PS.draw = onOff; if (!onOff) { MK.deselect(); mkTextClose(); }
-  if (onOff) { PS.place = false; PS.armed = null; if (PS.find) closeFind(); if (PS.sel) { closeCard(); drawPins(); } setPlaceHint(); }
+  if (onOff) { closeSrch(); PS.place = false; PS.armed = null; if (PS.find) closeFind(); if (PS.sel) { closeCard(); drawPins(); } setPlaceHint(); }
   document.querySelector('.pv')?.classList.toggle('drawing', onOff);
   drawMkBar();
   const h = document.getElementById('pvHint');
@@ -4684,6 +4686,7 @@ function ovEditMode(id) {
   const o = PS.ovs.find(x => x.id === id); if (!o) return;
   if (PS.draw) mkMode(false);
   PS.place = false; PS.armed = null; if (PS.find) closeFind(); if (PS.sel) { PS.sel = null; closeCard(); drawPins(); } setPlaceHint();
+  closeSrch();
   PS.ovEdit = { id, orig: { ...o }, move: 'scan', a: 50, pick: null };
   document.querySelector('.pv')?.classList.add('ov-edit');
   drawObar(); drawOvEdit(); drawOv();
@@ -5084,6 +5087,7 @@ async function savePos(g, pos) {
 function planTap(sx, sy, ptype, dbl = false) {
   if (!PS) return;
   if (PS.ovEdit) { if (PS.ovEdit.pick) ovPickTap(sx, sy); return; }
+  if (document.getElementById('pvSrch') && !dbl) return closeSrch();
   if (PS.find && !dbl) return closeFind();
   if (PS.find) closeFind();
   if (PS.sel) { PS.sel = null; closeCard(); drawPins(); if (!PS.armed && !dbl) return; }
@@ -5108,6 +5112,7 @@ function setPlaceHint() {
 }
 // Suchfeld zum Zuordnen: Tür-Nr. / Tor-Nr. eintippen, vorhandene wählen oder neu anlegen
 function openFind(sx, sy) {
+  closeSrch();
   PS.find = true; PS.fq = ''; PS.fAll = false;
   const stage = document.getElementById('pvStage');
   stage.insertAdjacentHTML('beforeend', `<div class="pv-ui pv-find ${FINE.matches ? 'fine' : 'touch'}" id="pvFind">
@@ -5198,6 +5203,61 @@ function openCard(gid) {
     </div></div>`);
 }
 function closeCard() { document.getElementById('pvCard')?.remove(); if (PS) PS.sel = null; }
+// ---------- Tür auf dem Plan suchen (🔍 oben) ----------
+// Gleiche Suche wie in der Türenliste (Nr., Standort, Typ, Hersteller, Etage …), nur über die Türen dieses Objekts.
+// Auswahl: liegt die Tür auf diesem Plan, fährt die Ansicht hin und hebt sie hervor; auf einer anderen Etage erst
+// dorthin wechseln; noch nicht gesetzt: ihre Karte öffnen (dort „Auf dem Plan setzen“). Die Eingabe bleibt beim Wechsel.
+let planSq = '', planSqSid = null, planFlashNext = null;
+const srchPlaced = (g) => !!(g.pos && floorsOf(PS.site).some(f => f.id === g.pos.etageId && f.map));
+function srchHits(q) {
+  if (!q.trim()) return [];
+  const R = { sById: new Map([[PS.sid, PS.site]]), cById: PS.custs || new Map() };
+  return PS.gates.map(g => [g, doorScore(g, q, R)]).filter(([, sc]) => sc > 0).sort((a, b) => b[1] - a[1] || byNr(a[0], b[0])).slice(0, 50).map(([g]) => g);
+}
+function openSrch() {
+  if (!PS || !planCtl) return;
+  if (document.getElementById('pvSrch')) return document.getElementById('pvSrchIn')?.select();
+  if (PS.draw) mkMode(false);
+  if (PS.ovEdit) ovEditEnd(false);
+  if (PS.find) closeFind();
+  PS.armed = null; PS.place = false; setPlaceHint();
+  PS.sIdx = 0;
+  document.getElementById('pvStage').insertAdjacentHTML('beforeend', `<div class="pv-ui pv-find pv-srch ${FINE.matches ? 'fine' : 'touch'}" id="pvSrch" role="search">
+    <div class="pv-find-h"><input class="field" type="search" id="pvSrchIn" value="${esc(planSq)}" placeholder="Tür suchen: Nr., Standort, Typ …" autocomplete="off" enterkeyhint="search" aria-label="Tür suchen"><button class="pv-find-x" data-act="pvSrchX" aria-label="Suche schließen">✕</button></div>
+    <div class="pv-find-list" id="pvSrchList"></div></div>`);
+  document.querySelector('[data-act=pvSrch]')?.classList.add('on');
+  drawSrch();
+  setTimeout(() => { const i = document.getElementById('pvSrchIn'); i?.focus(); i?.select(); }, 30);
+}
+function closeSrch() { document.getElementById('pvSrch')?.remove(); document.querySelector('[data-act=pvSrch]')?.classList.remove('on'); }
+function drawSrch() {
+  const box = document.getElementById('pvSrchList'); if (!box || !PS) return;
+  const q = planSq.trim(), hits = srchHits(q);
+  PS.sHits = hits; PS.sIdx = Math.min(PS.sIdx || 0, Math.max(0, hits.length - 1));
+  if (!q) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const where = (g) => srchPlaced(g) ? (g.pos.etageId === PS.fid ? L('auf diesem Plan', 'on this plan') : `📍 ${floorName(PS.site, g.pos.etageId)}`)
+    : [floorName(PS.site, g.etageId), L('nicht auf dem Plan', 'not on the plan')].filter(Boolean).join(' · ');
+  box.innerHTML = hits.map((g, i) => { const u = gateUnit(g); return `<button class="pv-find-row ${i === PS.sIdx ? 'on' : ''}" data-act="pvSrchPick" data-id="${g.id}"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || '–')}</b> <span class="muted">${esc(u.standort || '')}</span><br><span class="muted small">${esc([u.typ, where(g)].filter(Boolean).join(' · '))}</span></button>`; }).join('')
+    || '<p class="muted small pv-find-empty">Keine Tür und kein Tor passt zur Suche.</p>';
+  box.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+}
+function srchPick(gid) {
+  const g = PS?.gates.find(x => x.id === gid); if (!g) return;
+  closeSrch(); document.activeElement?.blur?.();
+  if (srchPlaced(g) && g.pos.etageId !== PS.fid) {
+    planFlashNext = g.id;
+    return location.replace(`#/plan/${PS.sid}/${g.pos.etageId}/g/${g.id}${planCtx.vid ? `/t/${planCtx.vid}` : ''}`);
+  }
+  if (srchPlaced(g)) { planCtl?.focus(g.pos.x, g.pos.y, 2.5, true); openCard(g.id); return pinFlash(g.id); }
+  openCard(g.id);
+}
+// Gefundene Tür kurz pulsieren lassen
+function pinFlash(gid) {
+  const els = document.querySelectorAll(`#pvPins [data-gid="${gid}"]`);
+  els.forEach(el => { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); });
+  setTimeout(() => document.querySelectorAll(`#pvPins .flash[data-gid="${gid}"]`).forEach(el => el.classList.remove('flash')), 2600);
+}
 // Markierung ziehen: Maus sofort, Finger nach langem Drücken.
 // Am Punkt zieht man nur die Tür, an der Nummer nur die Nummer; beide liegen unabhängig voneinander.
 function pinPointers(box) {
@@ -5453,7 +5513,7 @@ async function planMenu(sid, fid, confirm = false, ovDel = null) {
   sheet.classList.add('show');
 }
 function planKeys() {
-  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Doppelklick auf Nummer', 'Seite der Tür öffnen'], ['Umschalt + Doppelklick', 'weiter weg'],
+  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Doppelklick auf Nummer', 'Seite der Tür öffnen'], ['Umschalt + Doppelklick', 'weiter weg'], ['Strg + F oder /', 'Tür suchen'],
     ['✏️ Zeichnen: Ziehen', 'zeichnen'], ['✏️ Zeichnen: Leertaste oder mittlere Maustaste + Ziehen', 'Plan verschieben'], ['Strg + Z', 'letzte Zeichnung rückgängig'], ['Entf', 'ausgewählte Zeichnung löschen'], ['Esc', 'Zeichnen beenden'],
     ['🗂 Scan ausrichten: Ziehen', 'Scan verschieben'], ['🗂 Scan ausrichten: Mausrad', 'Größe des Scans'], ['🗂 Scan ausrichten: Umschalt + Rad', 'Scan drehen']];
   const sheet = document.getElementById('sheet');
@@ -5466,8 +5526,17 @@ window.addEventListener('keydown', (e) => {
   // Zeichnen: Strg + Z (Mac: ⌘ Z) nimmt den letzten Strich zurück
   if (planCur && PS?.draw && MK?.selected && (e.key === 'Delete' || e.key === 'Backspace') && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); return MK.remove(); } // i18n-ok (Tastennamen)
   if (planCur && PS?.draw && MK && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); return MK.undo(); }
+  // Strg + F (Mac: ⌘ F) oder /: Tür auf dem Plan suchen
+  if (planCur && PS && planCtl && !e.altKey && ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' || e.key === '/' && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !document.getElementById('sheet').classList.contains('show')) { e.preventDefault(); return openSrch(); }
   if (!planCur || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target;
+  if (t.id === 'pvSrchIn' && PS) {
+    const n = PS.sHits?.length || 0;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); PS.sIdx = (PS.sIdx + (e.key === 'ArrowDown' ? 1 : -1) + n) % Math.max(n, 1); return drawSrch(); }
+    if (e.key === 'Enter') { e.preventDefault(); const g = PS.sHits?.[PS.sIdx || 0]; return g && srchPick(g.id); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return closeSrch(); }
+    return;
+  }
   if (t.id === 'pvFindIn' && PS) {
     const n = PS.fItems?.length || 0;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); PS.fIdx = (PS.fIdx + (e.key === 'ArrowDown' ? 1 : -1) + n) % Math.max(n, 1); return drawFind(); }
@@ -5479,7 +5548,8 @@ window.addEventListener('keydown', (e) => {
   if (document.getElementById('sheet').classList.contains('show')) return;
   // Nur Esc: Suche, Auswahl oder Platzieren abbrechen (keine weiteren Tastenkürzel)
   if (e.key !== 'Escape') return;
-  if (PS?.find) closeFind();
+  if (document.getElementById('pvSrch')) closeSrch();
+  else if (PS?.find) closeFind();
   else if (PS?.draw && MK?.selected) MK.deselect();
   else if (PS?.draw) mkMode(false);
   else if (PS?.sel) { closeCard(); drawPins(); }
@@ -5612,6 +5682,9 @@ document.addEventListener('click', async (e) => {
     case 'planGo': closeJump(); return location.hash.startsWith('#/plan/') ? location.replace(`#/plan/${b.dataset.site}/${b.dataset.id}${planSuffix()}`) : (location.hash = `#/plan/${b.dataset.site}/${b.dataset.id}`);
     case 'pvPlace': if (!PS) return; PS.place = !PS.place; PS.armed = null; if (!PS.place && PS.find) closeFind(); return setPlaceHint();
     case 'pvFindX': return closeFind();
+    case 'pvSrch': return document.getElementById('pvSrch') ? closeSrch() : openSrch();
+    case 'pvSrchX': return closeSrch();
+    case 'pvSrchPick': return srchPick(b.dataset.id);
     case 'pvFltAdd': PS.pfAdd = PS.pfAdd == null ? '' : null; drawList(); layoutPins(); if (PS.pfAdd != null) document.querySelector('#pvList [data-pvfk]')?.focus(); return;
     case 'pvFltDel': { const fs = pfList(); fs.splice(fs.findIndex(f => f.k === b.dataset.k), 1); drawList(); return layoutPins(); }
     case 'pvListT': settings.set('planList', !settings.get('planList', FINE.matches)); drawList(); return layoutPins();
@@ -5939,6 +6012,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'kpSearch') return drawKp(t.value);
   if (t.id === 'mgSearch') return drawMg(t.value);
   if (t.id === 'pvFindIn' && PS) { PS.fq = t.value; PS.fIdx = 0; return drawFind(); }
+  if (t.id === 'pvSrchIn' && PS) { planSq = t.value; PS.sIdx = 0; return drawSrch(); }
   if (t.dataset.inote) return saveINote(t.dataset.inote, t.value);
   if (t.dataset.filenote) return saveFileNote(t.dataset.filenote, t.value);
   if (t.dataset.flname) { const [sid, fid] = t.dataset.flname.split(':'), val = t.value; flChain = flChain.then(async () => { const st = await db.get('sites', sid); const f = st?.etagen?.find(x => x.id === fid); if (f && val.trim()) { f.name = val.trim(); await db.put('sites', st); } }); return; }
