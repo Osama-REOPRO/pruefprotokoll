@@ -4480,7 +4480,7 @@ async function renderPlan(sid, fid) {
       ${ctrls}
       <p class="pv-ui pv-placehint hidden" id="pvPlaceHint"></p>
       <div class="pv-ui pv-list" id="pvList"></div>
-      <p class="pv-ui pv-hint" id="pvHint">${fine ? 'Doppelklick: Tür oder Tor setzen · Ziehen: verschieben · Mausrad: zoomen · Umschalt + Rad oder rechte Maustaste: drehen' : 'Ein Finger: verschieben<br>Zwei Finger: zoomen und drehen<br>📍 tippen, um Türen zu setzen'}</p>`
+      <p class="pv-ui pv-hint" id="pvHint">${fine ? 'Doppelklick: Tür oder Tor setzen · Ziehen: verschieben · Mausrad: zoomen · Umschalt + Rad oder rechte Maustaste: drehen · Nummer ziehen: woanders hinlegen' : 'Ein Finger: verschieben<br>Zwei Finger: zoomen und drehen<br>Nummer lange drücken: woanders hinlegen<br>📍 tippen, um Türen zu setzen'}</p>`
     : `<div class="pv-empty"><p>${L(`Für <b>${esc(f.name)}</b> gibt es noch keinen Plan.`, `There is no plan for <b>${esc(f.name)}</b> yet.`)}</p><p class="muted small">Ein Foto, Bild oder eine PDF des Grundrisses wählen. Bei einer PDF mit mehreren Seiten lässt sich jede Seite einer Etage zuordnen, und sie bleibt bei jedem Zoom scharf. Der Plan bleibt auf diesem Gerät und wird mit Terminen mitgeschickt.</p>
       <div class="pv-src">${FINE.matches ? planUpBtn(sid, f.id, '🖼 Bild oder PDF für den Plan wählen', 'big-btn primary') : planSources(sid, f.id)}${pdfPickBtns(st, f.id)}</div></div>`}
   </div>`;
@@ -4490,7 +4490,7 @@ async function renderPlan(sid, fid) {
   planCtl = mountPlan(stage, document.getElementById('pvImg'), {
     w: f.map.w, h: f.map.h, rot: +settings.get('planRot:' + f.id, 0) || 0,
     initView: rs?.view,
-    pad: FINE.matches ? 84 : 50,
+    pad: FINE.matches ? 28 : 18,
     onRot: (r) => settings.set('planRot:' + f.id, Math.round(r * 10) / 10),
     onTap: (x, y, t) => planTap(x, y, t),
     onDbl: (x, y) => planTap(x, y, 'mouse', true),
@@ -4597,8 +4597,8 @@ function pinStatus(g) {
   return it.todos.length && it.todos.every(t => t.done) ? 'fertig' : 'offen';
 }
 const PIN_ST = { offen: 'offen', fertig: 'erledigt', nie: '' };
-// Markierung: kleiner Punkt am Ort (Tür rund, Tor eckig, Farbe = Status). Der Name steht außerhalb
-// des Plans am Rand, eine Linie führt vom Punkt zum Namen. So bleibt der Plan frei.
+// Markierung: kleiner Punkt am Ort (Tür rund, Tor eckig, Farbe = Status) und die Nummer gleich daneben.
+// Die Nummer lässt sich wegziehen (Maus sofort, Finger nach langem Drücken); die Lage bleibt je Tür gespeichert.
 function drawPins() {
   const box = document.getElementById('pvPins'); if (!box || !PS) return;
   const hl = planCtx.vid;
@@ -4675,75 +4675,51 @@ function layoutPins() {
     el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     if (g) pt[g.id] = [x, y];
   });
-  // Rahmen des (gedrehten) Bildes auf dem Schirm; die Namen stehen außen herum, notfalls am Bildschirmrand
-  const cs = [[0, 0], [PS.w, 0], [0, PS.h], [PS.w, PS.h]].map(([a, b]) => planCtl.toScreen(a, b));
+  // Nummern stehen neben ihrem Punkt. Wer eine Nummer verschoben hat, dem bleibt sie dort (gate.pos.lx/ly =
+  // Abstand zum Punkt in Bildpixeln, dreht und zoomt also mit dem Plan). Ohne eigene Lage: rechts, links, oben
+  // oder unten neben dem Punkt, wo gerade Platz ist. Eine kurze Linie nur, wenn die Nummer etwas weiter weg liegt.
   const lbls = [...box.querySelectorAll('.pv-lbl')];
-  const LW = Math.max(40, ...lbls.map(l => l._w || 0)), LH = Math.max(22, ...lbls.map(l => l._h || 0)), G = 14;
-  // unten liegen am PC Werkzeugleiste und Hinweis: dort keine Namen
-  const sb = box.getBoundingClientRect();
-  const ui = [...document.querySelectorAll('.pv-tools, #pvHint:not(.gone)')].map(e => e.getBoundingClientRect()).filter(r => r.height && r.top > sb.top + H / 2);
-  const botR = ui.length ? Math.max(0, sb.bottom - Math.min(...ui.map(r => r.top)) + 4) : 0, fabR = FINE.matches ? 0 : 240;
-  const BB = { l: Math.min(...cs.map(c => c[0])), r: Math.max(...cs.map(c => c[0])), t: Math.min(...cs.map(c => c[1])), b: Math.max(...cs.map(c => c[1])) };
-  const F = {
-    l: Math.max(Math.min(...cs.map(c => c[0])), LW + G + 6), r: Math.min(Math.max(...cs.map(c => c[0])), W - LW - G - 6),
-    t: Math.max(Math.min(...cs.map(c => c[1])), LH + G + 6), b: Math.min(Math.max(...cs.map(c => c[1])), H - LH - G - 6 - botR),
-  };
-  const sides = { l: [], r: [], t: [], b: [] };
-  const lst = document.getElementById('pvList'), lr = lst && !lst.classList.contains('hidden') && FINE.matches ? lst.getBoundingClientRect() : null;
-  const R = { l: [lr ? lr.bottom - sb.top + 6 : 6, H - 6 - botR], r: [6, H - 6 - Math.max(botR, fabR)], t: [6, W - 6], b: [6, W - 6 - (FINE.matches ? 0 : 80)] };
-  // Platz je Seite: so viele Namen, wie nebeneinander passen
-  const cap = { l: (R.l[1] - R.l[0]) / (LH + 4), r: (R.r[1] - R.r[0]) / (LH + 4), t: (R.t[1] - R.t[0]) / (LW * .8 + 4), b: (R.b[1] - R.b[0]) / (LW * .8 + 4) };
+  const M = 4, NEAR = 9, taken = Object.values(pt).map(([x, y]) => ({ l: x - 6, r: x + 6, t: y - 6, b: y + 6 }));
+  const hit = (r) => taken.some(o => r.l < o.r + 2 && r.r > o.l - 2 && r.t < o.b + 2 && r.b > o.t - 2);
+  const rect = (cx, cy, w, h) => ({ l: cx - w / 2, r: cx + w / 2, t: cy - h / 2, b: cy + h / 2 });
+  const clampC = (c, w, h) => [Math.max(w / 2 + M, Math.min(W - w / 2 - M, c[0])), Math.max(h / 2 + M, Math.min(H - h / 2 - M, c[1]))];
+  const lines = {};
+  box.querySelectorAll('#pvLines line').forEach(l => { lines[l.dataset.gid] = l; l.style.display = 'none'; });
   const items = [];
   for (const el of lbls) {
     const q = pt[el.dataset.gid];
     if (!q || q[0] < 0 || q[1] < 0 || q[0] > W || q[1] > H) { el.style.display = 'none'; continue; }
     el.style.display = '';
-    const d = { l: q[0] - F.l, r: F.r - q[0], t: q[1] - F.t, b: F.b - q[1] };
-    // Seiten, an denen außerhalb des Bildes kein Platz ist, nur notfalls nehmen
-    if (BB.l < F.l - 1) d.l += 1e4; if (BB.r > F.r + 1) d.r += 1e4; if (BB.t < F.t - 1) d.t += 1e4; if (BB.b > F.b + 1) d.b += 1e4;
-    const order = Object.keys(d).sort((a, b) => d[a] - d[b]);
-    items.push({ el, q, w: el._w || LW, h: el._h || LH, order, pref: d[order[1]] - d[order[0]] });
+    const g = PS.gates.find(x => x.id === el.dataset.gid);
+    items.push({ el, q, g, w: el._w || 40, h: el._h || 24, own: g?.pos && Number.isFinite(g.pos.lx) && Number.isFinite(g.pos.ly) });
   }
-  // Wer eine Seite klar bevorzugt, bekommt sie zuerst; ist eine Seite voll, geht es zur nächstbesten
-  items.sort((a, b) => b.pref - a.pref);
-  for (const a of items) { const s = a.order.find(k => sides[k].length < Math.floor(cap[k])) || a.order[0]; sides[s].push(a); }
-  // Auf jeder Seite der Reihe nach anordnen: Gruppen, die sich überdecken, mittig um ihre Punkte legen
-  const spread = (arr, size, lo, hi) => {
-    arr.sort((a, b) => a.c - b.c);
-    const cl = [];
-    for (const a of arr) {
-      cl.push({ items: [a], len: a[size], want: a.c - a[size] / 2 });
-      for (;;) {
-        const k = cl.length; if (k < 2) break;
-        const A = cl[k - 2], B = cl[k - 1];
-        const aStart = Math.max(lo, A.want / A.items.length);
-        if (aStart + A.len + 4 <= Math.max(lo, B.want / B.items.length)) break;
-        // zusammenlegen: Mitte der Gruppe = Mittel der Wunschlagen
-        const all = [...A.items, ...B.items]; let off = 0, sum = 0;
-        for (const it of all) { sum += it.c - off - it[size] / 2; off += it[size] + 4; }
-        cl.splice(k - 2, 2, { items: all, len: off - 4, want: sum });
-      }
+  // Zuerst die selbst gelegten Nummern (die stehen fest), dann die übrigen um sie herum
+  items.sort((a, b) => (b.own ? 1 : 0) - (a.own ? 1 : 0));
+  for (const a of items) {
+    const { q, w, h } = a; let c;
+    if (a.own) {
+      const s = planCtl.toScreen(a.g.pos.x + a.g.pos.lx, a.g.pos.y + a.g.pos.ly);
+      let dx = s[0] - q[0], dy = s[1] - q[1];
+      // Weit herausgezoomt rückt die Nummer an den Punkt heran, deckt ihn aber nicht zu
+      const len = Math.hypot(dx, dy), need = len ? Math.min(Math.abs(dx) > 1e-6 ? (w / 2) / Math.abs(dx / len) : 1e9, Math.abs(dy) > 1e-6 ? (h / 2) / Math.abs(dy / len) : 1e9) + 5 : 0;
+      if (!len) { dx = w / 2 + 5; dy = 0; } else if (len < need) { dx *= need / len; dy *= need / len; }
+      c = clampC([q[0] + dx, q[1] + dy], w, h);
+    } else {
+      const cand = [[NEAR + w / 2, 0], [-NEAR - w / 2, 0], [0, -NEAR - h / 2], [0, NEAR + h / 2],
+        [NEAR + w / 2, -NEAR - h / 2 + 4], [-NEAR - w / 2, -NEAR - h / 2 + 4], [NEAR + w / 2, NEAR + h / 2 - 4], [-NEAR - w / 2, NEAR + h / 2 - 4]]
+        .map(([dx, dy]) => clampC([q[0] + dx, q[1] + dy], w, h));
+      c = cand.find(k => !hit(rect(k[0], k[1], w, h))) || cand[0];
     }
-    let pos = lo;
-    for (const c of cl) { let st = Math.max(pos, c.want / c.items.length); c.st = st; pos = st + c.len + 4; }
-    let end = hi;
-    for (let i = cl.length - 1; i >= 0; i--) { const c = cl[i]; c.st = Math.max(lo, Math.min(c.st, end - c.len)); end = c.st - 4; }
-    for (const c of cl) { let p = c.st; for (const it of c.items) { it.c = p + it[size] / 2; p += it[size] + 4; } }
-  };
-  for (const a of [...sides.l, ...sides.r]) a.c = a.q[1];
-  for (const a of [...sides.t, ...sides.b]) a.c = a.q[0];
-  spread(sides.l, 'h', ...R.l); spread(sides.r, 'h', ...R.r); spread(sides.t, 'w', ...R.t); spread(sides.b, 'w', ...R.b);
-  const lines = {};
-  box.querySelectorAll('#pvLines line').forEach(l => { lines[l.dataset.gid] = l; l.style.display = 'none'; });
-  const place = (a, x, y, ax, ay) => {
-    a.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    const ln = lines[a.el.dataset.gid]; if (!ln) return;
-    ln.style.display = ''; ln.setAttribute('x1', a.q[0]); ln.setAttribute('y1', a.q[1]); ln.setAttribute('x2', ax); ln.setAttribute('y2', ay);
-  };
-  for (const a of sides.l) { const x = F.l - G - a.w; place(a, x, a.c - a.h / 2, x + a.w, a.c); }
-  for (const a of sides.r) { const x = F.r + G; place(a, x, a.c - a.h / 2, x, a.c); }
-  for (const a of sides.t) { const y = F.t - G - a.h; place(a, a.c - a.w / 2, y, a.c, y + a.h); }
-  for (const a of sides.b) { const y = F.b + G; place(a, a.c - a.w / 2, y, a.c, y); }
+    const r = rect(c[0], c[1], w, h); taken.push(r);
+    a.el._c = c;
+    a.el.style.transform = `translate(${Math.round(r.l)}px, ${Math.round(r.t)}px)`;
+    // Linie vom Punkt zum nächsten Rand der Nummer, nur wenn dazwischen Platz ist
+    const ex = Math.max(r.l, Math.min(r.r, q[0])), ey = Math.max(r.t, Math.min(r.b, q[1]));
+    const ln = lines[a.el.dataset.gid];
+    if (ln && Math.hypot(ex - q[0], ey - q[1]) > 14) {
+      ln.style.display = ''; ln.setAttribute('x1', q[0]); ln.setAttribute('y1', q[1]); ln.setAttribute('x2', ex); ln.setAttribute('y2', ey);
+    }
+  }
   if (PS.find && PS.temp) { const [x, y] = planCtl.toScreen(PS.temp.x, PS.temp.y); posFind(x, y); }
 }
 function posFind(x, y) {
@@ -4876,20 +4852,23 @@ function openCard(gid) {
       ${planCtx.vid && !it ? `<button class="pv-cb primary" data-act="pvAddToVisit" data-id="${gid}">＋ Zum Termin</button>` : ''}
       <button class="pv-cb" data-act="menuGo" data-href="#/d/${gid}">🚪 ${L(`${esc(u.noun)} öffnen`, `Open ${esc(lc(u.noun))}`)}</button>
       ${FINE.matches ? '' : `<button class="pv-cb" data-act="pvMove" data-id="${gid}">↔ Verschieben</button>`}
+      ${Number.isFinite(g.pos?.lx) ? `<button class="pv-cb" data-act="pvLblReset" data-id="${gid}" title="Nummer wieder direkt neben den Punkt setzen">↺ Nummer an den Punkt</button>` : ''}
       <button class="pv-cb" data-act="pvUnpin" data-id="${gid}" title="Vom Plan entfernen ( Entf )">✕ Vom Plan entfernen</button>
     </div></div>`);
 }
 function closeCard() { document.getElementById('pvCard')?.remove(); if (PS) PS.sel = null; }
-// Markierung ziehen: Maus sofort, Finger nach langem Drücken
+// Markierung ziehen: Maus sofort, Finger nach langem Drücken.
+// Am Punkt zieht man die Tür (die Nummer kommt mit), an der Nummer nur die Nummer.
 function pinPointers(box) {
   let d = null;
   box.addEventListener('pointerdown', (e) => {
     const el = e.target.closest('.pv-pin[data-gid], .pv-lbl[data-gid]'); if (!el) return;
+    if (e.pointerType === 'mouse' && e.button) return;
     e.stopPropagation(); el.setPointerCapture(e.pointerId);
-    d = { el, gid: el.dataset.gid, x: e.clientX, y: e.clientY, drag: false, mouse: e.pointerType === 'mouse' };
-    // Abstand Zeiger ↔ Spitze merken, damit die Markierung beim Ziehen nicht springt
+    d = { el, gid: el.dataset.gid, x: e.clientX, y: e.clientY, drag: false, mouse: e.pointerType === 'mouse', lbl: el.classList.contains('pv-lbl') };
+    // Abstand Zeiger ↔ Spitze (bzw. Mitte der Nummer) merken, damit beim Ziehen nichts springt
     const g0 = PS.gates.find(q => q.id === d.gid), st0 = document.getElementById('pvStage').getBoundingClientRect();
-    if (g0?.pos) { const [tx, ty] = planCtl.toScreen(g0.pos.x, g0.pos.y); d.ox = e.clientX - st0.left - tx; d.oy = e.clientY - st0.top - ty; }
+    if (g0?.pos) { const [tx, ty] = d.lbl && el._c ? el._c : planCtl.toScreen(g0.pos.x, g0.pos.y); d.ox = e.clientX - st0.left - tx; d.oy = e.clientY - st0.top - ty; }
     if (!d.mouse) d.timer = setTimeout(() => { if (d) { d.drag = true; el.classList.add('drag'); buzz(); } }, 380);
   });
   box.addEventListener('pointermove', (e) => {
@@ -4899,8 +4878,10 @@ function pinPointers(box) {
     if (!d.drag) { if (dist > 10) clearTimeout(d.timer); return; }
     const st = document.getElementById('pvStage').getBoundingClientRect();
     const [x, y] = planCtl.toImage(e.clientX - st.left - (d.ox || 0), e.clientY - st.top - (d.oy || 0));
-    const g = PS.gates.find(q => q.id === d.gid); if (!g) return;
-    g.pos = { ...g.pos, x: Math.max(0, Math.min(PS.w, x)), y: Math.max(0, Math.min(PS.h, y)) }; layoutPins();
+    const g = PS.gates.find(q => q.id === d.gid); if (!g?.pos) return;
+    if (d.lbl) g.pos = { ...g.pos, lx: Math.round((x - g.pos.x) * 10) / 10, ly: Math.round((y - g.pos.y) * 10) / 10 };
+    else g.pos = { ...g.pos, x: Math.max(0, Math.min(PS.w, x)), y: Math.max(0, Math.min(PS.h, y)) };
+    layoutPins();
   });
   const end = (e) => {
     if (!d) return; clearTimeout(d.timer);
@@ -5114,7 +5095,7 @@ async function planMenu(sid, fid, confirm = false) {
   sheet.classList.add('show');
 }
 function planKeys() {
-  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Umschalt + Doppelklick', 'weiter weg']];
+  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Umschalt + Doppelklick', 'weiter weg']];
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner keys"><div class="sheet-grab"></div><h2 class="sheet-h">Plan: Maus</h2>
     <table class="keys-t">${K.map(([k, d]) => `<tr><td>${esc(k)}</td><td>${esc(d)}</td></tr>`).join('')}</table>
@@ -5276,6 +5257,7 @@ document.addEventListener('click', async (e) => {
     case 'pvCardX': closeCard(); return drawPins();
     case 'pvOpenItem': { const i = await db.get('inspections', b.dataset.id); return i && openItem(i); }
     case 'pvAddToVisit': return planAddToVisit(b.dataset.id);
+    case 'pvLblReset': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g?.pos) return; const { lx, ly, ...p } = g.pos; await savePos(g, p); return openCard(g.id); }
     case 'pvMove': PS.armed = b.dataset.id; closeCard(); drawPins(); return setPlaceHint();
     case 'pvUnpin': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g) return; await savePos(g, null); closeCard(); drawPins(); return snack(L(`${gateUnit(g).noun} ${gateUnit(g).nr || ''} vom Plan genommen.`, `${T(gateUnit(g).noun)} ${gateUnit(g).nr || ''} removed from the plan.`)); }
     case 'planOpenVisit': return planFromVisit();
