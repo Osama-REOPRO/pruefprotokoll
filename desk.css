@@ -475,3 +475,15 @@ html.desk .dt :is(tr.st-fertig, tr.st-maengel) .vt-cb { height: 22px; min-height
 .xi-grid thead th:not(.rn) { min-width: 130px; }
 .xi-prev td.xi-note { min-width: 220px; font-size: .9em; }
 .xi-bar .xi-seg { align-items: center; }
+/* Termin: Aufgaben einer Tür als eingerückte Unterzeilen, Häkchen in der ✓-Spalte */
+html.desk .vt-gcb { flex-direction: row; gap: 4px; }
+html.desk .vt-gcb small { font-size: 11px; }
+html.desk .vt-gcb.ready .vt-cb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--attn) 22%, transparent); }
+.dt tr.vsub td { padding-top: 2px; padding-bottom: 2px; border-top: 0; }
+.dt tr.vsub .vt-tree-t { display: flex; align-items: center; gap: 6px; padding-left: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt tr.vsub .vt-tree-t::before { content: ""; flex: none; width: 10px; height: 14px; margin-top: -10px; border-left: 2px solid var(--line); border-bottom: 2px solid var(--line); }
+.dt tr.vsub .vt-txt { flex: 0 1 auto; padding: 0; overflow: hidden; text-overflow: ellipsis; }
+html.desk .dt tr.vsub .vt-cb { flex-basis: 18px; width: 18px; height: 18px; min-height: 18px; font-size: .75em; border-radius: 5px; }
+.dt tr.vsub .pill { flex: none; }
+html.desk .dt tr.vsub .vt-fold { font-size: 12px; }
+.dt tr:has(+ tr.vsub) td, .dt tr.vsub:not(.last) td { border-bottom-color: transparent; }
