@@ -4,6 +4,16 @@
 // und der Ausdruck (.ppage) wird nie übersetzt: das Papierformular bleibt deutsch.
 
 export const EN = {
+  // Zeichnen auf dem Plan
+  'Auf dem Plan zeichnen: Zeichen, Pfeile, Freihand': 'Draw on the plan: symbols, arrows, freehand', '✏️ Zeichnen': '✏️ Draw', 'Auf dem Plan zeichnen': 'Draw on the plan',
+  'Zeichnung konnte nicht gespeichert werden.': 'Could not save the drawing.',
+  'Freihand': 'Freehand', 'Pfeil': 'Arrow', 'Kreuz': 'Cross', 'Kreis': 'Circle', 'Haken': 'Tick', 'Warnzeichen': 'Warning sign',
+  'Rot': 'Red', 'Blau': 'Blue', 'Grün': 'Green', 'Pink': 'Pink', 'Schwarz': 'Black', 'Dünn': 'Thin', 'Mittel': 'Medium', 'Dick': 'Thick',
+  'Radierer: über eine Zeichnung wischen': 'Eraser: swipe over a drawing', 'Radierer': 'Eraser',
+  'Ziehen: zeichnen · Mausrad: zoomen · Leertaste oder mittlere Maustaste + Ziehen: verschieben': 'Drag: draw · Mouse wheel: zoom · Space or middle mouse button + drag: move',
+  'Ein Finger: zeichnen': 'One finger: draw', 'Zwei Finger: verschieben, zoomen und drehen': 'Two fingers: move, zoom and rotate',
+  '✏️ Zeichnen: Ziehen': '✏️ Draw: drag', 'zeichnen': 'draw', '✏️ Zeichnen: Leertaste oder mittlere Maustaste + Ziehen': '✏️ Draw: Space or middle mouse button + drag',
+  'Strg + Z': 'Ctrl + Z', 'letzte Zeichnung rückgängig': 'undo last drawing', 'Esc': 'Esc', 'Zeichnen beenden': 'Stop drawing',
   // Kunde und Objekt im Termin als Karten
   'Objekt suchen oder neu anlegen: Name, Straße …': 'Search or create a site: name, street …',
   'Kunde suchen oder neu anlegen': 'Search or create a customer', 'Objekt suchen oder neu anlegen': 'Search or create a site',

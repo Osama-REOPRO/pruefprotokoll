@@ -7,6 +7,8 @@
   --amber: #c2410c; --amber-bg: #ffedd5; --attn: #ea580c;
   --quiet: #9aa1ab; --quiet-bg: #f1f3f6; --info-bg: #eef1f5; --info-line: #cfd5de; --error: #c81e1e;
   --tap: 56px; --radius: 14px; --fs: 17px;
+  /* Stiftfarben zum Zeichnen auf dem Plan (vom Nutzer gewählt, keine Farbsprache der Oberfläche; Plan ist immer hell) */
+  --mk-red: #e11d1d; --mk-blue: #1d4ed8; --mk-green: #15803d; --mk-pink: #db2777; --mk-black: #111111;
   color-scheme: light;
 }
 /* Sonne: maximaler Kontrast für direktes Sonnenlicht */
@@ -900,3 +902,26 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .file-row.file-missing .file-open, .file-row.file-missing .file-dl { color: var(--muted); pointer-events: none; font-weight: 400; }
 .file-row.file-missing { background: var(--na-bg); }
 .attn-t { color: var(--amber); }
+
+/* Zeichnen auf dem Plan */
+.pv-mk { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
+.mk { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.mk-red { stroke: var(--mk-red); } .mk-blue { stroke: var(--mk-blue); } .mk-green { stroke: var(--mk-green); } .mk-pink { stroke: var(--mk-pink); } .mk-black { stroke: var(--mk-black); }
+.mk-bg-red { background: var(--mk-red); } .mk-bg-blue { background: var(--mk-blue); } .mk-bg-green { background: var(--mk-green); } .mk-bg-pink { background: var(--mk-pink); } .mk-bg-black { background: var(--mk-black); }
+.pv.drawing .pv-stage { cursor: crosshair; }
+.pv.drawing .pv-stage.dragging, .pv.drawing .pv-stage.panning { cursor: grabbing; }
+.pv.drawing .pv-pins * { pointer-events: none !important; }
+.pv.drawing .pv-fab, .pv.drawing .pv-tools, .pv.drawing .pv-list, .pv.drawing .pv-placehint { display: none; }
+.pv-draw { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 12px); transform: translateX(-50%); z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px;
+  width: max-content; max-width: calc(100% - 16px); padding: 6px; border-radius: 14px; background: rgba(20,24,30,.92); box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+.pv-dr { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; justify-content: center; }
+.pv-draw .pv-b { height: 42px; min-width: 42px; padding: 0 6px; background: none; display: inline-flex; align-items: center; justify-content: center; }
+.pv-draw .pv-b.on { background: #fff; color: #14181e; }
+.pv-draw .pv-b:disabled { opacity: .35; cursor: default; }
+.mk-ic { width: 26px; height: 26px; display: block; }
+.pv-draw .pv-b.on .mk-ic, .mk-ic { filter: drop-shadow(0 0 1px #fff); }
+.mk-ink { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); padding: 0; margin: 0 2px; cursor: pointer; }
+.mk-ink.on { border-color: #fff; box-shadow: 0 0 0 2px #fff; }
+.mk-w i { display: block; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255,255,255,.7); }
+.pv-draw .mk-done { background: var(--brand); color: var(--brand-ink); margin-left: 4px; }
+.pv-draw .mk-done:hover { background: var(--brand); filter: brightness(1.1); }

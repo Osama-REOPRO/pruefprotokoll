@@ -8,7 +8,9 @@
 const DEG = Math.PI / 180;
 const rot = (vx, vy, a) => [vx * Math.cos(a) - vy * Math.sin(a), vx * Math.sin(a) + vy * Math.cos(a)];
 
-export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, onRot, onChange, onTap, onDbl, tapMode } = {}) {
+// draw (Zeichnen auf dem Plan): { on(), start(sx, sy), move(sx, sy), end(), cancel() }. Ist on() wahr, zeichnet ein Finger
+// bzw. die linke Maustaste; zwei Finger, Mausrad, mittlere Maustaste oder Leertaste + Ziehen bewegen weiter den Plan.
+export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, onRot, onChange, onTap, onDbl, tapMode, draw } = {}) {
   const world = stage.querySelector('.pv-world');
   let v = { x: 0, y: 0, s: 1, r: r0 }, fitS = 1, raf = 0;
   const box = () => stage.getBoundingClientRect();
@@ -49,7 +51,12 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
 
   // ----- Zeiger: Maus, Stift, Finger -----
   const pts = new Map();
-  let prev = null, lastTap = 0, rDrag = null, tap0 = null;
+  let prev = null, lastTap = 0, rDrag = null, tap0 = null, drawId = null, panId = null, space = false;
+  const drawing = () => !!draw?.on();
+  // Leertaste gedrückt halten: im Zeichenmodus mit der Maus verschieben
+  const keyD = (e) => { if (e.key === ' ' && drawing() && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { space = true; e.preventDefault(); stage.classList.add('panning'); } };
+  const keyU = (e) => { if (e.key === ' ') { space = false; stage.classList.remove('panning'); } };
+  window.addEventListener('keydown', keyD); window.addEventListener('keyup', keyU);
   const local = (e) => { const b = box(); return [e.clientX - b.left, e.clientY - b.top]; };
   const snapshot = () => {
     const p = [...pts.values()];
@@ -67,8 +74,15 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
       rDrag = { id: e.pointerId, a: Math.atan2(py - cy, px - cx) };
       stage.classList.add('rotating'); return;
     }
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
     pts.set(e.pointerId, local(e));
+    if (drawing()) {
+      if (e.pointerType === 'mouse' && (e.button === 1 || space)) panId = e.pointerId;
+      else if (pts.size === 1) { drawId = e.pointerId; tap0 = null; prev = null; draw.start(...local(e)); return; }
+      // Zweiter Finger: doch kein Strich, sondern verschieben / zoomen / drehen
+      if (drawId != null) { draw.cancel(); drawId = null; }
+      tap0 = null; prev = pts.size <= 2 ? snapshot() : prev; stage.classList.add('dragging'); return;
+    }
     tap0 = pts.size === 1 ? { p: local(e), t: Date.now() } : null;
     prev = pts.size <= 2 ? snapshot() : prev;
     stage.classList.add('dragging');
@@ -80,6 +94,9 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
     }
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, local(e));
+    if (drawId === e.pointerId) return draw.move(...local(e));
+    // Zeichenmodus: ein einzelner Finger (nach dem Zoomen) verschiebt nicht
+    if (drawing() && pts.size === 1 && e.pointerId !== panId) { prev = snapshot(); return; }
     if (pts.size > 2) return;
     const cur = snapshot();
     if (prev && cur.d && prev.d) {
@@ -92,12 +109,15 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   const up = (e) => {
     if (rDrag && rDrag.id === e.pointerId) { rDrag = null; stage.classList.remove('rotating'); return; }
     if (!pts.has(e.pointerId)) return;
+    if (drawId === e.pointerId) { drawId = null; draw.end(); }
+    if (panId === e.pointerId) panId = null;
     pts.delete(e.pointerId);
     prev = pts.size ? snapshot() : null;
     if (!pts.size) stage.classList.remove('dragging');
   };
   stage.addEventListener('pointerup', (e) => {
     // Doppeltippen (Finger): hineinzoomen
+    if (drawing() || drawId === e.pointerId) return up(e);
     const [ux, uy] = local(e);
     const isTap = pts.size === 1 && tap0 && Date.now() - tap0.t < 450 && Math.hypot(ux - tap0.p[0], uy - tap0.p[1]) < (e.pointerType === 'mouse' ? 5 : 12);
     up(e);
@@ -110,7 +130,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   });
   stage.addEventListener('pointercancel', up);
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
-  stage.addEventListener('dblclick', (e) => { clearTimeout(tapTimer); if (e.target.closest('.pv-ui, .pv-pin, .pv-lbl')) return; const [px, py] = local(e); if (onDbl && !e.shiftKey) return onDbl(px, py); zoomAt(e.shiftKey ? 0.5 : 2, px, py); });
+  stage.addEventListener('dblclick', (e) => { clearTimeout(tapTimer); if (drawing() || e.target.closest('.pv-ui, .pv-pin, .pv-lbl')) return; const [px, py] = local(e); if (onDbl && !e.shiftKey) return onDbl(px, py); zoomAt(e.shiftKey ? 0.5 : 2, px, py); });
   // Doppelklick: mit onDbl (Etagenplan: Tür setzen) dorthin, sonst näher; Umschalt + Doppelklick: weiter weg
   // Mausrad / Touchpad: zoomen; mit Umschalt drehen
   stage.addEventListener('wheel', (e) => {
@@ -149,7 +169,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
     // Einen Bildpunkt in die Mitte holen (z. B. eine Tür zeigen)
     focus: (px, py, k = 3) => { const b = box(); v.s = clampS(Math.max(v.s, fitS * k)); const [dx, dy] = rot(px * v.s, py * v.s, v.r * DEG); v.x = b.width / 2 - dx; v.y = b.height / 2 - dy; apply(); },
     refresh: apply,
-    destroy: () => ro.disconnect(),
+    destroy: () => { ro.disconnect(); window.removeEventListener('keydown', keyD); window.removeEventListener('keyup', keyU); },
   };
 }
 

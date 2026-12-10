@@ -7,6 +7,7 @@ import { LANG, setLang, startI18n, L, lc, cnt, tr as T } from './i18n.js';
 import { exportVisit, sendFile, importFile, fileName } from './sync.js';
 import { exportAll, backupFileName, isBackup, previewRestore, restoreAll } from './backup.js';
 import { mountPlan, preparePlanImage } from './plan.js';
+import { mountMarkup, moveMarks, markSvg, INKS, WIDTHS } from './markup.js';
 import { PDF_U, isPdfFile, openPdf, closePdf, pageSize, renderThumb, guessFloor, mountPdfLayer } from './pdfplan.js';
 import { liveFiles, fmtSize, viewable, fileIcon } from './files.js';
 import { readXlsx } from './xlsx.js';
@@ -4423,11 +4424,11 @@ async function flUpdate(siteId, fn) {
 
 // ---------- Etagenplan ansehen ----------
 // Bild liegt im Speicher "photos" ({ planSite, planEtage }), die Etage zeigt mit etage.map = { photoId, w, h } darauf.
-let planCtl = null, planUrl = null, planCur = null, planPdf = null;
+let planCtl = null, planUrl = null, planCur = null, planPdf = null, MK = null;
 const FINE = matchMedia('(hover: hover) and (pointer: fine)');
 // Zurück vom Protokoll / von der Tür zum Plan: Ausschnitt, Drehung und gewählte Tür wie vorher
 let planMem = null, planRestore = null, planHashCur = '', protoFrom = '';
-function planClose() { if (planCtl && PS) planMem = { hash: planHashCur, view: planCtl.view, sel: PS.sel, back: planBack }; planCtl?.destroy(); planCtl = null; planPdf?.destroy(); planPdf = null; planCur = null; PS = null; if (planUrl) { URL.revokeObjectURL(planUrl); planUrl = null; } document.documentElement.classList.remove('pv-open'); }
+function planClose() { MK = null; if (planCtl && PS) planMem = { hash: planHashCur, view: planCtl.view, sel: PS.sel, back: planBack }; planCtl?.destroy(); planCtl = null; planPdf?.destroy(); planPdf = null; planCur = null; PS = null; if (planUrl) { URL.revokeObjectURL(planUrl); planUrl = null; } document.documentElement.classList.remove('pv-open'); }
 // cam: direkt die Kamera öffnen (Handy / Tablet)
 const planUpBtn = (sid, fid, label, cls = 'chip', cam = false) => `<label class="${cls} plan-up">${label}<input type="file" accept="${cam ? 'image/*' : 'image/*,application/pdf,.pdf'}" ${cam ? 'capture="environment"' : ''} data-planup="${sid}:${fid}" hidden></label>`;
 // PDFs, die in diesem Objekt schon als Plan dienen (jede nur einmal gespeichert)
@@ -4465,8 +4466,10 @@ async function renderPlan(sid, fid) {
       <span class="pv-sep"></span>
       <button class="pv-b" data-act="pvRot" data-d="-15" title="Nach links drehen">⟲</button><span class="pv-val" id="pvR">0°</span><button class="pv-b" data-act="pvRot" data-d="15" title="Nach rechts drehen">⟳</button>
       <span class="pv-sep"></span>
-      <button class="pv-b wide" data-act="pvNorth" title="Drehung auf 0°">⬆ Gerade</button><button class="pv-b wide" data-act="pvFit" title="Ganzen Plan zeigen">⤢ Ganz</button><button class="pv-b" data-act="pvKeys" title="Maus-Hilfe">?</button></div>`
-    : `<div class="pv-ui pv-fab"><button class="pv-round place" data-act="pvPlace" aria-label="Türen platzieren">📍</button><button class="pv-round" data-act="pvNorth" aria-label="Drehung auf 0°"><span class="pv-compass" id="pvC">⬆</span></button><button class="pv-round" data-act="pvFit" aria-label="Ganzen Plan zeigen">⤢</button></div>`;
+      <button class="pv-b wide" data-act="pvNorth" title="Drehung auf 0°">⬆ Gerade</button><button class="pv-b wide" data-act="pvFit" title="Ganzen Plan zeigen">⤢ Ganz</button>
+      <span class="pv-sep"></span>
+      <button class="pv-b wide" data-act="mkOn" title="Auf dem Plan zeichnen: Zeichen, Pfeile, Freihand">✏️ Zeichnen</button><button class="pv-b" data-act="pvKeys" title="Maus-Hilfe">?</button></div>`
+    : `<div class="pv-ui pv-fab"><button class="pv-round place" data-act="pvPlace" aria-label="Türen platzieren">📍</button><button class="pv-round" data-act="pvNorth" aria-label="Drehung auf 0°"><span class="pv-compass" id="pvC">⬆</span></button><button class="pv-round" data-act="pvFit" aria-label="Ganzen Plan zeigen">⤢</button><button class="pv-round" data-act="mkOn" aria-label="Auf dem Plan zeichnen">✏️</button></div>`;
   $app.innerHTML = `<div class="pv ${fine ? 'fine' : 'touch'}">
     <header class="pv-ui pv-top">
       <button class="pv-b" data-act="menuGo" data-href="${esc(planBack || `#/o/${sid}`)}" aria-label="Zurück" title="Zurück">‹</button>
@@ -4479,6 +4482,7 @@ async function renderPlan(sid, fid) {
     ${ph ? `<div class="pv-stage" id="pvStage"><div class="pv-world">${isPdf ? `<canvas id="pvImg" class="pv-pdf" style="width:${f.map.w}px;height:${f.map.h}px" aria-label="${L('Plan', 'Plan')} ${esc(f.name)}"></canvas>` : `<img id="pvImg" src="${planUrl}" width="${f.map.w}" height="${f.map.h}" alt="${L('Plan', 'Plan')} ${esc(f.name)}" draggable="false">`}</div><div class="pv-pins" id="pvPins"></div></div>
       ${ctrls}
       <p class="pv-ui pv-placehint hidden" id="pvPlaceHint"></p>
+      <div class="pv-ui pv-draw hidden" id="pvDraw"></div>
       <div class="pv-ui pv-list" id="pvList"></div>
       <p class="pv-ui pv-hint" id="pvHint">${fine ? 'Doppelklick: Tür oder Tor setzen · Ziehen: verschieben · Mausrad: zoomen · Umschalt + Rad oder rechte Maustaste: drehen · Nummer ziehen: woanders hinlegen' : 'Ein Finger: verschieben<br>Zwei Finger: zoomen und drehen<br>Nummer lange drücken: woanders hinlegen<br>📍 tippen, um Türen zu setzen'}</p>`
     : `<div class="pv-empty"><p>${L(`Für <b>${esc(f.name)}</b> gibt es noch keinen Plan.`, `There is no plan for <b>${esc(f.name)}</b> yet.`)}</p><p class="muted small">Ein Foto, Bild oder eine PDF des Grundrisses wählen. Bei einer PDF mit mehreren Seiten lässt sich jede Seite einer Etage zuordnen, und sie bleibt bei jedem Zoom scharf. Der Plan bleibt auf diesem Gerät und wird mit Terminen mitgeschickt.</p>
@@ -4495,6 +4499,7 @@ async function renderPlan(sid, fid) {
     onTap: (x, y, t) => planTap(x, y, t),
     onDbl: (x, y) => planTap(x, y, 'mouse', true),
     tapMode: () => !!(PS && (PS.place || PS.armed || PS.find)),
+    draw: { on: () => !!PS?.draw, start: (x, y) => MK?.start(x, y), move: (x, y) => MK?.move(x, y), end: () => MK?.end(), cancel: () => MK?.cancel() },
     onChange: (v, fitS) => {
       layoutPins(); planPdf?.changed();
       if (zEl) zEl.textContent = `${Math.round(v.s / fitS * 100)} %`;
@@ -4503,6 +4508,8 @@ async function renderPlan(sid, fid) {
     },
   });
   setTimeout(() => { document.getElementById('pvHint')?.classList.add('gone'); layoutPins(); }, 4000);
+  { const ctl = planCtl; MK = mountMarkup(stage.querySelector('.pv-world'), { w: f.map.w, h: f.map.h, marks: f.map.marks || [], ctl: () => ctl, onSave: (m) => mkSave(sid, f.id, m), onChange: drawMkBar });
+    Object.assign(MK.st, settings.get('mkSt', {})); }
   if (isPdf) {
     const ctl = planCtl;
     openPdf(ph.id, ph.blob).then(doc => {
@@ -4524,6 +4531,49 @@ async function renderPlan(sid, fid) {
     else if (g) { PS.armed = g.id; setPlaceHint(); }
   }
 }
+
+// ---------- Zeichnen auf dem Plan (markup.js) ----------
+// ✏️ schaltet den Zeichenmodus ein. Dann zeichnet ein Finger / die linke Maustaste; Türen lassen sich nicht antippen.
+// Zeichnungen gehören zur Etage (etage.map.marks) und werden sofort gespeichert.
+function mkSave(sid, fid, marks) {
+  flChain = flChain.then(async () => {
+    const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f?.map) return;
+    if (marks.length) f.map.marks = marks; else delete f.map.marks;
+    await db.put('sites', st);
+  }).catch(() => snack('Zeichnung konnte nicht gespeichert werden.'));
+}
+const MK_TOOLS = [['pen', 'Freihand'], ['arrow', 'Pfeil'], ['x', 'Kreuz'], ['o', 'Kreis'], ['ok', 'Haken'], ['warn', 'Warnzeichen']];
+const MK_INK = { red: 'Rot', blue: 'Blau', green: 'Grün', pink: 'Pink', black: 'Schwarz' };
+const MK_W = ['Dünn', 'Mittel', 'Dick'];
+const MK_IC = { pen: { p: [3, 17, 7, 8, 11, 15, 15, 6, 21, 12] }, arrow: { s: 8, p: [4, 20, 20, 4] }, x: { s: 15, x: 12, y: 12 }, o: { s: 17, x: 12, y: 12 }, ok: { s: 18, x: 12, y: 12 }, warn: { s: 16, x: 12, y: 13 } };
+const mkIcon = (t, c) => `<svg class="mk-ic" viewBox="0 0 24 24" aria-hidden="true">${markSvg({ t, c, w: 2.6, ...MK_IC[t] })}</svg>`;
+function drawMkBar() {
+  const el = document.getElementById('pvDraw'); if (!el || !PS || !MK) return;
+  el.classList.toggle('hidden', !PS.draw);
+  if (!PS.draw) return;
+  const s = MK.st, on = (x) => x ? ' on' : '';
+  el.innerHTML = `<div class="pv-dr">${MK_TOOLS.map(([t, n]) => `<button type="button" class="pv-b mk-t${on(s.tool === t)}" data-act="mkTool" data-t="${t}" title="${n}" aria-label="${n}" aria-pressed="${s.tool === t}">${mkIcon(t, s.ink)}</button>`).join('')}
+      <button type="button" class="pv-b mk-t${on(s.tool === 'erase')}" data-act="mkTool" data-t="erase" title="Radierer: über eine Zeichnung wischen" aria-label="Radierer" aria-pressed="${s.tool === 'erase'}">🧽</button></div>
+    <div class="pv-dr">${INKS.map(c => `<button type="button" class="mk-ink mk-bg-${c}${on(s.ink === c)}" data-act="mkInk" data-c="${c}" title="${MK_INK[c]}" aria-label="${MK_INK[c]}" aria-pressed="${s.ink === c}"></button>`).join('')}
+      <span class="pv-sep"></span>
+      ${WIDTHS.map((w, i) => `<button type="button" class="pv-b mk-w${on(s.wi === i)}" data-act="mkW" data-i="${i}" title="${MK_W[i]}" aria-label="${MK_W[i]}" aria-pressed="${s.wi === i}"><i class="mk-bg-${s.ink}" style="width:${w * 1.6 + 3}px;height:${w * 1.6 + 3}px"></i></button>`).join('')}
+      <span class="pv-sep"></span>
+      <button type="button" class="pv-b" data-act="mkUndo" title="Rückgängig" aria-label="Rückgängig" ${MK.canUndo ? '' : 'disabled'}>↶</button>
+      <button type="button" class="pv-b wide mk-done" data-act="mkOff">Fertig</button></div>`;
+}
+function mkMode(onOff) {
+  if (!PS || !MK) return;
+  PS.draw = onOff;
+  if (onOff) { PS.place = false; PS.armed = null; if (PS.find) closeFind(); if (PS.sel) { closeCard(); drawPins(); } setPlaceHint(); }
+  document.querySelector('.pv')?.classList.toggle('drawing', onOff);
+  drawMkBar();
+  const h = document.getElementById('pvHint');
+  if (h && onOff) {
+    h.innerHTML = FINE.matches ? 'Ziehen: zeichnen · Mausrad: zoomen · Leertaste oder mittlere Maustaste + Ziehen: verschieben' : 'Ein Finger: zeichnen<br>Zwei Finger: verschieben, zoomen und drehen';
+    h.classList.remove('gone'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.add('gone'), 3500);
+  }
+}
+function mkSet(k, v) { if (!MK) return; MK.st[k] = v; if (k === 'ink' && MK.st.tool === 'erase') MK.st.tool = 'pen'; settings.set('mkSt', { ...MK.st }); drawMkBar(); }
 
 // ---------- Türen und Tore auf dem Plan ----------
 // gate.pos = { etageId, x, y } in Bildpixeln. Markierungen liegen über dem Bild und bleiben beim Zoomen und Drehen
@@ -4988,9 +5038,13 @@ async function planGc(st, ids) { for (const id of ids) if (id && !planUses(st, i
 async function planSetMap(sid, fid, map) {
   await flChain; await ckChain;
   const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f) return;
-  const old = f.map; f.map = map; await db.put('sites', st);
+  const old = f.map;
+  const same = old?.pdfId && old.pdfId === map.pdfId && old.page === map.page;
+  // Zeichnungen wandern mit wie die Türen
+  if (old?.marks?.length) { const oc = old.crop || { x: 0, y: 0 }, nc = map.crop || { x: 0, y: 0 }, kx = map.w / old.w, ky = map.h / old.h;
+    map.marks = same ? moveMarks(old.marks, (x, y) => [x + (oc.x - nc.x) * PDF_U, y + (oc.y - nc.y) * PDF_U]) : moveMarks(old.marks, (x, y) => [x * kx, y * ky], Math.sqrt(kx * ky)); }
+  f.map = map; await db.put('sites', st);
   if (!old) return settings.set('planRot:' + fid, 0);
-  const same = old.pdfId && old.pdfId === map.pdfId && old.page === map.page;
   if (!same) settings.set('planRot:' + fid, 0);
   const oc = old.crop || { x: 0, y: 0 }, nc = map.crop || { x: 0, y: 0 };
   for (const g of (await db.all('gates')).filter(g => g.siteId === sid && g.pos?.etageId === fid)) {
@@ -5132,7 +5186,8 @@ async function planMenu(sid, fid, confirm = false) {
   sheet.classList.add('show');
 }
 function planKeys() {
-  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Umschalt + Doppelklick', 'weiter weg']];
+  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Umschalt + Doppelklick', 'weiter weg'],
+    ['✏️ Zeichnen: Ziehen', 'zeichnen'], ['✏️ Zeichnen: Leertaste oder mittlere Maustaste + Ziehen', 'Plan verschieben'], ['Strg + Z', 'letzte Zeichnung rückgängig'], ['Esc', 'Zeichnen beenden']];
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner keys"><div class="sheet-grab"></div><h2 class="sheet-h">Plan: Maus</h2>
     <table class="keys-t">${K.map(([k, d]) => `<tr><td>${esc(k)}</td><td>${esc(d)}</td></tr>`).join('')}</table>
@@ -5140,6 +5195,8 @@ function planKeys() {
   sheet.classList.add('show');
 }
 window.addEventListener('keydown', (e) => {
+  // Zeichnen: Strg + Z (Mac: ⌘ Z) nimmt den letzten Strich zurück
+  if (planCur && PS?.draw && MK && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); return MK.undo(); }
   if (!planCur || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target;
   if (t.id === 'pvFindIn' && PS) {
@@ -5154,6 +5211,7 @@ window.addEventListener('keydown', (e) => {
   // Nur Esc: Suche, Auswahl oder Platzieren abbrechen (keine weiteren Tastenkürzel)
   if (e.key !== 'Escape') return;
   if (PS?.find) closeFind();
+  else if (PS?.draw) mkMode(false);
   else if (PS?.sel) { closeCard(); drawPins(); }
   else if (PS?.armed || PS?.place) { PS.armed = null; PS.place = false; setPlaceHint(); }
   else return;
@@ -5315,6 +5373,12 @@ document.addEventListener('click', async (e) => {
     case 'pvRot': return planCtl?.rotate(+b.dataset.d);
     case 'pvNorth': return planCtl?.setRot(0);
     case 'pvFit': return planCtl?.fit();
+    case 'mkOn': return mkMode(!PS?.draw);
+    case 'mkOff': return mkMode(false);
+    case 'mkTool': return mkSet('tool', b.dataset.t);
+    case 'mkInk': return mkSet('ink', b.dataset.c);
+    case 'mkW': return mkSet('wi', +b.dataset.i);
+    case 'mkUndo': return MK?.undo();
     case 'pvKeys': return planKeys();
     case 'learnPick': return learnPick(b);
     case 'grpOpen': openGrps.add(`${insp.id}:${b.dataset.g}`); return renderStepKeepScroll();
