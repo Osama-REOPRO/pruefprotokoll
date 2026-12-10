@@ -1,6 +1,6 @@
 import { TEMPLATE_TORE } from './template-tore.js';
 import { TEMPLATE_TUER } from './template-tuer.js';
-import { db, uid, requestPersistence } from './db.js';
+import { db, uid, requestPersistence, onOtherTabChange } from './db.js';
 import { printTore } from './print-tore.js';
 import { printTuer } from './print-tuer.js';
 import { LANG, setLang, startI18n, L, lc, cnt, tr as T } from './i18n.js';
@@ -216,7 +216,7 @@ function checkBtn(i = step) {
 // ---------- Speichern ----------
 let saveTimer = null;
 function saveNow() {
-  clearTimeout(saveTimer);
+  clearTimeout(saveTimer); saveTimer = null;
   insp.lastStep = step;
   const p = db.put('inspections', insp);
   p.then(() => showSaved());
@@ -318,7 +318,7 @@ function spySet(cur) {
 }
 
 // ---------- Routing ----------
-let lastHash = '', prevHash = '', listBack = '';
+let lastHash = '', prevHash = '', listBack = '', routing = 0;
 // Zuletzt besuchte Seite außerhalb eines Protokolls (z. B. die Türseite): dorthin nach dem Löschen
 let lastOutside = '';
 const backOf = { o: '#/o', k: '#/k' };
@@ -367,7 +367,8 @@ let guideReturn = null, pendingY = null;
 const isGuide = (h) => /^#\/handbuch/.test(h || '');
 async function route() {
   if (isGuide(location.hash) && !isGuide(lastHash)) guideReturn = { hash: lastHash || '#/', y: window.scrollY };
-  await routeInner();
+  routing++;
+  try { await routeInner(); } finally { routing--; }
   if (DESK) await renderNav();
   if (pendingY != null) { const y = pendingY; pendingY = null; requestAnimationFrame(() => window.scrollTo(0, y)); }
 }
@@ -389,7 +390,8 @@ async function routeInner() {
   if (parts[0] === 'plan' && parts[1]) {
     if (insp) await leaveInsp();
     insp = null; tpl = null; visit = null; curDoor = null; doorScope = null;
-    const ret = planMem && planMem.hash === location.hash && trailBackStep;
+    const ret = planMem && planMem.hash === location.hash && (trailBackStep || planReload);
+    planReload = false;
     planBack = trailPrev() || `#/o/${parts[1]}`;
     planRestore = ret ? planMem : null;
     // Zusatz im Pfad: /g/<Tür> (diese Tür zeigen) und /t/<Termin> (Aufgaben dieses Termins auf dem Plan)
@@ -455,6 +457,8 @@ async function routeInner() {
     return renderDoors();
   }
   if (parts[0] === 'p' && parts[1]) {
+    // Link aus einem Termin (z. B. in einem neuen Tab geöffnet): #/p/<Protokoll>/<Schritt>/t/<Termin>
+    if (parts[3] === 't' && parts[4]) { setCtx(parts[1], parts[4]); history.replaceState(null, '', `#/p/${parts[1]}/${parts[2]}`); lastHash = location.hash; if (trail.length) trail[trail.length - 1].h = lastHash; parts.length = 3; }
     protoFrom = trailPrev();
     { const m = (protoFrom || '').match(/^#\/t\/([^/]+)/) || (protoFrom || '').match(/^#\/plan\/.*\/t\/([^/]+)/); if (m) setCtx(parts[1], m[1]); }
     if (!insp || insp.id !== parts[1]) {
@@ -498,6 +502,57 @@ async function routeInner() {
   }
 }
 window.addEventListener('hashchange', route);
+
+// ---------- Türen in neuem Tab ----------
+// Jede Zeile, die eine Tür, ein Protokoll, einen Termin, Kunden oder ein Objekt öffnet, ist ein echter Link:
+// Rechtsklick „Link in neuem Tab öffnen“, Mittelklick und Strg/⌘-Klick gehen wie auf jeder Webseite.
+// Tabellenzeilen am PC bekommen dafür einen unsichtbaren Link über die ganze Zeile (desk.css .row-lk).
+const ROW_HREF = { openDoor: (id) => `#/d/${id}`, open: (id) => `#/p/${id}`, openVisit: (id) => `#/t/${id}` };
+const rowHref = (el) => el.dataset.link || (el.dataset.act === 'menuGo' ? el.dataset.href : ROW_HREF[el.dataset.act]?.(el.dataset.id)) || '';
+function linkRows() {
+  $app.querySelectorAll('tr.dt-click:not(.has-lk)').forEach(tr => {
+    const h = rowHref(tr), td = [...tr.cells].find(c => !c.matches('.cb, .acts, .wcb'));
+    if (!h || !td) return;
+    tr.classList.add('has-lk');
+    td.insertAdjacentHTML('afterbegin', `<a class="row-lk" href="${esc(h)}" tabindex="-1" aria-hidden="true"></a>`);
+  });
+}
+new MutationObserver(linkRows).observe($app, { childList: true, subtree: true });
+// Strg/⌘/Umschalt-Klick auf einen Link: das macht der Browser (neuer Tab / neues Fenster), diese Seite bleibt, wo sie ist
+addEventListener('click', (e) => { if ((e.ctrlKey || e.metaKey || e.shiftKey || e.button > 0) && e.target.closest?.('a[href^="#/"]')) e.stopPropagation(); }, true);
+// Auf dem Plan öffnet eine Tür am PC immer in einem neuen Tab: der Plan bleibt, wie er ist (Handy/Tablet: im selben Fenster)
+function openDoorFromPlan(gid) { if (DESK) window.open(`${location.pathname}${location.search}#/d/${gid}`, '_blank'); else location.hash = `#/d/${gid}`; }
+// Eine Tür im Termin öffnet die heutige Wartung (wie rowOpen), sonst die Tür. Der Termin steht im Link, damit ein neuer Tab ihn kennt.
+const vRowHref = (r, v = visit) => { const p = r.wartung && r.proto; return p && v && dateKey(p.datum) === dateKey(v.datum || todayDE()) ? `#/p/${p.id}/${p.lastStep > 0 ? p.lastStep : 1}/t/${v.id}` : `#/d/${r.id}`; };
+
+// ---------- Mehrere Tabs nebeneinander ----------
+// Ändert ein anderer Tab etwas, lädt dieser Tab seine Ansicht neu aus der Datenbank, damit er keinen alten Stand
+// zeigt oder zurückschreibt. Wer hier gerade tippt oder ein Fenster offen hat, wird nicht gestört: dann erst danach.
+let otherChanged = false, otherT = 0;
+const otherSoon = () => { if (otherChanged) { clearTimeout(otherT); otherT = setTimeout(otherRefresh, 250); } };
+onOtherTabChange(() => { otherChanged = true; otherSoon(); });
+const busyHere = () => !!(document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]')
+  || document.getElementById('sheet')?.classList.contains('show') || document.querySelector('.tb-over[open], details.col-pick[open], #gzoom.show')
+  || document.body.classList.contains('col-resizing') || PS?.draw);
+async function otherRefresh() {
+  if (!otherChanged) return;
+  if (routing) return void (otherT = setTimeout(otherRefresh, 250));
+  if (!document.hidden && document.hasFocus() && busyHere()) return; // weiter, sobald man das Feld verlässt oder den Tab wechselt
+  if (/^#\/(handbuch|druck)|\/import$/.test(location.hash)) return; // nichts aus der Datenbank zu zeigen
+  otherChanged = false;
+  if (saveTimer && insp) await saveNow();
+  if (visitTimer && visit) await saveVisit();
+  await flushReg();
+  const y = scrollY;
+  insp = null; tpl = null; // Protokoll neu laden, nicht den alten Stand speichern
+  if (planCtl && PS) { planClose(); planReload = true; }
+  await route();
+  window.scrollTo(0, y);
+}
+document.addEventListener('focusout', () => setTimeout(otherSoon, 0));
+document.addEventListener('visibilitychange', otherSoon);
+addEventListener('blur', otherSoon);
+addEventListener('focus', otherSoon);
 const go = (s) => { location.hash = `#/p/${insp.id}/${s}`; };
 // Nächster / voriger Abschnitt, ausgeschaltete Abschnitte werden übersprungen
 // Zurück / Weiter zeigen auch ausgeschaltete Abschnitte (klein, mit Schalter), damit man sie wieder einschalten kann;
@@ -613,9 +668,9 @@ async function renderHome() {
       ${all.length ? searchBox('homeSearch', homeQuery, 'Tür suchen: Tür-Nr., Standort, Objekt …') : ''}
       ${sr ? `<section class="card"><h2>Treffer <span class="muted small">${sr.hits.length}</span></h2>${sr.hits.map(i => {
         const u = unitOf(i), v = sr.vOf(i), [cls, label] = itemState(i);
-        return `<div class="row-wrap"><button class="list-row" data-act="open" data-id="${i.id}"><span><strong>${u.nr ? `<span class="nr-tag">${esc(u.nr)}</span> ` : ''}${esc(u.standort || `${u.noun} ohne Standort`)}</strong><br>
+        return `<div class="row-wrap"><a class="list-row as-a lk" href="#/p/${i.id}" data-act="open" data-id="${i.id}"><span><strong>${u.nr ? `<span class="nr-tag">${esc(u.nr)}</span> ` : ''}${esc(u.standort || `${u.noun} ohne Standort`)}</strong><br>
           <span class="muted small">${esc(u.noun)} · ${esc(inspTitle(i))}${v ? ` · Termin ${esc(v.datum || '')}` : i.datum ? ' · ' + esc(i.datum) : ''}</span></span>
-          <span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : cls === 'arbeit' ? 'attn' : ''}">${esc(label)}</span></button></div>`;
+          <span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : cls === 'arbeit' ? 'attn' : ''}">${esc(label)}</span></a></div>`;
       }).join('') || '<p class="muted">Nichts gefunden.</p>'}</section>` : ''}
       ${sr ? '' : `<button class="big-btn primary" data-act="newVisit">＋ Neuer Termin</button>
       <div class="nav3"><a class="big-btn as-a" href="#/k">👤 Kunden</a><a class="big-btn as-a" href="#/o">🏢 Objekte</a><a class="big-btn as-a" href="#/tueren">🚪 Türen</a></div>
@@ -1016,7 +1071,7 @@ async function checkDupes() {
   if (twin) {
     const tu = gateUnit(twin);
     box.innerHTML = `<div class="dup-box"><p><b>⚠ ${L(`${esc(u.nrLabel)} ${esc(u.nr)} gibt es in diesem Termin schon`, `${esc(T(u.nrLabel))} ${esc(u.nr)} already exists in this appointment`)}</b> (${esc(tu.standort || L(`${tu.noun} ohne Standort`, `${T(tu.noun)} without location`))}). ${L(`Jede ${esc(u.noun)} sollte nur einmal im Termin stehen.`, `Each ${esc(lc(u.noun))} should be in the appointment only once.`)}</p>
-      <div class="dup-acts"><button class="dup-b" data-act="openDoor" data-id="${twin.id}">${L(`Zur vorhandenen ${esc(u.noun)}`, `To the existing ${esc(lc(u.noun))}`)} ›</button><button class="dup-b danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}">Diese hier löschen</button></div></div>`;
+      <div class="dup-acts"><a class="dup-b lk" href="#/d/${twin.id}" data-act="openDoor" data-id="${twin.id}">${L(`Zur vorhandenen ${esc(u.noun)}`, `To the existing ${esc(lc(u.noun))}`)} ›</a><button class="dup-b danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}">Diese hier löschen</button></div></div>`;
     markNrField('twin');
     return;
   }
@@ -2275,7 +2330,7 @@ async function mgGo() {
 // ⋯-Menü: Aktionen direkt dort, wo Termin, Kunde, Objekt oder Tür/Tor angezeigt wird
 async function openMenu(forWhat, id) {
   const del = (kind, kid, label) => `<button class="big-btn danger-row" data-act="askDel" data-kind="${kind}" data-id="${kid}">🗑 ${esc(label)}</button>`;
-  const go = (href, label) => `<button class="big-btn" data-act="menuGo" data-href="${href}">${label}</button>`;
+  const go = (href, label) => `<a class="big-btn lk" href="${href}" data-act="menuGo" data-href="${href}">${label}</a>`;
   const btn = (act, kid, label) => `<button class="big-btn" data-act="${act}" data-id="${kid}">${label}</button>`;
   let title = '', rows = [];
   if (forWhat === 'visit' || forWhat === 'kunde' || forWhat === 'objekt') {
@@ -2463,10 +2518,10 @@ function vDoorRow(r, dup = false, pin = false) {
   const [cls] = rowState(r), u = unitOf(r), w = r.wartung, [pc, pl] = protoLabel(r.proto);
   const pins = (r.gate.todos || []).filter(t => !t.done);
   return `<div class="vt-item vt-card st-${cls}"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
-    <button class="gate-row vt-main st-${cls}" data-act="rowOpen" data-id="${r.id}">
+    <a class="gate-row vt-main lk st-${cls}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}">
     <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b>${u.nr ? `<span class="vt-nr">${L(`${esc(u.nrLabel)} ${esc(u.nr)}`, `${esc(T(u.nrLabel))} ${esc(u.nr)}`)}</span>` : ''}<br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>
     ${w ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="${L(`Neuestes Protokoll ${u.noun === 'Tor' ? 'dieses Tors' : 'dieser ' + esc(u.noun)}`, `Latest report of this ${esc(lc(u.noun))}`)}">${esc(pl)}</span></span>` : ''}</span>
-    ${dup ? dupPill : ''}</button>
+    ${dup ? dupPill : ''}</a>
     ${w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`)) : '<span class="vt-cb none"></span>'}
     ${pin ? pinBtnRow(r.id) : ''}<button class="dup-btn" data-act="menu" data-for="vdoor" data-id="${r.id}" aria-label="Mehr zu ${esc(u.noun)}">⋯</button></div>
     ${r.others.map(todoLine).join('')}${pins.map(t => pinLine(r.id, t)).join('')}</div>`;
@@ -2628,7 +2683,7 @@ async function renderVisitEdit() {
         ${items.map(r => {
           const t = unitOf(r), [, pl] = protoLabel(r.proto);
           const what = uniq(r.todos.map(x => TYPEN[x.typ])).join(', ');
-          return `<div class="list-row static"><button class="row-main" data-act="openDoor" data-id="${r.id}"><span><b>${esc(t.standort || `${t.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(t.noun)}</span> ${esc(unitSub(t) || 'Daten eintragen ›')}</span><br><span class="muted small">${L(`${esc(what)} · Protokoll: ${esc(pl)}`, `${esc(what.split(', ').map(x => T(x)).join(', '))} · Report: ${esc(T(pl))}`)}</span></span></button>
+          return `<div class="list-row static"><a class="row-main lk" href="#/d/${r.id}" data-act="openDoor" data-id="${r.id}"><span><b>${esc(t.standort || `${t.noun} ohne Standort`)}</b><br><span class="muted small"><span class="kind">${esc(t.noun)}</span> ${esc(unitSub(t) || 'Daten eintragen ›')}</span><br><span class="muted small">${L(`${esc(what)} · Protokoll: ${esc(pl)}`, `${esc(what.split(', ').map(x => T(x)).join(', '))} · Report: ${esc(T(pl))}`)}</span></span></a>
             <button class="mini-x" data-act="askDel" data-kind="vdoor" data-id="${v.id}:${r.id}" data-quick="1" aria-label="Aus dem Termin entfernen" title="Aus dem Termin entfernen (Tür und Protokolle bleiben)">×</button></div>`;
         }).join('')}
         ${gates.length ? `<h3 class="sub">Schon bekannt an diesem Objekt</h3>
@@ -2801,7 +2856,7 @@ function keepKundenApart(v) {
 }
 function saveVisitSoon() { clearTimeout(visitTimer); markUnsaved(); visitTimer = setTimeout(saveVisit, 400); }
 async function saveVisit() {
-  clearTimeout(visitTimer);
+  clearTimeout(visitTimer); visitTimer = null;
   const v = visit;
   if (!v) return;
   ensurePairs(v);
@@ -3026,7 +3081,7 @@ const sname = (s) => [s?.name, s?.strasse].filter(Boolean).join(', ') || 'Objekt
 const anDer = (kind) => kind === 'tuer' ? 'an der Tür' : 'am Tor';
 const zuDer = (noun) => noun === 'Tor' ? 'Zum Tor' : `Zur ${noun}`;
 // Am PC: „Zum Tor“ / „Zur Tür“ oben links neben Drucken (statt im ⋯-Menü)
-const doorBtnTop = (cls, text) => insp?.gateId ? `<button class="${cls}" data-act="menuGo" data-href="#/d/${insp.gateId}" title="${L(`${zuDer(unitOf(insp).noun)} (Daten und alle Protokolle)`, `To ${lc(unitOf(insp).noun)} (data and all reports)`)}" aria-label="${zuDer(unitOf(insp).noun)}">${text ? `🚪 ${zuDer(unitOf(insp).noun)}` : '🚪'}</button>` : '';
+const doorBtnTop = (cls, text) => insp?.gateId ? `<a class="${cls} lk" href="#/d/${insp.gateId}" data-act="menuGo" data-href="#/d/${insp.gateId}" title="${L(`${zuDer(unitOf(insp).noun)} (Daten und alle Protokolle)`, `To ${lc(unitOf(insp).noun)} (data and all reports)`)}" aria-label="${zuDer(unitOf(insp).noun)}">${text ? `🚪 ${zuDer(unitOf(insp).noun)}` : '🚪'}</a>` : '';
 const changeText = (list) => list.map(c => `${c.field} ${c.from} → ${c.to}`).join(', ');
 
 // Tür speichern; Anzeige- und Suchtext neu berechnen, bei last: true auch „zuletzt geprüft“
@@ -3274,10 +3329,10 @@ function doorRow(g, R, { site = false, kunde = false, sel = false, dup = false, 
     <td class="nw"><b>${esc(u.nr || '')}</b></td><td><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span></td><td class="nw">${esc(floorName(s, g.etageId))}</td>
     <td><b>${esc(u.standort || '–')}</b>${dup ? ' ' + regDupPill : ''}</td><td>${esc(u.typ || '')}</td>
     ${site ? `<td>${esc(sname(s))}</td>` : ''}${kunde ? `<td>${esc(c?.name || '')}</td>` : ''}<td class="nw">${lastPill(g)}</td><td class="nw muted small">${esc(createdTxt(g))}</td><td class="acts">${onPlan(g, s) ? pinBtnRow(g.id) : ''}</td></tr>`;
-  return `<div class="gate-line">${sel ? `<label class="sel-cb">${cb}</label>` : ''}<button class="gate-row door-row" data-act="openDoor" data-id="${g.id}">
+  return `<div class="gate-line">${sel ? `<label class="sel-cb">${cb}</label>` : ''}<a class="gate-row door-row lk" href="#/d/${g.id}" data-act="openDoor" data-id="${g.id}">
     <span class="gate-txt"><b>${u.nr ? `<span class="nr-tag">${esc(u.nr)}</span> ` : ''}${esc(u.standort || `${u.noun} ohne Standort`)}</b>${dup ? ' ' + regDupPill : ''}<br>
     <span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc([floorName(s, g.etageId), u.typ, site && sname(s), kunde && c?.name].filter(Boolean).join(' · '))}${created ? ` · ${L(`angelegt ${createdTxt(g)}`, `created ${createdTxt(g)}`)}` : ''}</span></span>
-    ${lastPill(g)}</button>${onPlan(g, s) ? pinBtnRow(g.id) : ''}</div>`;
+    ${lastPill(g)}</a>${onPlan(g, s) ? pinBtnRow(g.id) : ''}</div>`;
 }
 const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th>Angelegt</th><th></th></tr></thead>`;
 const doorTable = (rows, opts) => DESK ? `<table class="dt">${doorHead(opts)}<tbody>${rows}</tbody></table>` : rows;
@@ -3945,7 +4000,7 @@ async function renderDoor(id) {
     <main class="${DESK ? 'dk-page' : 'home'} reg-page">
       ${noteSection('gates', g.id, g.intNote)}
       ${twins.length ? `<div class="dup-box"><p>${L(`<b>⚠ ${esc(u.nrLabel)} ${esc(u.nr)} gibt es an diesem Objekt ${twins.length === 1 ? 'noch einmal' : `noch ${twins.length}-mal`}.</b> Bitte prüfen, ob es dieselbe ${esc(u.noun)} ist, und die doppelte löschen.`, `<b>⚠ ${esc(T(u.nrLabel))} ${esc(u.nr)} exists at this site ${twins.length === 1 ? 'once more' : `${twins.length} more times`}.</b> Please check whether it is the same ${esc(lc(u.noun))} and delete the duplicate.`)}</p>
-        <div class="dup-acts">${twins.map(x => `<button class="dup-b" data-act="openDoor" data-id="${x.id}">${L('Zur anderen', 'To the other')}: ${esc(x.standort || L('ohne Standort', 'without location'))} ›</button>`).join('')}</div></div>` : ''}
+        <div class="dup-acts">${twins.map(x => `<a class="dup-b lk" href="#/d/${x.id}" data-act="openDoor" data-id="${x.id}">${L('Zur anderen', 'To the other')}: ${esc(x.standort || L('ohne Standort', 'without location'))} ›</a>`).join('')}</div></div>` : ''}
       <section class="${DESK ? 'dk-sum' : 'card'} door-who">
         <span><span class="muted">Objekt</span> <a class="link" href="#/o/${g.siteId}" title="Objekt öffnen">${esc(sname(st))}</a></span>
         <span class="door-et"><span class="muted">Etage</span> ${etageSelect(st, g.etageId, g.id)}${floorsOf(st).some(f => f.map) ? ` <button class="mini-link" data-act="planFor" data-id="${g.id}">📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}</button>` : ''}</span>
@@ -4444,7 +4499,7 @@ async function flUpdate(siteId, fn) {
 let planCtl = null, planUrl = null, planCur = null, planPdf = null, MK = null;
 const FINE = matchMedia('(hover: hover) and (pointer: fine)');
 // Zurück vom Protokoll / von der Tür zum Plan: Ausschnitt, Drehung und gewählte Tür wie vorher
-let planMem = null, planRestore = null, planHashCur = '', protoFrom = '';
+let planMem = null, planRestore = null, planReload = false, planHashCur = '', protoFrom = '';
 function planClose() { MK = null; if (planCtl && PS) planMem = { hash: planHashCur, view: planCtl.view, sel: PS.sel, back: planBack }; planCtl?.destroy(); planCtl = null; planPdf?.destroy(); planPdf = null; planCur = null; PS = null; ovClear(); if (planUrl) { URL.revokeObjectURL(planUrl); planUrl = null; } document.documentElement.classList.remove('pv-open'); }
 // cam: direkt die Kamera öffnen (Handy / Tablet)
 const planUpBtn = (sid, fid, label, cls = 'chip', cam = false) => `<label class="${cls} plan-up">${label}<input type="file" accept="${cam ? 'image/*' : 'image/*,application/pdf,.pdf'}" ${cam ? 'capture="environment"' : ''} data-planup="${sid}:${fid}" hidden></label>`;
@@ -5195,7 +5250,7 @@ function openCard(gid) {
     <div class="pv-card-acts">
       ${open ? `<button class="pv-cb primary" data-act="pvOpenItem" data-id="${open.id}">▶ Heutige Prüfung</button>` : ''}
       ${planCtx.vid && !it ? `<button class="pv-cb primary" data-act="pvAddToVisit" data-id="${gid}">＋ Zum Termin</button>` : ''}
-      <button class="pv-cb" data-act="menuGo" data-href="#/d/${gid}">🚪 ${L(`${esc(u.noun)} öffnen`, `Open ${esc(lc(u.noun))}`)}</button>
+      <a class="pv-cb lk" href="#/d/${gid}" ${DESK ? 'target="_blank"' : `data-act="menuGo" data-href="#/d/${gid}"`}>🚪 ${L(`${esc(u.noun)} öffnen`, `Open ${esc(lc(u.noun))}`)}</a>
       ${!g.pos ? `<button class="pv-cb primary" data-act="pvMove" data-id="${gid}" title="${FINE.matches ? 'Dann auf den Plan klicken, wo sie ist' : 'Dann auf dem Plan tippen, wo sie ist'}">📍 Auf dem Plan setzen</button>`
         : `${FINE.matches ? '' : `<button class="pv-cb" data-act="pvMove" data-id="${gid}">↔ Verschieben</button>`}
       ${lblAt(g.pos) ? `<button class="pv-cb" data-act="pvLblReset" data-id="${gid}" title="Nummer wieder direkt neben den Punkt setzen">↺ Nummer an den Punkt</button>` : ''}
@@ -5293,7 +5348,7 @@ function pinPointers(box) {
       if (PS.find) closeFind();
       // Doppelklick / Doppeltippen auf die Nummer: Seite der Tür öffnen
       const now = Date.now(), lt = lastLblTap; lastLblTap = was.lbl ? { gid: was.gid, t: now, x: e.clientX, y: e.clientY } : null;
-      if (was.lbl && lt && lt.gid === was.gid && now - lt.t < 400 && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 24) { lastLblTap = null; closeCard(); return (location.hash = `#/d/${was.gid}`); }
+      if (was.lbl && lt && lt.gid === was.gid && now - lt.t < 400 && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 24) { lastLblTap = null; closeCard(); return openDoorFromPlan(was.gid); }
       if (PS.sel === was.gid) { closeCard(); drawPins(); } else openCard(was.gid);
     }
   };
@@ -5652,6 +5707,8 @@ document.addEventListener('click', async (e) => {
   if (e.target.closest('.sel-in, .sel-cb, td.cb')) { if (e.target.matches('td.cb')) { const i = e.target.querySelector('input'); if (i) { i.checked = !i.checked; i.dispatchEvent(new Event('input', { bubbles: true })); } } return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
+  // Ein Link mit eigener Aktion (Tür, Protokoll …): normaler Klick macht die Aktion, der Link selbst ist für „In neuem Tab öffnen“
+  { const ln = e.target.closest('a[href]'); if (ln && (ln === b || ln.classList.contains('row-lk'))) e.preventDefault(); }
   const act = b.dataset.act;
   switch (act) {
     case 'new': return openKindPicker();
@@ -6255,7 +6312,7 @@ async function renderVisitDesk() {
       maengel: () => `<td class="num">${m ? `${m}` : ''}</td>`,
       weitere: () => `<td class="vt-subs">${subs}</td>`,
     };
-    return `<tr class="dt-click st-${cls}" data-act="rowOpen" data-id="${r.id}">
+    return `<tr class="dt-click st-${cls}" data-act="rowOpen" data-id="${r.id}" data-link="${vRowHref(r, v)}">
       <td class="cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></td>
       ${cols.map(([k]) => td[k]()).join('')}
       <td class="acts">${onPlan(r.gate, C.sById.get(r.siteId)) ? pinBtnRow(r.id) : ''}${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}<button class="ib" data-act="vAddTodo" data-id="${r.id}" title="${L(`Reparatur oder andere Aufgabe für ${u.noun === 'Tor' ? 'dieses Tor' : 'diese ' + esc(u.noun)}`, `Repair or other task for this ${esc(lc(u.noun))}`)}">＋</button><button class="ib" data-act="menu" data-for="vdoor" data-id="${r.id}" title="Mehr">⋯</button></td></tr>`;

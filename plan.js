@@ -138,7 +138,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
     if (now - lastTap < 280) { zoomAt(2, ux, uy); lastTap = 0; } else { lastTap = now; onTap?.(ux, uy, e.pointerType); }
   });
   stage.addEventListener('pointercancel', up);
-  stage.addEventListener('contextmenu', (e) => e.preventDefault());
+  stage.addEventListener('contextmenu', (e) => { if (!e.target.closest('a[href]')) e.preventDefault(); }); // Links (Tür öffnen) behalten ihr Menü
   stage.addEventListener('dblclick', (e) => { clearTimeout(tapTimer); if (drawing() || adj() || e.target.closest('.pv-ui, .pv-pin, .pv-lbl')) return; const [px, py] = local(e); if (onDbl && !e.shiftKey) return onDbl(px, py); zoomAt(e.shiftKey ? 0.5 : 2, px, py); });
   // Doppelklick: mit onDbl (Etagenplan: Tür setzen) dorthin, sonst näher; Umschalt + Doppelklick: weiter weg
   // Mausrad / Touchpad: zoomen; mit Umschalt drehen
