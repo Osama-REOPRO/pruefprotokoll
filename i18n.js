@@ -342,7 +342,7 @@ export const EN = {
   'kein Kunde': 'no customer', 'Zu prüfen': 'To check', 'Merken': 'Remember',
   'Nichts offen. Im Protokoll jedes Feld mit 📌 merken, oder hier mit „＋ Merken“.': 'Nothing open. Mark any field in the report with 📌, or here with “＋ Remember”.',
   'wieder öffnen': 'reopen', 'Herkunft': 'Source', 'Ergebnis': 'Result', 'Bemerkungen': 'Remarks', 'Änderungen': 'Changes',
-  'von Hand geändert': 'changed by hand', 'Kunde suchen oder neuen Namen eingeben': 'Find a customer or enter a new name',
+  'von Hand geändert': 'changed by hand', 'automatisch wiederhergestellt': 'restored automatically', 'Kunde suchen oder neuen Namen eingeben': 'Find a customer or enter a new name',
   'Kunde an diesem Objekt hinzufügen': 'Add customer at this site', 'Kunde für diese Tür': 'Customer for this door',
   'Namen eintippen, um einen Kunden zu suchen oder neu anzulegen.': 'Type a name to find a customer or create a new one.',
   'Nichts geändert.': 'Nothing changed.',
