@@ -423,6 +423,10 @@ export const EN = {
   'Weiter: Vorschau ›': 'Next: preview ›', 'Oben jeder Spalte, die übernommen werden soll, ein Feld geben.': 'At the top, give each column you want to import a field.',
   'neue Etage': 'new floor', 'gibt es schon': 'already exists', 'Überspringen': 'Skip', 'Leeres ergänzen': 'Fill empty fields', 'doppelt in der Liste': 'twice in the list',
   'Alle überspringen': 'Skip all', 'Bei allen Leeres ergänzen': 'Fill empty fields for all', 'Zeile': 'Row', 'Nichts zu übernehmen': 'Nothing to import', 'aus Excel-Liste': 'from Excel list', '→ Notiz (als Liste)': '→ Note (as a list)',
+  // Wartungspflicht
+  'Wartungspflicht': 'Maintenance required', 'keine Wartungspflicht': 'no maintenance required', 'Grund (keine Wartungspflicht)': 'Reason (no maintenance required)',
+  'Grund (freiwillig)': 'Reason (optional)', 'z. B. Bestandsschutz': 'e.g. grandfathered', 'Bestandsschutz': 'Grandfathered', 'kein Prüfobjekt': 'not an inspection item',
+  'außer Betrieb': 'out of service', 'stillgelegt': 'decommissioned', 'Nein': 'No', 'Ja': 'Yes',
 };
 
 const RULES = [

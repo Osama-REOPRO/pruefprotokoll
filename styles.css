@@ -459,6 +459,14 @@ a.big-btn.as-a { display: flex; margin-bottom: 12px; }
 .snack .snack-undo { pointer-events: auto; flex: none; background: none; color: inherit; text-decoration: underline; }
 .reg-page { padding-bottom: 90px; }
 .door-who { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+.door-wp { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.door-wp .chips.opt { margin: 0; }
+.door-wp .chips.opt .chip { min-height: 38px; min-width: 64px; }
+.door-wp .wp-grund { flex: 1 1 220px; margin: 0; }
+.door-wp .wp-sugg { margin: 0; flex-basis: 100%; }
+.door-wp .wp-note { flex-basis: 100%; margin: 0; }
+/* Keine Wartungspflicht: ausgegraut, nicht Teil der Arbeit */
+.pill.wp-pill { background: var(--quiet-bg); color: var(--quiet); font-weight: 600; }
 .door-row .pill { flex: none; }
 .door-log { margin: 0; padding-left: 18px; font-size: .9em; }
 .door-log li { margin: 4px 0; }
@@ -616,6 +624,10 @@ button.guide-link { border: 0; background: none; cursor: pointer; font: inherit;
 .pv-lbl.k-tuer { border-radius: 999px; } .pv-lbl.k-tor { border-radius: 3px; }
 .pv-pin.dim { background: transparent; border-color: #9aa1ab; box-shadow: none; opacity: .75; }
 .pv-lbl.dim:not(.sel), .pv-lines line.dim:not(.sel) { display: none !important; }
+/* Ohne Wartungspflicht: grauer, hohler Punkt; die Nummer blass, aber lesbar */
+.pv-pin.nowp { background: transparent; border-color: var(--quiet); box-shadow: none; }
+.pv-lbl.nowp { background: #fff; color: var(--quiet); border-color: var(--quiet); border-width: 1.5px; box-shadow: none; font-weight: 600; }
+.pv-lines line.nowp { stroke: var(--quiet); stroke-dasharray: 3 2; }
 .pv-lines line.hl.st-offen { stroke-width: 2; }
 .pv-lbl.sel { outline: 3px solid #fff; outline-offset: 2px; transform-origin: center; }
 .pv-pin.sel { outline: 2px solid #fff; outline-offset: 2px; width: 10px; height: 10px; }

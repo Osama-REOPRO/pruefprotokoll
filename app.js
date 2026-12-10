@@ -3,6 +3,7 @@ import { TEMPLATE_TUER } from './template-tuer.js';
 import { db, uid, requestPersistence, onOtherTabChange } from './db.js';
 import { printTore } from './print-tore.js';
 import { printTuer } from './print-tuer.js';
+import { printNoWp } from './print-nowp.js';
 import { LANG, setLang, startI18n, L, lc, cnt, tr as T } from './i18n.js';
 import { exportVisit, sendFile, importFile, fileName } from './sync.js';
 import { exportAll, backupFileName, isBackup, previewRestore, restoreAll } from './backup.js';
@@ -421,10 +422,12 @@ async function routeInner() {
       const r = await db.get('inspections', parts[1]);
       return renderPrint([parts[1]], `#/p/${parts[1]}/${(TEMPLATES[r?.templateId]?.sections.length ?? 0) + 1}`);
     }
-    // Termin drucken: je Wartung das neueste Protokoll ihrer Tür (so wie es in der Liste steht)
+    // Termin drucken: je Wartung das neueste Protokoll ihrer Tür (so wie es in der Liste steht).
+    // Türen ohne Wartungspflicht nicht; die kommen auf Wunsch als kurze Liste ans Ende.
     const v = ensurePairs(await db.get('visits', parts[1]));
-    const ids = (await visitRows(v)).doors.filter(r => r.wartung && r.proto && (!parts[2] || r.pairId === parts[2])).map(r => r.proto.id);
-    return renderPrint(ids, `#/t/${v.id}`);
+    const rows = (await visitRows(v)).doors.filter(r => !parts[2] || r.pairId === parts[2]);
+    const ids = rows.filter(r => r.wartung && r.proto && !noWp(r.gate)).map(r => r.proto.id);
+    return renderPrint(ids, `#/t/${v.id}`, { nowp: await noWpOfVisit(v, rows, parts[2]) });
   }
   if (parts[0] === 'handbuch') {
     if (insp) await saveNow();
@@ -1727,7 +1730,7 @@ async function visitInfos() {
     // Nur was rowState braucht, ohne die Kopfdaten zu kopieren (die Übersicht rechnet das für alle Termine)
     const dm = new Map(), loose = [];
     for (const t of ts) { if (!t.gateId || !gById.has(t.gateId)) { loose.push(t); continue; } if (!dm.has(t.gateId)) dm.set(t.gateId, { id: t.gateId, todos: [] }); dm.get(t.gateId).todos.push(t); }
-    const ds = [...dm.values()].map(r => ({ ...r, group: r.todos.length > 1, doorDone: !!v.doorDone?.[r.id], proto: r.todos.some(t => t.typ === 'wartung') ? latestProtoOf(byG.get(r.id), v.datum) : null }));
+    const ds = [...dm.values()].map(r => ({ ...r, gate: gById.get(r.id), group: r.todos.length > 1, doorDone: !!v.doorDone?.[r.id], proto: r.todos.some(t => t.typ === 'wartung') ? latestProtoOf(byG.get(r.id), v.datum) : null }));
     const P = progOf(ds, loose);
     const def = ts.filter(t => t.typ === 'wartung' && t.done && t.gateId && (() => { const p = latestProtoOf(byG.get(t.gateId), v.datum); return p && hasDefects(p); })()).length;
     return { v, n: P.n, d: P.d, def, tore: kinds('tor'), tueren: kinds('tuer') };
@@ -1758,7 +1761,9 @@ const itemState = (i) => i?.todos ? rowState(i) : protoState(i);
 // Fortschritt eines Termins: gezählt werden Türen und Tore (erledigt = wie die Zeile, bei mehreren Aufgaben das Häkchen
 // der Tür), dazu Aufgaben ohne Tür („Allgemein“). Die Aufgaben einer Tür zählen nicht einzeln.
 const doorDoneCount = (doors) => doors.filter(r => ['fertig', 'maengel'].includes(rowState(r)[0])).length;
-const progOf = (doors, loose) => ({ n: doors.length + loose.length, d: doorDoneCount(doors) + loose.filter(t => t.done).length });
+// Eine Tür ohne Wartungspflicht, die nur zur Wartung im Termin ist, zählt nicht mit (hat sie z. B. eine Reparatur, schon)
+const countsDoor = (r) => !(noWp(r.gate) && r.todos.every(t => t.typ === 'wartung'));
+const progOf = (doors, loose) => { doors = doors.filter(countsDoor); return { n: doors.length + loose.length, d: doorDoneCount(doors) + loose.filter(t => t.done).length }; };
 const doorKinds = (doors) => { const k = (x) => doors.filter(r => (TEMPLATES[r.templateId]?.kind || 'tor') === x).length; return { tore: k('tor'), tueren: k('tuer') }; };
 const kindsLabel = ({ tore, tueren }) => [tueren && cnt(tueren, 'Tür', 'Türen'), tore && cnt(tore, 'Tor', 'Tore')].filter(Boolean).join(' · ');
 async function newVisit(pair = null) {
@@ -1823,12 +1828,17 @@ async function doorTick(vid, gid, on) {
   else { const v = await db.get('visits', vid); if (!v) return; set(v); await db.put('visits', v); }
   buzz(15);
 }
-// Alle Türen eines Paars (Objekt + Kunde) als Wartung in den Termin; Türen anderer Kunden am Objekt nicht
+// Alle Türen eines Paars (Objekt + Kunde) als Wartung in den Termin; Türen anderer Kunden am Objekt nicht,
+// Türen ohne Wartungspflicht auch nicht (die kann man von Hand dazunehmen). wpSkipped: so viele wurden deshalb ausgelassen.
+let wpSkipped = 0;
+const wpSkipTxt = () => wpSkipped ? ' ' + L(`${wpSkipped === 1 ? '1 Tür' : `${wpSkipped} Türen / Tore`} ohne Wartungspflicht nicht hinzugefügt.`, `${wpSkipped === 1 ? '1 door' : `${wpSkipped} doors / gates`} without required maintenance not added.`) : '';
 async function addDoorsOfPair(v, p) {
+  wpSkipped = 0;
   if (!p?.siteId) return 0;
   const have = new Set((await todosOf(v.id)).filter(t => t.typ === 'wartung').map(t => t.gateId));
   let n = 0;
   for (const g of (await db.all('gates')).filter(g => g.siteId === p.siteId && (!g.customerId || g.customerId === p.customerId) && !have.has(g.id)).sort(byNr)) {
+    if (noWp(g)) { wpSkipped++; continue; }
     await addTodo(v, { typ: 'wartung', gateId: g.id, pairId: p.id }); n++;
   }
   return n;
@@ -2572,7 +2582,7 @@ function vDoorRow(r, dup = false, pin = false) {
     : `<div class="vt-tree">${w ? wartLine(r) : ''}${r.others.map(todoLine).join('')}${r.doorDone && r.todos.every(t => t.done) ? `<div class="vt-sub vt-foldrow">${foldBtn(r)}</div>` : ''}</div>`;
   return `<div class="vt-item vt-card st-${cls} ${G ? 'vt-group' : ''}"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
     <a class="gate-row vt-main lk st-${cls}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}">
-    <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b>${u.nr ? `<span class="vt-nr">${L(`${esc(u.nrLabel)} ${esc(u.nr)}`, `${esc(T(u.nrLabel))} ${esc(u.nr)}`)}</span>` : ''}<br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>
+    <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b>${u.nr ? `<span class="vt-nr">${L(`${esc(u.nrLabel)} ${esc(u.nr)}`, `${esc(T(u.nrLabel))} ${esc(u.nr)}`)}</span>` : ''}<br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}
     ${w && !G ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="${L(`Neuestes Protokoll ${u.noun === 'Tor' ? 'dieses Tors' : 'dieser ' + esc(u.noun)}`, `Latest report of this ${esc(lc(u.noun))}`)}">${esc(pl)}</span></span>` : ''}</span>
     ${dup ? dupPill : ''}</a>
     ${G ? doorCb(r, u, visit?.id) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`)) : '<span class="vt-cb none"></span>'}
@@ -2775,7 +2785,7 @@ async function renderVisitEdit() {
   const custs = new Map((await db.all('customers')).map(c => [c.id, c]));
   const sites = await db.all('sites');
   const knownRow = (g, kn) => `<div class="list-row static"><button class="row-main" data-act="addKnownGate" data-id="${g.id}">
-            <span><b>${gateUnit(g).nr ? `<span class="nr-tag">${esc(gateUnit(g).nr)}</span> ` : ''}${esc(g.standort || g.label)}</b><br><span class="muted small"><span class="kind">${esc(TEMPLATES[g.templateId]?.unit.noun || 'Tor')}</span> ${esc([g.sub, kn].filter(Boolean).join(' · '))}</span></span><span class="pill">＋</span></button>
+            <span><b>${gateUnit(g).nr ? `<span class="nr-tag">${esc(gateUnit(g).nr)}</span> ` : ''}${esc(g.standort || g.label)}</b><br><span class="muted small"><span class="kind">${esc(TEMPLATES[g.templateId]?.unit.noun || 'Tor')}</span> ${esc([g.sub, kn].filter(Boolean).join(' · '))}</span>${noWp(g) ? '<br>' + wpPill(g) : ''}</span><span class="pill">＋</span></button>
             <button class="more-btn" data-act="menu" data-for="gate" data-id="${g.id}" aria-label="Mehr">⋯</button></div>`;
   $app.innerHTML = `
     <header class="bar">
@@ -2801,7 +2811,7 @@ async function renderVisitEdit() {
         }).join('')}
         ${gates.length ? `<h3 class="sub">Schon bekannt an diesem Objekt</h3>
           ${gates.map(g => knownRow(g, '')).join('')}
-          ${gates.length > 1 ? `<button class="big-btn" data-act="addAllKnown">${L(`Alle ${gates.length} hinzufügen`, `Add all ${gates.length}`)}</button>` : ''}` : ''}
+          ${(() => { const nW = gates.filter(g => !noWp(g)).length; return nW > 1 ? `<button class="big-btn" data-act="addAllKnown">${L(`Alle ${nW} hinzufügen`, `Add all ${nW}`)}${nW < gates.length ? ` <span class="muted small">${L('(mit Wartungspflicht)', '(maintenance required)')}</span>` : ''}</button>` : ''; })()}` : ''}
         ${others.length ? `<h3 class="sub">Türen anderer Kunden an diesem Objekt</h3>
           ${others.map(g => knownRow(g, custs.get(g.customerId)?.name || '')).join('')}` : ''}
         ${P.siteId && (P.objekt?.name || P.objekt?.strasse) ? `<p class="muted small"><a class="link-ish" href="#/o/${P.siteId}">🏢 Objekt mit allen Türen öffnen ›</a></p>` : ''}
@@ -2933,7 +2943,8 @@ async function pickCustomer(id) {
   await dropIfUnused('customers', oldC);
   const n = await addDoorsOfPair(visit, P);
   await renderVisitEdit(); if (DESK) renderNav(); // Seitenleiste zeigt den Termin mit neuem Kunden / Objekt
-  if (n) snack(L(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`, `${n === 1 ? '1 door' : `${n} doors and gates`} added as maintenance. Remove unwanted ones with ×.`));
+  if (n) snack(L(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`, `${n === 1 ? '1 door' : `${n} doors and gates`} added as maintenance. Remove unwanted ones with ×.`) + wpSkipTxt());
+  else if (wpSkipped) snack(wpSkipTxt().trim());
   document.querySelector('main input[data-suggest]')?.focus();
 }
 
@@ -3011,7 +3022,8 @@ async function pickSite(siteId) {
   // Alle bekannten Türen dieses Kunden an dem Objekt kommen als Wartung dazu; nicht gewollte einfach entfernen
   const n = await addDoorsOfPair(visit, P);
   await renderVisitEdit(); if (DESK) renderNav(); // Seitenleiste zeigt den Termin mit neuem Kunden / Objekt
-  if (n) snack(L(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`, `${n === 1 ? '1 door' : `${n} doors and gates`} added as maintenance. Remove unwanted ones with ×.`));
+  if (n) snack(L(`${n === 1 ? '1 Tür' : `${n} Türen und Tore`} als Wartung hinzugefügt. Nicht gewollte mit × entfernen.`, `${n === 1 ? '1 door' : `${n} doors and gates`} added as maintenance. Remove unwanted ones with ×.`) + wpSkipTxt());
+  else if (wpSkipped) snack(wpSkipTxt().trim());
   document.querySelector('main input[data-suggest]')?.focus();
 }
 // Tür in den Termin: als Wartung. Eine neue Tür ist nur die Tür mit ihren Grunddaten, ohne Protokoll;
@@ -3125,8 +3137,29 @@ const gateKind = (g) => TEMPLATES[g.templateId]?.kind || 'tor';
 // Etage ist ein Türfeld wie die anderen, liegt an der Tür aber als gate.etageId (Pläne, Listen und Filter lesen es dort).
 // gateVal/setGateVal lesen und schreiben jedes Türfeld an der richtigen Stelle; fmtDoorVal zeigt die Etage mit Namen.
 const isEtF = (key) => key === 'etageId';
-const gateVal = (g, gid, key) => isEtF(key) ? (g?.etageId || '') : g?.data?.[gid]?.[key];
-function setGateVal(g, gid, key, v) { if (isEtF(key)) g.etageId = blank(v) ? null : v; else ((g.data ||= {})[gid] ||= {})[key] = v; }
+// Wartungspflicht: Ja ist der Normalfall und wird nicht gespeichert. Nein steht als gate.keineWartung = true an der Tür,
+// dazu freiwillig ein Grund (gate.wpGrund). Für Excel-Import und Werte-Vergleich als Pseudo-Gruppe „wp“ (pflicht, grund).
+const noWp = (g) => g?.keineWartung === true;
+const WP_GRUENDE = ['Bestandsschutz', 'kein Prüfobjekt', 'außer Betrieb', 'stillgelegt'];
+const wpPill = (g) => noWp(g) ? `<span class="pill wp-pill" ${g.wpGrund ? `title="${esc(g.wpGrund)}"` : ''}>keine Wartungspflicht</span>` : '';
+// Eine Wartung an einer Tür ohne Wartungspflicht zählt nicht zu „x von y erledigt“ (Listen, die Aufgaben zählen)
+const countsTodo = (t, gById) => !(t.typ === 'wartung' && t.gateId && noWp(gById.get(t.gateId)));
+const gateVal = (g, gid, key) => isEtF(key) ? (g?.etageId || '') : gid === 'wp' ? (key === 'pflicht' ? (noWp(g) ? 'Nein' : '') : g?.wpGrund || '') : g?.data?.[gid]?.[key];
+function setGateVal(g, gid, key, v) {
+  if (isEtF(key)) g.etageId = blank(v) ? null : v;
+  else if (gid === 'wp') { if (key === 'pflicht') setWp(g, v !== 'Nein', g.wpGrund); else if (!blank(v)) setWp(g, false, v); else if (noWp(g)) setWp(g, false, ''); }
+  else ((g.data ||= {})[gid] ||= {})[key] = v;
+}
+// Wartungspflicht setzen; gibt die Änderungen für das Änderungsprotokoll der Tür zurück
+function setWp(g, ja, grund = '') {
+  const ch = [], oj = !noWp(g), og = g.wpGrund || '';
+  grund = ja ? '' : String(grund ?? '').trim();
+  if (oj !== ja) ch.push({ field: 'Wartungspflicht', from: oj ? 'Ja' : 'Nein', to: ja ? 'Ja' : 'Nein' });
+  if (og !== grund && !(oj !== ja && !og && !grund)) ch.push({ field: 'Grund (keine Wartungspflicht)', from: og || '(leer)', to: grund || '(leer)' });
+  if (ja) delete g.keineWartung; else g.keineWartung = true;
+  if (grund) g.wpGrund = grund; else delete g.wpGrund;
+  return ch;
+}
 const fmtDoorVal = (key, v, site = ctxSite) => isEtF(key) && !blank(v) ? (floorName(site, v) || '(gelöschte Etage)') : v;
 // Alle Türfelder einer Tür als Kopie (mit Etage), z. B. für ein neues Protokoll
 function gateDataFull(g) {
@@ -3490,11 +3523,11 @@ function doorRow(g, R, { site = false, kunde = false, sel = false, dup = false, 
   const cb = sel ? `<input type="checkbox" class="sel-in" data-sel="${g.id}" ${selDoors.has(g.id) ? 'checked' : ''} aria-label="Auswählen">` : '';
   if (DESK) return `<tr class="dt-click" data-act="openDoor" data-id="${g.id}">${sel ? `<td class="cb">${cb}</td>` : ''}
     <td class="nw"><b>${esc(u.nr || '')}</b></td><td><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span></td><td class="nw">${esc(floorName(s, g.etageId))}</td>
-    <td><b>${esc(u.standort || '–')}</b>${dup ? ' ' + regDupPill : ''}</td><td>${esc(u.typ || '')}</td>
+    <td><b>${esc(u.standort || '–')}</b>${dup ? ' ' + regDupPill : ''}${noWp(g) ? ' ' + wpPill(g) : ''}</td><td>${esc(u.typ || '')}</td>
     ${site ? `<td>${esc(sname(s))}</td>` : ''}${kunde ? `<td>${esc(c?.name || '')}</td>` : ''}<td class="nw">${lastPill(g)}</td><td class="nw muted small">${esc(createdTxt(g))}</td><td class="acts">${onPlan(g, s) ? pinBtnRow(g.id) : ''}</td></tr>`;
   return `<div class="gate-line">${sel ? `<label class="sel-cb">${cb}</label>` : ''}<a class="gate-row door-row lk" href="#/d/${g.id}" data-act="openDoor" data-id="${g.id}">
     <span class="gate-txt"><b>${u.nr ? `<span class="nr-tag">${esc(u.nr)}</span> ` : ''}${esc(u.standort || `${u.noun} ohne Standort`)}</b>${dup ? ' ' + regDupPill : ''}<br>
-    <span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc([floorName(s, g.etageId), u.typ, site && sname(s), kunde && c?.name].filter(Boolean).join(' · '))}${created ? ` · ${L(`angelegt ${createdTxt(g)}`, `created ${createdTxt(g)}`)}` : ''}</span></span>
+    <span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc([floorName(s, g.etageId), u.typ, site && sname(s), kunde && c?.name].filter(Boolean).join(' · '))}${created ? ` · ${L(`angelegt ${createdTxt(g)}`, `created ${createdTxt(g)}`)}` : ''}</span>${noWp(g) ? ' ' + wpPill(g) : ''}</span>
     ${lastPill(g)}</a>${onPlan(g, s) ? pinBtnRow(g.id) : ''}</div>`;
 }
 const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th>Angelegt</th><th class="acts"></th></tr></thead>`;
@@ -3506,7 +3539,7 @@ const panel = (h, body, cls = '') => DESK ? `<section class="dk-panel ${cls}"><h
 
 // Türenliste: gleiche Suche, Filter und Gruppierung auf „Türen und Tore“ und auf jedem Objekt.
 // Auf einem Objekt (doorScope) ist das Objekt fest, gruppiert wird dort standardmäßig nach Etage.
-const DF0 = { site: '', kunde: '', kind: '', herst: '', etage: '', group: '', sort: '' };
+const DF0 = { site: '', kunde: '', kind: '', herst: '', etage: '', wp: '', group: '', sort: '' };
 let doorScope = null;
 const getDF = () => {
   if (!doorScope) return { ...DF0, ...(settings.get('doorFilter', {}) || {}) };
@@ -3528,7 +3561,7 @@ function doorList(R, F, q) {
   const hersts = uniq(base.map(herstOf)).sort((a, b) => a.localeCompare(b, 'de'));
   const fSite = F.site && R.sById.get(F.site), floors = floorsOf(fSite), fIds = new Set(floors.map(f => f.id));
   const etOk = (g) => !F.site || !F.etage || (F.etage === 'none' ? !fIds.has(g.etageId) : g.etageId === F.etage);
-  let list = base.filter(g => (!F.kunde || g.customerId === F.kunde) && (!F.kind || gateKind(g) === F.kind) && (!F.herst || herstOf(g) === F.herst) && etOk(g));
+  let list = base.filter(g => (!F.kunde || g.customerId === F.kunde) && (!F.kind || gateKind(g) === F.kind) && (!F.herst || herstOf(g) === F.herst) && (!F.wp || (F.wp === 'nein') === noWp(g)) && etOk(g));
   const total = list.length;
   list = q ? list.map(g => [g, doorScore(g, q, R)]).filter(([, sc]) => sc > 0).sort((a, b) => b[1] - a[1] || byNr(a[0], b[0])).map(([g]) => g)
     : F.sort === 'neu' ? list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || byNr(a, b))
@@ -3538,13 +3571,14 @@ function doorList(R, F, q) {
     <option value="">${all}</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${F[k] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
   const groups = GROUPS.filter(([k]) => k && (k === 'etage' ? !!F.site : k === 'objekt' ? !F.site : true));
   const group = groups.some(([k]) => k === F.group) ? F.group : '';
-  const anyF = ['kunde', 'kind', 'herst', 'etage', ...(scoped ? [] : ['site'])].some(k => F[k]);
+  const anyF = ['kunde', 'kind', 'herst', 'etage', 'wp', ...(scoped ? [] : ['site'])].some(k => F[k]);
   const filters = `<div class="flt-bar">
     ${scoped ? '' : sel('site', 'Objekt', sitesUsed.map(x => [x.id, sname(x)]))}
     ${F.site ? sel('etage', 'Etage', [...floors.slice().reverse().map(f => [f.id, f.name]), ['none', 'ohne Etage']]) : ''}
     ${sel('kunde', 'Kunde', kunden.map(c => [c.id, c.name]))}
     ${sel('kind', 'Art', [['tuer', 'Türen'], ['tor', 'Tore']])}
     ${hersts.length ? sel('herst', 'Hersteller', hersts.map(h => [h, h])) : ''}
+    ${F.wp || base.some(noWp) ? sel('wp', 'Wartungspflicht', [['ja', 'Ja'], ['nein', 'Nein']]) : ''}
     <label class="flt flt-g ${F.sort ? 'on' : ''}"><span class="lbl">Sortieren</span><select class="field" data-flt="sort"><option value="">nach Nr.</option><option value="neu" ${F.sort === 'neu' ? 'selected' : ''}>Neueste zuerst</option></select></label>
     <label class="flt flt-g"><span class="lbl">Gruppieren nach</span><select class="field" data-flt="group"><option value="">nichts</option>${groups.map(([k, t]) => `<option value="${k}" ${group === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     ${anyF ? '<button class="flt-x" data-act="fltReset">Filter zurücksetzen</button>' : ''}</div>`;
@@ -3632,7 +3666,7 @@ async function renderKunde(id) {
   if (!c) { location.hash = '#/k'; return; }
   const kg = TEMPLATE_TORE.header.find(x => x.id === 'kunde');
   const sites = sitesOfKunde(R, id).sort((a, b) => sname(a).localeCompare(sname(b), 'de')), vs = visitsOfKunde(R, id);
-  const nAll = R.gates.filter(g => g.customerId === id).length;
+  const nAll = R.gates.filter(g => g.customerId === id).length, gByK = new Map(R.gates.map(g => [g.id, g]));
   const sRow = (s) => {
     const mine = R.gates.filter(g => g.siteId === s.id && g.customerId === id).length, all = R.gates.filter(g => g.siteId === s.id).length;
     const others = kundenAt(s, R.gates).filter(k => k !== id).map(k => R.cById.get(k)?.name).filter(Boolean);
@@ -3642,7 +3676,7 @@ async function renderKunde(id) {
         <span class="muted small">${esc([s.plzOrt, nTxt, others.length ? L('auch: ', 'also: ') + others.join(', ') : ''].filter(Boolean).join(' · '))}</span></span><span class="chev">›</span></button></div>`;
   };
   const vRow = (v) => {
-    const its = R.todos.filter(t => t.visitId === v.id), d = its.filter(t => t.done).length;
+    const its = R.todos.filter(t => t.visitId === v.id && countsTodo(t, gByK)), d = its.filter(t => t.done).length;
     return DESK ? `<tr class="dt-click" data-act="openVisit" data-id="${v.id}"><td class="nw"><b>${esc(v.datum || '–')}</b></td><td>${esc(visitTitle(v))}</td><td class="nw">${d} / ${its.length}</td></tr>`
       : `<div class="row-wrap"><button class="list-row" data-act="openVisit" data-id="${v.id}"><span><strong>${esc(v.datum || 'ohne Datum')}</strong> <span class="muted small">${esc(visitTitle(v))}</span><br><span class="muted small">${d} von ${its.length} erledigt</span></span><span class="chev">›</span></button></div>`;
   };
@@ -3726,6 +3760,9 @@ const flKey = (s) => normTxt(s).replace(/[\s.]/g, '');
 function xiFields(kind) {
   const t = BY_KIND[kind], out = [];
   for (const g of t.header.filter(x => x.scope === 'gate')) for (const f of g.fields.filter(f => !f.perInspection)) out.push({ k: `${g.id}.${f.key}`, gid: g.id, f, gt: g.title });
+  // Wartungspflicht liegt nicht im Formular, sondern an der Tür (siehe noWp); erst Ja/Nein, dann der Grund
+  out.push({ k: 'wp.pflicht', gid: 'wp', f: { key: 'pflicht', label: 'Wartungspflicht', type: 'choice', options: ['Ja', 'Nein'], wp: true }, gt: '' },
+    { k: 'wp.grund', gid: 'wp', f: { key: 'grund', label: 'Grund (keine Wartungspflicht)' }, gt: '' });
   const n = new Map(); out.forEach(x => n.set(x.f.label, (n.get(x.f.label) || 0) + 1));
   out.forEach(x => { x.label = n.get(x.f.label) > 1 ? `${x.f.label} (${x.gt})` : x.f.label; });
   return out;
@@ -3778,7 +3815,9 @@ async function xiBuild() {
     for (const c of xiCols()) { const k = XI.map[c], v = (row[c] || '').replace(/\s*\n\s*/g, ' ').trim(); if (k === XI_NOTE) { if (v) note.push(`${xiHeadText(c).replace(/\s*\n\s*/g, ' ').trim() || L(`Spalte ${c + 1}`, `Column ${c + 1}`)}: ${v}`); continue; } if (k && v) vals[k] = !vals[k] ? v : /[-/.]$/.test(vals[k]) ? vals[k] + v : `${vals[k]} ${v}`; }
     for (const [k, v] of Object.entries(vals)) {
       const f = fk.get(k).f;
-      if (f.type === 'choice') { const o = f.options.find(o => xiNorm(o) === xiNorm(v)); if (o) vals[k] = o; else { bad[k] = v; delete vals[k]; } }
+      // Ja/Nein auch als x, 1, ja, yes … bzw. 0, nein, no, keine
+      if (f.wp) { const n = xiNorm(v); vals[k] = /^(ja|j|yes|y|x|1|true|wahr)$/.test(n) ? 'Ja' : /^(nein|n|no|0|false|falsch|keine?|-)$/.test(n) ? 'Nein' : v; }
+      if (f.type === 'choice') { const o = f.options.find(o => xiNorm(o) === xiNorm(vals[k])); if (o) vals[k] = o; else { bad[k] = v; delete vals[k]; } }
     }
     if (!Object.keys(vals).length && !Object.keys(bad).length && !note.length) continue;
     const n = normNr(vals[nrK]), g = n ? byNr.get(n) : null;
@@ -3908,7 +3947,7 @@ async function siteVisitGo(sid, cid) {
   const n = await addDoorsOfPair(v, v.pairs[0]);
   visit = null;
   location.hash = `#/t/${v.id}`;
-  setTimeout(() => snack(n ? L(`Termin angelegt mit ${n === 1 ? '1 Tür' : `${n} Türen und Toren`} als Wartung. Nicht gewollte im Menü ⋯ entfernen.`, `Appointment created with ${n === 1 ? '1 door' : `${n} doors and gates`} as maintenance. Remove unwanted ones in the ⋯ menu.`) : 'Termin angelegt.'), 250);
+  setTimeout(() => snack(n ? L(`Termin angelegt mit ${n === 1 ? '1 Tür' : `${n} Türen und Toren`} als Wartung. Nicht gewollte im Menü ⋯ entfernen.`, `Appointment created with ${n === 1 ? '1 door' : `${n} doors and gates`} as maintenance. Remove unwanted ones in the ⋯ menu.`) + wpSkipTxt() : L('Termin angelegt.', 'Appointment created.') + wpSkipTxt()), 250);
 }
 // Neue Tür: Objekt und Kunde kommen aus den Filtern, sonst kurz fragen
 async function newDoorAsk(kind) {
@@ -4032,6 +4071,7 @@ async function bulkDraw() {
   // Etage: nur wenn alle am selben Objekt sind
   if (gates.length) {
     if (BE.sites.length === 1) { const st = await db.get('sites', BE.sites[0]); const names = gates.map(g => floorName(st, g.etageId)); html += row('etage', 'Etage', beSummary(names)); }
+    html += row('wp', 'Wartungspflicht', beSummary(gates.map(g => noWp(g) ? L('Nein', 'No') + (g.wpGrund ? ` (${g.wpGrund})` : '') : L('Ja', 'Yes'))));
     if (!BE.termin) { const cs = await Promise.all([...new Set(gates.map(g => g.customerId || ''))].map(id => id && db.get('customers', id))); html += `<button class="be-row" data-act="beKunde"><span class="be-l">Kunde</span><span class="be-v">${cs.length === 1 ? esc(cs[0]?.name || '–') : `<span class="muted">${L(`${cs.length} verschiedene`, `${cs.length} different`)}</span>`}</span><span class="chev">›</span></button>`; }
   }
   let lastHead = '';
@@ -4060,6 +4100,17 @@ async function bulkField(k) {
       <div class="be-opts">${floorsOf(st).slice().reverse().map(f => `<button class="chip be-opt ${cur.length === 1 && cur[0] === f.id ? 'on' : ''}" data-act="bePick" data-v="${f.id}">${esc(f.name)}</button>`).join('')}</div>
       ${floorsOf(st).length ? '' : '<p class="muted small">Dieses Objekt hat noch keine Etagen.</p>'}
       <button class="big-btn primary" data-act="beApply">Übernehmen</button>${cur.some(Boolean) ? '<button class="big-btn" data-act="beClear">Etage entfernen</button>' : ''}${back}</div>`;
+    return;
+  }
+  if (k === 'wp') {
+    const nNo = gates.filter(noWp).length, gr = uniq(gates.filter(noWp).map(g => g.wpGrund || ''));
+    const all = uniq([...WP_GRUENDE, ...(await db.all('gates')).map(g => g.wpGrund)]);
+    sheet.innerHTML = `<div class="sheet-inner be"><div class="sheet-grab"></div><h2 class="sheet-h">${L(`Wartungspflicht für ${gates.length} ${gates.length === 1 ? 'Tür' : 'Türen / Tore'}`, `Maintenance required for ${gates.length} ${gates.length === 1 ? 'door' : 'doors / gates'}`)}</h2>
+      <p class="small be-now"><span class="muted">Jetzt:</span> ${gates.length - nNo ? `<span class="pill">${L(`Ja · ${gates.length - nNo}`, `Yes · ${gates.length - nNo}`)}</span>` : ''} ${nNo ? `<span class="pill">${L(`Nein · ${nNo}`, `No · ${nNo}`)}</span>` : ''}</p>
+      <div class="be-opts"><button class="chip be-opt ${!nNo ? 'on' : ''}" data-act="beWp" data-v="ja">Ja</button><button class="chip be-opt ${nNo === gates.length ? 'on' : ''}" data-act="beWp" data-v="nein">Nein</button></div>
+      <div id="beWpG" class="${nNo === gates.length ? '' : 'hidden'}"><label class="fld"><span class="lbl">Grund (freiwillig)</span><input class="field" id="beWpGrund" value="${esc(gr.length === 1 ? gr[0] : '')}" placeholder="z. B. Bestandsschutz" autocomplete="off"></label>
+      <div class="be-opts">${all.map(x => `<button class="chip sm" data-act="beWpG" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>
+      <button class="big-btn primary" data-act="beApplyWp">${L(`Für alle ${gates.length} übernehmen`, `Apply to all ${gates.length}`)}</button>${back}</div>`;
     return;
   }
   const fd = beFields(units).find(x => x.k === k); if (!fd) return bulkDraw();
@@ -4101,6 +4152,9 @@ async function bulkApply(val) {
   let n = 0;
   if (k === 'etage') {
     for (const g of gates) if ((g.etageId || '') !== (val || '')) { await setDoorEtage(g.id, val || null); n++; }
+  } else if (k === 'wp') {
+    const ja = val === 'ja', grund = ja ? '' : (document.getElementById('beWpGrund')?.value || '');
+    for (const g of gates) { const ch = setWp(g, ja, grund); if (!ch.length) continue; logDoor(g, ch, `von Hand geändert (${gates.length} gemeinsam)`); await saveGate(g); n++; }
   } else {
     const fd = beFields([...gates, ...open]).find(x => x.k === k); if (!fd) return;
     const nv = String(val).trim(), src = `von Hand geändert (${gates.length} gemeinsam)`;
@@ -4184,6 +4238,7 @@ async function renderDoor(id) {
         <span class="door-et"><span class="muted">Etage</span> ${etageSelect(st, g.etageId, g.id)}${floorsOf(st).some(f => f.map) ? ` <button class="mini-link" data-act="planFor" data-id="${g.id}">📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}</button>` : ''}</span>
         <span><span class="muted">Kunde</span> ${c ? `<a class="link" href="#/k/${c.id}" title="Kunde öffnen">${esc(c.name || 'ohne Namen')}</a>` : '<b>kein Kunde</b>'} <button class="mini-link" data-act="moveDoorsAsk" data-id="${g.id}">ändern</button></span>
       </section>
+      ${wpBox(g)}
       ${DESK ? '' : `<button class="big-btn primary" data-act="visitForGate" data-id="${g.id}">📅 ${L(`Termin mit ${u.noun === 'Tor' ? 'diesem Tor' : 'dieser ' + esc(u.noun)}`, `Appointment with this ${esc(lc(u.noun))}`)}</button>`}
       ${(() => {
         const tf = (t) => (t.ref?.startsWith('i:') ? t.label : t.ref?.startsWith('h:') ? t.label : '') || 'Allgemein';
@@ -4205,6 +4260,25 @@ async function renderDoor(id) {
       ${log.length ? panel(`Änderungen <span class="muted small">${log.length}</span>`, `<ul class="door-log">${log.slice(0, 50).map(l => `<li><span class="muted">${esc(l.datum)} · ${esc(T(l.src))}:</span> ${esc(T(l.field))} <s>${esc(T(l.from))}</s> → <b>${esc(T(l.to))}</b></li>`).join('')}</ul>`) : ''}
     </main>`;
   if (focusNr) { focusNr = false; document.querySelector(`input[data-gd="${t.unit.group}.${t.unit.nr}"]`)?.focus(); }
+}
+// Wartungspflicht an der Türseite: Ja / Nein, bei Nein ein freiwilliger Grund
+function wpBox(g) {
+  const no = noWp(g), u = gateUnit(g);
+  return `<section class="${DESK ? 'dk-sum' : 'card'} door-wp ${no ? 'off' : ''}">
+    <span class="muted">Wartungspflicht</span>
+    <span class="chips opt"><button type="button" class="chip ${no ? '' : 'on'}" data-act="wpSet" data-id="${g.id}" data-v="ja" aria-pressed="${!no}">Ja</button><button type="button" class="chip ${no ? 'on' : ''}" data-act="wpSet" data-id="${g.id}" data-v="nein" aria-pressed="${no}">Nein</button></span>
+    ${no ? `<label class="fld wp-grund"><span class="lbl">Grund (freiwillig)</span><input class="field" data-wpgrund="${g.id}" value="${esc(g.wpGrund || '')}" placeholder="z. B. Bestandsschutz" autocomplete="off"></label>
+      <span class="chips wp-sugg">${WP_GRUENDE.filter(x => x !== g.wpGrund).map(x => `<button type="button" class="chip sm" data-act="wpGrund" data-id="${g.id}" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</span>
+      <p class="muted small wp-note">${L(`${u.noun === 'Tor' ? 'Dieses Tor' : 'Diese ' + esc(u.noun)} kommt nicht von selbst in neue Termine, zählt dort nicht mit und wird beim Drucken eines Termins nur in der kurzen Liste „nicht wartungspflichtig“ genannt.`, `This ${esc(lc(u.noun))} is not added to new appointments automatically, does not count there and is only named in the short “not subject to maintenance” list when an appointment is printed.`)}</p>` : ''}
+  </section>`;
+}
+async function wpChange(id, ja, grund) {
+  const g = curDoor?.id === id ? curDoor : await db.get('gates', id); if (!g) return;
+  const ch = setWp(g, ja, grund);
+  if (!ch.length) return;
+  logDoor(g, ch, 'von Hand geändert');
+  await saveGate(g);
+  if (location.hash === `#/d/${id}`) await renderDoor(id);
 }
 // Tür von Hand geändert (Türseite): beim Verlassen des Felds protokollieren, wenn vorher etwas anderes drinstand
 function logDoorEdit(h) {
@@ -5070,9 +5144,9 @@ async function planLoad(sid) {
   const by = new Map(); its.filter(i => i.gateId && i.siteId === sid).forEach(i => { if (!by.has(i.gateId)) by.set(i.gateId, []); by.get(i.gateId).push(i); });
   PS.protos = by;
   // Termine an diesem Objekt (für den Schalter „Termin“ oben)
-  const [visits, todos] = await Promise.all([db.all('visits'), db.all('aufgaben')]);
+  const [visits, todos] = await Promise.all([db.all('visits'), db.all('aufgaben')]), gByP = new Map(gates.map(g => [g.id, g]));
   PS.visits = visits.filter(v => v.id === planCtx.vid || pairsOf(v).some(p => p.siteId === sid)).map(v => {
-    const ts = todos.filter(t => t.visitId === v.id);
+    const ts = todos.filter(t => t.visitId === v.id && countsTodo(t, gByP));
     return { v, n: ts.length, d: ts.filter(t => t.done).length, k: dateKey(v.datum) };
   }).sort((a, b) => b.k.localeCompare(a.k));
 }
@@ -5134,8 +5208,10 @@ function drawPins() {
   const box = document.getElementById('pvPins'); if (!box || !PS) return;
   const hl = planCtx.vid;
   const gs = PS.gates.filter(g => g.pos?.etageId === PS.fid);
-  const cls = (g) => `k-${gateKind(g)} st-${pinStatus(g)} ${hl ? (PS.inV.has(g.id) ? 'hl' : 'dim') : ''} ${PS.sel === g.id ? 'sel' : ''}`;
-  const tip = (g) => { const u = gateUnit(g); return esc(`${u.noun} ${u.nr || ''} ${u.standort || ''}`.trim()); };
+  // Ohne Wartungspflicht (und nicht im Termin): grauer, hohler Punkt, sichtbar, aber keine Aufgabe
+  const cls = (g) => `k-${gateKind(g)} st-${pinStatus(g)} ${hl ? (PS.inV.has(g.id) ? 'hl' : 'dim') : ''} ${noWp(g) && !PS.inV.has(g.id) ? 'nowp' : ''} ${PS.sel === g.id ? 'sel' : ''}`;
+  const tipWp = (g) => noWp(g) && !PS.inV.has(g.id) ? ` · ${L('keine Wartungspflicht', 'no maintenance required')}` : '';
+  const tip = (g) => { const u = gateUnit(g); return esc(`${u.noun} ${u.nr || ''} ${u.standort || ''}`.trim() + tipWp(g)); };
   box.innerHTML = `<svg class="pv-lines" id="pvLines">${gs.map(g => `<line class="${cls(g)}" data-gid="${g.id}"/>`).join('')}</svg>`
     + gs.map(g => `<button type="button" class="pv-pin ${cls(g)}" data-gid="${g.id}" title="${tip(g)}" aria-label="${tip(g)}"></button>`).join('')
     + gs.map(g => `<button type="button" class="pv-lbl ${cls(g)}" data-gid="${g.id}" title="${tip(g)}">${pinStatus(g) === 'fertig' ? '✓ ' : ''}${esc(gateUnit(g).nr || '?')}</button>`).join('')
@@ -5158,6 +5234,7 @@ function pfProps() {
   ];
   if (new Set(PS.gates.map(g => g.customerId || '')).size > 1) out.push({ k: 'kunde', label: 'Kunde', get: (g) => g.customerId || '', fmt: (v) => PS.custs?.get(v)?.name || v });
   out.push({ k: 'nr', label: 'Nr.', get: (g) => String(gateUnit(g).nr ?? '').trim(), fmt: (v) => v });
+  out.push({ k: 'wp', label: 'Wartungspflicht', get: (g) => noWp(g) ? 'nein' : 'ja', fmt: (v) => v === 'nein' ? L('Nein', 'No') : L('Ja', 'Yes') });
   // Tür-Nr. und Tor-Nr. stecken schon in „Nr.“
   const seen = new Set([...out.map(x => x.k), ...Object.values(TEMPLATES).map(t => t.unit.nr)]);
   for (const t of Object.values(TEMPLATES)) for (const [, f] of doorFields(t)) {
@@ -5428,7 +5505,7 @@ function openCard(gid) {
   const todoHtml = it ? `<div class="pv-todos">${doorHtml}${it.todos.map(t => `<div class="vt-sub pv-todo"><span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}${t === it.wartung ? ` <span class="pill ${pc}">${esc(pl)}</span>` : ''}</span>${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`))}</div>`).join('')}
     ${(g.todos || []).filter(t => !t.done).map(t => `<div class="vt-sub pin pv-todo"><span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span>${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}</div>`).join('')}</div>` : '';
   document.getElementById('pvStage').insertAdjacentHTML('beforeend', `<div class="pv-ui pv-card" id="pvCard">
-    <div class="pv-card-h"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || 'ohne Nr.')}</b> <span class="pv-st st-${s}">${esc(PIN_ST[s])}</span>${g.pos ? '' : ' <span class="muted small">noch nicht auf dem Plan</span>'}
+    <div class="pv-card-h"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || 'ohne Nr.')}</b> <span class="pv-st st-${s}">${esc(PIN_ST[s])}</span>${noWp(g) ? ' ' + wpPill(g) : ''}${g.pos ? '' : ' <span class="muted small">noch nicht auf dem Plan</span>'}
       <button class="pv-find-x" data-act="pvCardX" aria-label="Schließen">✕</button></div>
     <div class="muted small">${esc([u.standort || 'ohne Standort', u.typ].filter(Boolean).join(' · '))}${planCtx.vid ? (it ? L(' · in diesem Termin', ' · in this appointment') : L(' · nicht in diesem Termin', ' · not in this appointment')) : ''}</div>
     ${todoHtml}
@@ -5802,13 +5879,24 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 // ---------- Druckansicht (wie das Papierformular) ----------
-async function renderPrint(ids, backHash) {
+async function renderPrint(ids, backHash, { nowp = null } = {}) {
   let pages = '';
   for (const id of ids) {
     const rec = await db.get('inspections', id);
     if (rec) pages += await paperHTML(rec);
   }
-  return printPage(pages, ids, backHash);
+  const withNoWp = nowp?.rows.length && settings.get('printNoWp', true);
+  if (withNoWp) pages += printNoWp(nowp.rows, { datum: nowp.datum });
+  const opt = nowp?.rows.length ? `<label class="print-opt"><input type="checkbox" data-pnowp ${withNoWp ? 'checked' : ''}> ${L(`Liste „nicht wartungspflichtig“ anhängen (${nowp.rows.length})`, `Append “not subject to maintenance” list (${nowp.rows.length})`)}</label>` : '';
+  return printPage(pages, ids, backHash, opt);
+}
+// Türen ohne Wartungspflicht für den Ausdruck eines Termins: die im Termin und die übrigen der Kunden an seinen Objekten
+async function noWpOfVisit(v, rows, pairId) {
+  const pairs = v.pairs.filter(p => !pairId || p.id === pairId), gates = await db.all('gates');
+  const inV = new Set(rows.map(r => r.id));
+  const list = gates.filter(g => noWp(g) && (inV.has(g.id) || pairs.some(p => g.siteId === p.siteId && (!g.customerId || g.customerId === p.customerId)))).sort(byNr);
+  const sites = new Map((await db.all('sites')).map(s => [s.id, s]));
+  return { datum: v.datum || '', rows: list.map(g => { const u = gateUnit(g), st = sites.get(g.siteId); return { art: gateKind(g) === 'tuer' ? 'Tür' : 'Tor', nr: u.nr || '', standort: u.standort || '', etage: floorName(st, g.etageId) || '', objekt: sname(st) || '', grund: g.wpGrund || '' }; }) }; // i18n-ok (gedrucktes Formular)
 }
 // Das Protokoll als Papierformular (HTML). Druck und Ansicht am PC nutzen dasselbe.
 async function paperHTML(rec) {
@@ -5828,14 +5916,14 @@ async function paperHTML(rec) {
     return (PRINTERS[rec.templateId] || printTore)(rec, t, photos);
   }
 }
-function printPage(pages, ids, backHash) {
+function printPage(pages, ids, backHash, opt = '') {
   $app.innerHTML = `
     <div class="print-bar">
       <button class="pb-back" data-act="printBack" data-href="${esc(backHash)}">‹ Zurück</button>
       <button class="pb-print" data-act="doPrint" ${pages ? '' : 'disabled'}>🖨 Drucken / PDF</button>
       ${xBtn('pb-x')}
     </div>
-    <p class="print-hint">${L(`${ids.length > 1 ? `${ids.length} Protokolle. ` : ''}Vorschau im Format A4. Zum Speichern als PDF im Druckmenü „Als PDF sichern“ bzw. „Teilen“ wählen.`, `${ids.length > 1 ? `${ids.length} reports. ` : ''}A4 preview. To save as PDF, choose “Save as PDF” or “Share” in the print menu. The form itself stays in German.`)}</p>
+    ${opt}<p class="print-hint">${L(`${ids.length > 1 ? `${ids.length} Protokolle. ` : ''}Vorschau im Format A4. Zum Speichern als PDF im Druckmenü „Als PDF sichern“ bzw. „Teilen“ wählen.`, `${ids.length > 1 ? `${ids.length} reports. ` : ''}A4 preview. To save as PDF, choose “Save as PDF” or “Share” in the print menu. The form itself stays in German.`)}</p>
     <div class="print-stage"><div class="print-scale">${pages || '<p class="empty">Noch kein Protokoll.</p>'}</div></div>`;
   fitPrint();
   window.scrollTo(0, 0);
@@ -6227,6 +6315,9 @@ document.addEventListener('click', async (e) => {
     case 'bePick': { const x = document.getElementById('beVal'); if (x) { x.value = b.dataset.v; x.focus(); } document.querySelectorAll('.be-opt').forEach(c => c.classList.toggle('on', c === b)); return; }
     case 'beApply': return bulkApply(document.getElementById('beVal')?.value ?? document.querySelector('.be-opt.on')?.dataset.v ?? null);
     case 'beClear': return bulkApply('');
+    case 'beWp': document.querySelectorAll('.be-opt').forEach(c => c.classList.toggle('on', c === b)); return document.getElementById('beWpG')?.classList.toggle('hidden', b.dataset.v !== 'nein');
+    case 'beWpG': { const x = document.getElementById('beWpGrund'); if (x) x.value = b.dataset.v; return; }
+    case 'beApplyWp': return bulkApply(document.querySelector('.be-opt.on')?.dataset.v ?? null);
     case 'beKunde': { const ids = BE.gids; closeJump(); return openKundePicker('doors', ids); }
     case 'kpPick': return kpApply(b.dataset.id);
     case 'kpNew': { const name = document.getElementById('kpSearch')?.value.trim(); if (!name) return; const c = { id: uid(), name }; await db.put('customers', c); return kpApply(c.id); }
@@ -6241,6 +6332,8 @@ document.addEventListener('click', async (e) => {
       curDoor.secOn = { ...(curDoor.secOn || {}), [k]: curDoor.secOn?.[k] === false };
       buzz(15); await saveGate(curDoor); const y = scrollY; await renderDoor(curDoor.id); return window.scrollTo(0, y);
     }
+    case 'wpSet': { buzz(15); const y = scrollY; const g = curDoor?.id === b.dataset.id ? curDoor : await db.get('gates', b.dataset.id); await wpChange(b.dataset.id, b.dataset.v === 'ja', g?.wpGrund); return window.scrollTo(0, y); }
+    case 'wpGrund': { const y = scrollY; await wpChange(b.dataset.id, false, b.dataset.v); return window.scrollTo(0, y); }
     case 'gdchoice': {
       const [g, k] = b.dataset.h.split('.'), grp = (curDoor.data ||= {})[g] ||= {};
       grp[k] = grp[k] === b.dataset.v ? '' : b.dataset.v;
@@ -6318,6 +6411,8 @@ document.addEventListener('change', (e) => {
     PS.pfAdd = null; drawList(); return layoutPins();
   }
   if (e.target.dataset?.gd) logDoorEdit(e.target.dataset.gd);
+  if (e.target.matches?.('input[data-pnowp]')) { settings.set('printNoWp', e.target.checked); return route(); }
+  if (e.target.dataset?.wpgrund) { const y = scrollY; wpChange(e.target.dataset.wpgrund, false, e.target.value).then(() => window.scrollTo(0, y)); }
   // Kurzschreibweise (z. B. 010324) erst ausschreiben, dann „letztes Mal“ und Termin-Datum nachziehen
   if (e.target.matches?.('input[data-date]')) dateFix(e.target);
   if (!insp && visit && e.target.dataset?.vf === 'datum') saveVisit().then(syncVisitDatum);
@@ -6497,7 +6592,7 @@ async function renderVisitDesk() {
     const td = {
       nr0: () => `<td class="num muted">${n}</td>`,
       kind: () => `<td><span class="kind-tag ${TEMPLATES[r.templateId]?.kind}">${esc(u.noun)}</span></td>`,
-      standort: () => `<td><b>${esc(u.standort || '–')}</b>${G ? ` <span class="muted">· ${cnt(r.todos.length, 'Aufgabe', 'Aufgaben')}</span>` : ''}${dups.has(r.id) ? ' ' + dupPill : ''}</td>`,
+      standort: () => `<td><b>${esc(u.standort || '–')}</b>${G ? ` <span class="muted">· ${cnt(r.todos.length, 'Aufgabe', 'Aufgaben')}</span>` : ''}${dups.has(r.id) ? ' ' + dupPill : ''}${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}</td>`,
       nr: () => `<td>${esc(u.nr || '')}</td>`,
       typ: () => `<td>${esc(u.typ || '')}</td>`,
       hersteller: () => `<td>${esc(g.hersteller || '')}</td>`,
