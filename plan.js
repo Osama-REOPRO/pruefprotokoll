@@ -10,7 +10,9 @@ const rot = (vx, vy, a) => [vx * Math.cos(a) - vy * Math.sin(a), vx * Math.sin(a
 
 // draw (Zeichnen auf dem Plan): { on(), start(sx, sy), move(sx, sy), end(), cancel() }. Ist on() wahr, zeichnet ein Finger
 // bzw. die linke Maustaste; zwei Finger, Mausrad, mittlere Maustaste oder Leertaste + Ziehen bewegen weiter den Plan.
-export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, onRot, onChange, onTap, onDbl, tapMode, draw } = {}) {
+// adjust (Scan ausrichten): { on(), pan(dx, dy), zoom(k, x, y), rotate(deg, x, y) } in Bildpunkten. Ist on() wahr,
+// bewegen Ziehen, Zoomen und Drehen nicht den Plan, sondern das, was adjust bewegt (z. B. einen aufgelegten Scan).
+export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, onRot, onChange, onTap, onDbl, tapMode, draw, adjust } = {}) {
   const world = stage.querySelector('.pv-world');
   let v = { x: 0, y: 0, s: 1, r: r0 }, fitS = 1, raf = 0;
   const box = () => stage.getBoundingClientRect();
@@ -35,6 +37,12 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   };
   const pan = (dx, dy) => { v.x += dx; v.y += dy; apply(); };
   const center = () => { const b = box(); return [b.width / 2, b.height / 2]; };
+  const toImg = (sx, sy) => { const [dx, dy] = rot(sx - v.x, sy - v.y, -v.r * DEG); return [dx / v.s, dy / v.s]; };
+  // Gesten: entweder den Plan oder (beim Ausrichten) den Scan bewegen
+  const adj = () => !!adjust?.on();
+  const gPan = (dx, dy) => { if (!adj()) return pan(dx, dy); const [a, b] = rot(dx, dy, -v.r * DEG); adjust.pan(a / v.s, b / v.s); };
+  const gZoom = (k, cx, cy) => adj() ? adjust.zoom(k, ...toImg(cx, cy)) : zoomAt(k, cx, cy);
+  const gRot = (d, cx, cy) => adj() ? adjust.rotate(d, ...toImg(cx, cy)) : rotateAt(d, cx, cy);
   // Ganzes Bild (gedreht) in die Bühne einpassen
   const fit = (keepRot = true) => {
     const b = box(), a = (keepRot ? v.r : 0) * DEG;
@@ -90,7 +98,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   stage.addEventListener('pointermove', (e) => {
     if (rDrag && rDrag.id === e.pointerId) {
       const [cx, cy] = center(), [px, py] = local(e), a = Math.atan2(py - cy, px - cx);
-      rotateAt((a - rDrag.a) / DEG, cx, cy); rDrag.a = a; return;
+      gRot((a - rDrag.a) / DEG, cx, cy); rDrag.a = a; return;
     }
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, local(e));
@@ -100,10 +108,10 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
     if (pts.size > 2) return;
     const cur = snapshot();
     if (prev && cur.d && prev.d) {
-      pan(cur.m[0] - prev.m[0], cur.m[1] - prev.m[1]);
-      zoomAt(cur.d / prev.d, cur.m[0], cur.m[1]);
-      rotateAt((cur.ang - prev.ang) / DEG, cur.m[0], cur.m[1]);
-    } else if (prev && !cur.d && !prev.d) pan(cur.m[0] - prev.m[0], cur.m[1] - prev.m[1]);
+      gPan(cur.m[0] - prev.m[0], cur.m[1] - prev.m[1]);
+      gZoom(cur.d / prev.d, cur.m[0], cur.m[1]);
+      gRot((cur.ang - prev.ang) / DEG, cur.m[0], cur.m[1]);
+    } else if (prev && !cur.d && !prev.d) gPan(cur.m[0] - prev.m[0], cur.m[1] - prev.m[1]);
     prev = cur;
   });
   const up = (e) => {
@@ -117,7 +125,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   };
   stage.addEventListener('pointerup', (e) => {
     // Doppeltippen (Finger): hineinzoomen
-    if (drawing() || drawId === e.pointerId) return up(e);
+    if (drawing() || adj() || drawId === e.pointerId) return up(e);
     const [ux, uy] = local(e);
     const isTap = pts.size === 1 && tap0 && Date.now() - tap0.t < 450 && Math.hypot(ux - tap0.p[0], uy - tap0.p[1]) < (e.pointerType === 'mouse' ? 5 : 12);
     up(e);
@@ -130,15 +138,15 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   });
   stage.addEventListener('pointercancel', up);
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
-  stage.addEventListener('dblclick', (e) => { clearTimeout(tapTimer); if (drawing() || e.target.closest('.pv-ui, .pv-pin, .pv-lbl')) return; const [px, py] = local(e); if (onDbl && !e.shiftKey) return onDbl(px, py); zoomAt(e.shiftKey ? 0.5 : 2, px, py); });
+  stage.addEventListener('dblclick', (e) => { clearTimeout(tapTimer); if (drawing() || adj() || e.target.closest('.pv-ui, .pv-pin, .pv-lbl')) return; const [px, py] = local(e); if (onDbl && !e.shiftKey) return onDbl(px, py); zoomAt(e.shiftKey ? 0.5 : 2, px, py); });
   // Doppelklick: mit onDbl (Etagenplan: Tür setzen) dorthin, sonst näher; Umschalt + Doppelklick: weiter weg
   // Mausrad / Touchpad: zoomen; mit Umschalt drehen
   stage.addEventListener('wheel', (e) => {
     if (e.target.closest('.pv-ui')) return;
     e.preventDefault();
     const [px, py] = local(e), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    if (e.shiftKey) return rotateAt((d || e.deltaX) * 0.15, px, py);
-    zoomAt(Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0015)), px, py);
+    if (e.shiftKey) return gRot((d || e.deltaX) * 0.15, px, py);
+    gZoom(Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0015)), px, py);
   }, { passive: false });
   // Safari (Mac-Touchpad): Zwei-Finger-Geste zoomt und dreht
   let gs = null;
@@ -146,7 +154,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   stage.addEventListener('gesturechange', (e) => {
     e.preventDefault(); if (!gs || pts.size) return;
     const [px, py] = local(e);
-    zoomAt(e.scale / gs.s, px, py); rotateAt(e.rotation - gs.r, px, py); gs = { s: e.scale, r: e.rotation };
+    gZoom(e.scale / gs.s, px, py); gRot(e.rotation - gs.r, px, py); gs = { s: e.scale, r: e.rotation };
   });
   stage.addEventListener('gestureend', (e) => { e.preventDefault(); gs = null; });
 
@@ -165,7 +173,7 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
     pan, get view() { return { ...v }; }, get fitScale() { return fitS; },
     // Bildpunkt <-> Punkt auf der Bühne (für Markierungen, die aufrecht und gleich groß bleiben)
     toScreen: (px, py) => { const [dx, dy] = rot(px * v.s, py * v.s, v.r * DEG); return [v.x + dx, v.y + dy]; },
-    toImage: (sx, sy) => { const [dx, dy] = rot(sx - v.x, sy - v.y, -v.r * DEG); return [dx / v.s, dy / v.s]; },
+    toImage: toImg,
     // Einen Bildpunkt in die Mitte holen (z. B. eine Tür zeigen)
     focus: (px, py, k = 3) => { const b = box(); v.s = clampS(Math.max(v.s, fitS * k)); const [dx, dy] = rot(px * v.s, py * v.s, v.r * DEG); v.x = b.width / 2 - dx; v.y = b.height / 2 - dy; apply(); },
     refresh: apply,

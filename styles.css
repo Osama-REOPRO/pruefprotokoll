@@ -935,3 +935,42 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .pv-draw .mk-del { color: var(--error); }
 .pv-draw .mk-done { background: var(--brand); color: var(--brand-ink); margin-left: 4px; }
 .pv-draw .mk-done:hover { background: var(--brand); filter: brightness(1.1); }
+
+/* Scans über dem Plan: ein-/ausschaltbar, beim Ausrichten halb durchsichtig mit gestrichelter Kante */
+.pv-world .pv-ov { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: 1; background: none; box-shadow: none; max-width: none; }
+.pv-world .pv-ov.edit { outline: 3px dashed var(--brand); outline-offset: 0; }
+.pv-mk { z-index: 2; }
+.pv-ova { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: .85em; opacity: .9; }
+.pv-ova input { width: 120px; accent-color: var(--brand); }
+.pv-ovedit { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 12px); transform: translateX(-50%); z-index: 3; width: max-content; max-width: calc(100% - 16px);
+  padding: 10px 12px; border-radius: 14px; background: rgba(20,24,30,.92); box-shadow: 0 4px 18px rgba(0,0,0,.4); display: flex; flex-direction: column; gap: 8px; }
+.pv-ovedit.hidden { display: none; }
+.pv-ovh { font-weight: 700; }
+.pv-ovm { margin: 0; font-size: .85em; opacity: .85; max-width: 560px; }
+.pv-ovr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pv-ovr.end { justify-content: flex-end; }
+.pv-ovr .pv-ova input { flex: 1; width: auto; min-width: 100px; }
+.pv-ovr .pv-ova { flex: 1; }
+.pv-ovsp { flex: 1; }
+.pv-ovedit .pv-b { height: 40px; }
+.pv-ovedit .mk-done { background: var(--brand); color: var(--brand-ink); }
+.pv-seg { display: inline-flex; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,.25); }
+.pv-seg button { border: 0; background: none; color: #fff; font: inherit; font-size: .85em; font-weight: 600; padding: 8px 12px; min-height: 38px; cursor: pointer; }
+.pv-seg button.on { background: #fff; color: #14181e; }
+.pv.ov-edit .pv-fab, .pv.ov-edit .pv-tools, .pv.ov-edit .pv-list, .pv.ov-edit .pv-placehint, .pv.ov-edit .pv-hint { display: none; }
+.pv.ov-edit .pv-pins * { pointer-events: none !important; }
+.pv-ovpt { position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; pointer-events: none; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.pv-ovpt.sc { background: var(--brand); color: var(--brand-ink); border: 2px solid #fff; }
+.pv-ovpt.pl { background: #fff; color: var(--brand); border: 2px solid var(--brand); }
+.pv.has-obar .pv-list.fine { top: 172px; max-height: calc(100% - 304px); }
+.pv.has-obar.has-vbar .pv-list.fine { top: 216px; max-height: calc(100% - 348px); }
+.pv.has-obar:not(.fine) .pv-hint { top: calc(env(safe-area-inset-top) + 174px); }
+.ov-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.ov-row .ov-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ov-row .big-btn { width: auto; margin: 0; flex: none; }
+.sheet-sub { margin: 18px 0 4px; font-size: 1em; }
+.pv-obar { flex-wrap: wrap; row-gap: 6px; white-space: normal; overflow: visible; }
+.pv:not(.fine) .pv-ova input { width: 90px; }
+.pv:not(.fine) .pv-ovedit { left: 8px; right: 8px; transform: none; width: auto; max-width: none; }
+.pv-ovedit .pv-b { font-size: .85em; padding: 0 12px; }
+.pv:not(.fine) .pv-ovedit .pv-ova input { width: auto; }
