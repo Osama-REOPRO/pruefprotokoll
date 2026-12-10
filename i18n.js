@@ -8,6 +8,8 @@ export const EN = {
   'Auf dem Plan zeichnen: Zeichen, Pfeile, Freihand': 'Draw on the plan: symbols, arrows, freehand', '✏️ Zeichnen': '✏️ Draw', 'Auf dem Plan zeichnen': 'Draw on the plan',
   'Zeichnung konnte nicht gespeichert werden.': 'Could not save the drawing.',
   'Freihand': 'Freehand', 'Pfeil': 'Arrow', 'Kreuz': 'Cross', 'Kreis': 'Circle', 'Haken': 'Tick', 'Warnzeichen': 'Warning sign', 'Fragezeichen': 'Question mark',
+  'Auswählen: Zeichnung antippen, dann ziehen; am runden Griff ziehen: Größe und Drehung': 'Select: tap a drawing, then drag it; drag the round handle: size and rotation',
+  'Ausgewählte Zeichnung löschen': 'Delete selected drawing', 'Entf': 'Del', 'ausgewählte Zeichnung löschen': 'delete selected drawing',
   'Rot': 'Red', 'Blau': 'Blue', 'Grün': 'Green', 'Pink': 'Pink', 'Schwarz': 'Black', 'Dünn': 'Thin', 'Mittel': 'Medium', 'Dick': 'Thick',
   'Radierer: über eine Zeichnung wischen': 'Eraser: swipe over a drawing', 'Radierer': 'Eraser',
   'Ziehen: zeichnen · Mausrad: zoomen · Leertaste oder mittlere Maustaste + Ziehen: verschieben': 'Drag: draw · Mouse wheel: zoom · Space or middle mouse button + drag: move',

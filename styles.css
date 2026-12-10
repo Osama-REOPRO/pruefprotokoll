@@ -923,5 +923,8 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .mk-ink { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); padding: 0; margin: 0 2px; cursor: pointer; }
 .mk-ink.on { border-color: #fff; box-shadow: 0 0 0 2px #fff; }
 .mk-w i { display: block; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255,255,255,.7); }
+.mk-sel { fill: none; stroke: var(--brand); }
+.mk-hd { fill: #fff; stroke: var(--brand); }
+.pv-draw .mk-del { color: var(--error); }
 .pv-draw .mk-done { background: var(--brand); color: var(--brand-ink); margin-left: 4px; }
 .pv-draw .mk-done:hover { background: var(--brand); filter: brightness(1.1); }
