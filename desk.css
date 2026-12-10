@@ -424,3 +424,38 @@ html.desk .file-note { margin-top: 2px; }
 .dt :is(tr.st-fertig, tr.st-maengel) .pill { background: none; padding: 0; color: var(--muted); font-weight: 500; }
 .dt :is(tr.st-fertig, tr.st-maengel) b { font-weight: 600; }
 html.desk .dt :is(tr.st-fertig, tr.st-maengel) .vt-cb { height: 22px; min-height: 22px; }
+
+/* Türen aus Excel übernehmen */
+.xi-steps { display: flex; gap: 8px; margin: 0 0 10px; }
+.xi-steps span { padding: 3px 12px; border-radius: 99px; background: var(--quiet-bg); color: var(--quiet); font-size: .9em; }
+.xi-steps span.on { background: var(--brand); color: var(--brand-ink); }
+.xi-top, .xi-bar, .xi-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 10px; }
+.xi-foot { justify-content: flex-end; margin: 12px 0 0; }
+.xi-foot > .muted { margin-right: auto; }
+.xi-seg { display: inline-flex; gap: 6px; }
+.xi-seg .chip { min-height: 30px; padding: 3px 14px; }
+.xi-seg .chip.sm { min-height: 26px; padding: 2px 10px; font-size: .8em; }
+.xi-cb { display: inline-flex; align-items: center; gap: 6px; }
+.tb-btn.danger { color: var(--error); }
+.tb-btn:disabled { opacity: .5; cursor: default; }
+.xi-scroll { overflow: auto; max-height: calc(100vh - 290px); border: 1px solid var(--line); border-radius: 6px; }
+.xi-grid, .xi-prev { width: auto; min-width: 100%; }
+.xi-grid td, .xi-grid th { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--line); padding: 4px 8px; }
+.xi-grid thead th, .xi-prev thead th { position: sticky; top: 0; z-index: 1; }
+.xi-th { display: flex; align-items: center; gap: 4px; }
+.xi-x { border: 0; background: none; color: var(--quiet); cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+.xi-x:hover { color: var(--error); background: var(--hover); }
+.xi-sel { max-width: 170px; color: var(--quiet); }
+.xi-sel.on { color: var(--brand); font-weight: 600; }
+.xi-grid td.rn, .xi-prev td.rn, .xi-grid th.rn, .xi-prev th.rn { color: var(--muted); text-align: right; width: 44px; background: color-mix(in srgb, var(--bg) 60%, var(--card)); }
+.xi-grid td.rn { cursor: pointer; user-select: none; }
+.xi-grid td.rn:hover { color: var(--brand); }
+.xi-grid tr.xi-head td { font-style: italic; color: var(--muted); }
+.xi-grid tr.xi-mark td { background: var(--amber-bg); }
+.xi-prev td { vertical-align: top; }
+.xi-old { color: var(--quiet); font-size: .85em; }
+.xi-prev td.xi-fill { background: var(--info-bg); font-weight: 600; }
+.xi-prev tr.xi-skip td:not(:last-child) { color: var(--quiet); }
+.sel-b.danger { color: var(--error); border-color: var(--error); }
+.xi-page .dk-panel { padding: 12px 14px; }
+.xi-grid thead th:not(.rn) { min-width: 130px; }
