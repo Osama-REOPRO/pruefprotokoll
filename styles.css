@@ -681,7 +681,7 @@ html:not(.desk) .vw-page { padding-bottom: calc(96px + env(safe-area-inset-botto
 .plan-btn { margin-left: 6px; }
 /* Liste: noch nicht auf dem Plan */
 .pv-list { position: absolute; z-index: 3; left: 10px; top: calc(env(safe-area-inset-top) + 118px); background: rgba(20,24,30,.92); color: #fff; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.4); max-width: calc(100% - 100px); display: flex; flex-direction: column; overflow: hidden; }
-.pv-list.fine { width: 250px; max-height: calc(100% - 260px); top: 128px; }
+.pv-list.fine { width: 290px; max-height: calc(100% - 260px); top: 128px; }
 .pv-list:not(.fine) { top: auto; bottom: calc(env(safe-area-inset-bottom) + 18px); }
 .pv-list:not(.fine).open { left: 8px; right: 84px; max-width: none; max-height: 45%; flex-direction: column-reverse; }
 .pv:has(#pvCard, #pvFind) .pv-list:not(.fine) { display: none; }
@@ -694,9 +694,12 @@ html:not(.desk) .vw-page { padding-bottom: calc(96px + env(safe-area-inset-botto
 .pv-list-row.on { background: #7c3aed; }
 .pv-list-row .muted { color: #cbd5e1; }
 .pv-list-sep { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid rgba(255,255,255,.12); background: none; font: inherit; font-size: .8em; font-weight: 600; color: #94a3b8; padding: 8px 8px 6px; margin-top: 4px; cursor: pointer; }
-.pv-list-top { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; font-size: .85em; font-weight: 600; white-space: nowrap; }
+.pv-list-top { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; border: 0; background: none; color: #fff; font: inherit; text-align: left; cursor: pointer; padding: 6px 10px 6px 12px; font-size: .85em; font-weight: 600; white-space: nowrap; touch-action: manipulation; }
+.pv-list-top:hover { background: rgba(255,255,255,.08); }
+.pv-list-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pv-list-top b { flex: none; }
+.pv-list-car { margin-left: auto; padding-left: 4px; opacity: .75; flex: none; }
 .pv-list-top b { background: #7c3aed; border-radius: 99px; padding: 1px 8px; }
-.pv-list-x { margin-left: auto; border: 0; background: rgba(255,255,255,.12); color: #fff; width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: .95em; }
 .pv-list-none { margin: 4px 8px 8px; font-size: .82em; color: #cbd5e1; }
 .pv-list-h.mini { padding: 8px 12px; }
 /* Filter der Liste „Noch nicht auf dem Plan“: gesetzte Filter als Chips, ✕ entfernt */

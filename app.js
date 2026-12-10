@@ -4933,7 +4933,9 @@ function drawList() {
   if (!all.length) { el.innerHTML = ''; el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   // Eingeklappt: nur ein kleiner Knopf, der Plan bleibt frei
-  if (!open) { el.innerHTML = `<button type="button" class="pv-list-h mini" data-act="pvListT" title="Türen, die noch nicht auf dem Plan sind, anzeigen">📋 <b>${shown.length}</b>${tv.length ? ` <span class="pv-list-t">${L(`${tv.length} im Termin`, `${tv.length} in appointment`)}</span>` : ''}</button>`; return; }
+  // Kopfzeile: ganz antippbar, klappt die Liste auf und zu (eingeklappt bleibt nur sie stehen)
+  const head = `<button type="button" class="pv-list-top" data-act="pvListT" aria-expanded="${!!open}" title="${open ? 'Liste einklappen' : 'Türen, die noch nicht auf dem Plan sind, anzeigen'}"><span class="pv-list-tt">📋 Noch nicht auf dem Plan</span> <b>${shown.length}${shown.length !== all.length ? L(` von ${all.length}`, ` of ${all.length}`) : ''}</b>${!open && tv.length ? ` <span class="pv-list-t">${L(`${tv.length} im Termin`, `${tv.length} in appointment`)}</span>` : ''}<span class="pv-list-car" aria-hidden="true">${open ? '▾' : '▸'}</span></button>`;
+  if (!open) { el.innerHTML = head; return; }
   const row = (g) => { const u = gateUnit(g); return `<button type="button" class="pv-list-row ${PS.armed === g.id || PS.sel === g.id ? 'on' : ''}" data-act="pvListOpen" data-id="${g.id}" title="${fine ? 'Anklicken: Angaben zeigen. Zum Setzen direkt auf den Plan ziehen.' : 'Antippen: Angaben zeigen'}"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || '–')}</b> <span class="muted small">${esc(u.standort || '')}${g.etageId && g.etageId !== PS.fid ? ' · ' + esc(floorName(PS.site, g.etageId)) : ''}</span></button>`; };
   // Filter: gesetzte als Chips (✕ entfernt), „＋ Filter“ wählt erst die Eigenschaft, dann den Wert
   const vtxt = (p, v) => v === '' ? L('leer', 'empty') : p.fmt(v);
@@ -4949,7 +4951,7 @@ function drawList() {
       + '<button type="button" class="pv-fadd" data-act="pvFltAdd" title="Abbrechen" aria-label="Abbrechen">✕</button>';
   }
   const none = pfDefault(fs) ? 'Alle Türen dieser Etage sind gesetzt.' : 'Keine Tür passt zu den Filtern.';
-  el.innerHTML = `<div class="pv-list-top"><span>📋 Noch nicht auf dem Plan <b>${shown.length}${shown.length !== all.length ? L(` von ${all.length}`, ` of ${all.length}`) : ''}</b></span><button type="button" class="pv-list-x" data-act="pvListT" title="Ausblenden" aria-label="Liste ausblenden">✕</button></div>
+  el.innerHTML = `${head}
     <div class="pv-flt">${chips}${add}</div>
     <div class="pv-list-b">${tv.length ? `<p class="pv-list-sub">Im Termin, nicht auf dem Plan</p>${tv.map(row).join('')}${main.length ? '<p class="pv-list-sub">Weitere</p>' : ''}` : ''}${main.map(row).join('') || (tv.length ? '' : `<p class="pv-list-none">${none}</p>`)}</div>`;
 }

@@ -373,7 +373,7 @@ export const EN = {
   'Antippen, dann auf dem Plan tippen': 'Tap, then tap on the plan', 'Ausblenden': 'Hide', 'Liste ausblenden': 'Hide list',
   'Noch nicht auf dem Plan': 'Not on the plan yet', 'Alle Türen dieser Etage sind gesetzt.': 'All doors on this floor are placed.',
   // Filter der Liste „Noch nicht auf dem Plan“
-  'Anklicken: Angaben zeigen. Zum Setzen direkt auf den Plan ziehen.': 'Click: show details. To place, drag straight onto the plan.', 'Antippen: Angaben zeigen': 'Tap: show details',
+  'Anklicken: Angaben zeigen. Zum Setzen direkt auf den Plan ziehen.': 'Click: show details. To place, drag straight onto the plan.', 'Antippen: Angaben zeigen': 'Tap: show details', 'Liste einklappen': 'Collapse list', '▴ einklappen': '▴ collapse',
   '📍 Auf dem Plan setzen': '📍 Place on the plan', 'noch nicht auf dem Plan': 'not on the plan yet', 'Dann auf den Plan klicken, wo sie ist': 'Then click on the plan where it is', 'Dann auf dem Plan tippen, wo sie ist': 'Then tap on the plan where it is',
   'Filter entfernen': 'Remove filter', '＋ Filter': '＋ Filter', 'Eigenschaft wählen': 'Choose property', 'Eigenschaft wählen …': 'Choose property …', 'Wert wählen': 'Choose value', 'Wert wählen …': 'Choose value …', 'Weitere': 'Others',
   'auf dem Plan gesetzt': 'placed on the plan', 'Auf den Plan tippen, wo eine Tür oder ein Tor ist': 'Tap on the plan where a door or gate is',
