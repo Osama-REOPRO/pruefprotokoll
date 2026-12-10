@@ -218,9 +218,12 @@ let saveTimer = null;
 function saveNow() {
   clearTimeout(saveTimer); saveTimer = null;
   insp.lastStep = step;
+  // Neue Tür aus diesem Protokoll: nur die Felder an die Tür geben, die das Protokoll seit dem letzten Mal geändert hat
+  let sent = null;
+  if (insp.freshGate && insp.gateId) { sent = insp.freshSent || null; insp.freshSent = doorData(insp); }
   const p = db.put('inspections', insp);
   p.then(() => showSaved());
-  if (insp.freshGate && insp.gateId) { const i = insp; p.then(() => syncFreshGate(i)); }
+  if (sent !== null || (insp.freshGate && insp.gateId)) { const i = insp; p.then(() => syncFreshGate(i, sent)); }
   return p;
 }
 function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); markUnsaved(); }
@@ -3056,6 +3059,33 @@ async function migrateSigned() {
   }
   for (const g of await db.all('gates')) if (touched.has(g.id) || 'lastPaper' in g) await saveGate(g, { last: true });
 }
+// Reparatur (v148): Durch einen Fehler beim Speichern konnten Türdaten (z. B. die Tor-Nr.) still verschwinden.
+// Einmal je Gerät: leere Türfelder aus dem jüngsten Protokoll dieser Tür, das dort einen Wert hat, wieder eintragen.
+// Nicht, wenn das Feld laut Änderungsprotokoll absichtlich geleert wurde. Jede Reparatur steht unter „Änderungen“ der Tür.
+async function migrateRestoreLost() {
+  if (settings.get('restoreLost148', false)) return 0;
+  const all = await db.all('inspections');
+  let n = 0;
+  for (const g of await db.all('gates')) {
+    const protos = all.filter(i => i.gateId === g.id && i.id !== g.createdFrom).sort(protoSort);
+    if (!protos.length) continue;
+    const changes = [];
+    for (const [gid, f] of doorFields(TEMPLATES[g.templateId])) {
+      if (isEtF(f.key) || !blank(gateVal(g, gid, f.key))) continue;
+      if ((g.log || []).some(l => l.field === f.label && (l.to === '(leer)' || l.to === ''))) continue;
+      const src = protos.find(i => !blank(i.header?.[gid]?.[f.key]));
+      if (!src) continue;
+      const v = src.header[gid][f.key];
+      setGateVal(g, gid, f.key, v);
+      changes.push({ field: f.label, from: '(leer)', to: v });
+    }
+    if (!changes.length) continue;
+    logDoor(g, changes, 'automatisch wiederhergestellt');
+    await saveGate(g); n += changes.length;
+  }
+  settings.set('restoreLost148', true);
+  return n;
+}
 // Umstellung (v101): Kopierte Türen sind ganz normale Türen. Alte Vermerke „Kopie von …“ an Protokollen und
 // „kopiert von …“ an 📌-Einträgen entfernen. Doppelt laufen schadet nicht.
 async function migrateKopie() {
@@ -3115,13 +3145,36 @@ function logDoor(g, changes, src) {
   const at = new Date().toISOString();
   g.log = [...(g.log || []), ...changes.map(c => ({ at, datum: todayDE(), src, ...c }))].slice(-300);
 }
-// Neue Tür aus einem offenen Protokoll: solange sie nur dort existiert, spiegelt sie dessen Angaben
-async function syncFreshGate(i) {
+// Neue Tür aus einem offenen Protokoll: solange sie nur dort existiert, bekommt sie dessen Angaben.
+// Nur Felder, die im Protokoll seit dem letzten Abgleich (sent) geändert wurden. Früher wurden alle Türdaten durch die
+// des Protokolls ersetzt: eine auf der Türseite, auf dem Plan oder per Excel eingetragene Tor-Nr. war dann wieder weg.
+async function syncFreshGate(i, sent = null) {
   const g = await db.get('gates', i.gateId);
   if (!g || g.createdFrom !== i.id) { i.freshGate = false; return; }
-  g.data = doorData(i); g.siteId = i.siteId; g.customerId = i.customerId;
+  const norm = (v) => blank(v) ? '' : v;
+  for (const [gid, f] of doorFields(TEMPLATES[g.templateId || i.templateId])) {
+    if (isEtF(f.key)) continue;
+    const pv = norm(i.header?.[gid]?.[f.key]);
+    if (pv === norm(sent?.[gid]?.[f.key])) continue; // im Protokoll nicht geändert: Wert der Tür bleibt
+    if (pv === '' && !sent) continue; // ohne bekannten Stand nie leeren
+    if (pv === '') { if (g.data?.[gid]) delete g.data[gid][f.key]; } else setGateVal(g, gid, f.key, pv);
+  }
+  g.siteId = i.siteId; g.customerId = i.customerId;
   if (i.secOn) g.secOn = { ...i.secOn };
   await saveGate(g);
+}
+// Umgekehrt: was an der neuen Tür eingetragen wurde (Türseite, Plan, Excel), erscheint im Protokoll,
+// solange das Protokoll das Feld nicht selbst geändert hat.
+function pullFreshGate(i, g) {
+  const norm = (v) => blank(v) ? '' : v;
+  i.freshSent ||= doorData(i);
+  for (const [gid, f] of doorFields(TEMPLATES[i.templateId])) {
+    if (isEtF(f.key)) continue;
+    const gv = norm(gateVal(g, gid, f.key)), pv = norm(i.header?.[gid]?.[f.key]);
+    if (gv === pv || pv !== norm(i.freshSent[gid]?.[f.key])) continue;
+    (i.header[gid] ||= {})[f.key] = gv;
+    if (gv === '') { if (i.freshSent[gid]) delete i.freshSent[gid][f.key]; } else (i.freshSent[gid] ||= {})[f.key] = gv;
+  }
 }
 // Beim Öffnen eines offenen Protokolls: neue Angaben der Tür (z. B. aus einem nachgetragenen alten Protokoll) und das
 // jüngste Protokoll als „letztes Mal“ übernehmen. Eigene Eingaben bleiben unangetastet.
@@ -3131,7 +3184,7 @@ async function refreshFromDoor(i) {
   if (i.siteId) takeStamm(i.header ||= {}, 'objekt', await db.get('sites', i.siteId));
   if (i.customerId) takeStamm(i.header ||= {}, 'kunde', await db.get('customers', i.customerId));
   i.freshGate = g.createdFrom === i.id;
-  if (i.freshGate) return;
+  if (i.freshGate) return pullFreshGate(i, g);
   i.gateBase ||= {};
   // Abschnitts-Schalter der Tür übernehmen, wo in diesem Protokoll noch nichts eingetragen ist
   if (g.secOn && i.secOn) for (const x of TEMPLATES[i.templateId].sections) {
@@ -3521,6 +3574,7 @@ async function renderObjekte() {
     </main>`;
 }
 async function renderObjekt(id) {
+  if (siteTimer) await flushReg();
   const R = await regData(), st = R.sById.get(id);
   if (!st) { location.hash = '#/o'; return; }
   doorScope = id; curSite = st;
@@ -3959,6 +4013,8 @@ function updSelBar() {
 }
 
 async function renderDoor(id) {
+  // Noch nicht gespeicherte Eingabe zuerst sichern; sonst ginge sie mit dem neu geladenen Stand verloren
+  if (doorTimer) await flushReg();
   const R = await regData(), g = R.gates.find(x => x.id === id);
   if (!g) { location.hash = '#/tueren'; return; }
   curDoor = g; doorBase = structuredClone(g.data || {});
@@ -6588,6 +6644,7 @@ async function showVersion() {
   }
   showVersion();
   try { await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); } catch (e) { console.warn('Umstellung', e); }
+  try { const n = await migrateRestoreLost(); if (n) setTimeout(() => snack(L(`${n} verlorene Angaben an Türen/Toren wiederhergestellt (siehe „Änderungen“ der Tür).`, `${n} lost values restored on doors/gates (see the door's “Changes”).`)), 800); } catch (e) { console.warn('Reparatur', e); }
   // Nach Unterbrechung direkt dort weitermachen, wo man war (innerhalb von 12 Stunden)
   const last = settings.get('last', null);
   if ((!location.hash || location.hash === '#/') && last && Date.now() - last.at < 12 * 3600e3) {

@@ -14,3 +14,5 @@ jobs:
           node-version: 20
       - name: Jeder Oberflächentext hat eine englische Übersetzung
         run: node tools/check-i18n.mjs
+      - name: Zusammenführen beim Speichern (keine verlorenen Änderungen)
+        run: node tools/test-merge.mjs
