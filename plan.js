@@ -141,12 +141,26 @@ export function mountPlan(stage, img, { w, h, rot: r0 = 0, pad = 12, initView, o
   stage.addEventListener('contextmenu', (e) => { if (!e.target.closest('a[href]')) e.preventDefault(); }); // Links (Tür öffnen) behalten ihr Menü
   stage.addEventListener('dblclick', (e) => { clearTimeout(tapTimer); if (drawing() || adj() || e.target.closest('.pv-ui, .pv-pin, .pv-lbl')) return; const [px, py] = local(e); if (onDbl && !e.shiftKey) return onDbl(px, py); zoomAt(e.shiftKey ? 0.5 : 2, px, py); });
   // Doppelklick: mit onDbl (Etagenplan: Tür setzen) dorthin, sonst näher; Umschalt + Doppelklick: weiter weg
-  // Mausrad / Touchpad: zoomen; mit Umschalt drehen
+  // Mausrad: zoomen; mit Umschalt drehen.
+  // Touchpad (wie Karten/Fotos am Mac): zwei Finger wischen = verschieben, zusammenziehen (kommt als Strg + Rad) = zoomen.
+  // Zum Zurückstellen auf „Touchpad zoomt auch“: PAD_PAN = false.
+  const PAD_PAN = true;
+  let padT = 0, padIs = false;
+  const isPad = (e) => {
+    // Innerhalb einer laufenden Bewegung die erste Einschätzung behalten (Schwung am Ende nicht umdeuten)
+    const now = performance.now(), cont = now - padT < 250; padT = now;
+    if (cont) return padIs;
+    if (e.deltaMode !== 0) return (padIs = false);            // Zeilen/Seiten: Mausrad (Firefox)
+    if (e.deltaX) return (padIs = true);                      // seitlich: Touchpad
+    if (e.wheelDeltaY) return (padIs = e.wheelDeltaY === -3 * e.deltaY); // Chrome/Safari: Touchpad meldet genau −3×
+    return (padIs = !Number.isInteger(e.deltaY) || Math.abs(e.deltaY) < 50);
+  };
   stage.addEventListener('wheel', (e) => {
     if (e.target.closest('.pv-ui')) return;
     e.preventDefault(); cancelAnimationFrame(focusRaf);
     const [px, py] = local(e), d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     if (e.shiftKey) return gRot((d || e.deltaX) * 0.15, px, py);
+    if (PAD_PAN && !e.ctrlKey && !e.metaKey && isPad(e)) return gPan(-e.deltaX, -e.deltaY);
     gZoom(Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0015)), px, py);
   }, { passive: false });
   // Safari (Mac-Touchpad): Zwei-Finger-Geste zoomt und dreht
