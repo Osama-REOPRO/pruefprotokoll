@@ -256,7 +256,7 @@ export const EN = {
   'Alle o.B. wieder leeren': 'Clear all OK', 'Alle B. wieder leeren': 'Clear all defect', 'Alle n.v. wieder leeren': 'Clear all N/A', 'Ganze Spalte o.B. (nochmal: leeren)': 'Whole column OK (again: clear)',
   'Oder weitertippen: neuer Kunde': 'Or keep typing: new customer', 'Oder weitertippen: neues Objekt': 'Or keep typing: new site',
   // Termin als Aufgabenliste
-  'Wartung': 'Maintenance', 'Reparatur': 'Repair', 'Sonstiges': 'Other', 'Allgemein': 'General', 'Art': 'Type', 'Aufgabe': 'Task',
+  'Wartung': 'Maintenance', 'Reparatur': 'Repair', 'Sonstiges': 'Other', 'Sonstiges: jede andere Aufgabe mit eigenem Text, mit oder ohne Tür / Tor.': 'Other: any other task in your own words, with or without a door / gate.', 'Allgemein': 'General', 'Art': 'Type', 'Aufgabe': 'Task',
   '＋ Aufgabe (Reparatur, Sonstiges)': '＋ Task (repair, other)', '＋ Aufgabe': '＋ Task', 'Neue Aufgabe': 'New task', 'Aufgabe ändern': 'Edit task',
   'Hinzufügen': 'Add', 'Speichern': 'Save', 'Was ist zu tun?': 'What needs doing?', '– ohne Tür / Tor –': '– no door / gate –', 'Tür / Tor': 'Door / gate',
   'noch kein Protokoll': 'no report yet', 'erledigt': 'done', 'Wartung · Protokoll': 'Maintenance · report', 'Weitere Aufgaben · 📌': 'Other tasks · 📌',
