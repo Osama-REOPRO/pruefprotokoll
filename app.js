@@ -4542,10 +4542,10 @@ function mkSave(sid, fid, marks) {
     await db.put('sites', st);
   }).catch(() => snack('Zeichnung konnte nicht gespeichert werden.'));
 }
-const MK_TOOLS = [['pen', 'Freihand'], ['arrow', 'Pfeil'], ['x', 'Kreuz'], ['o', 'Kreis'], ['ok', 'Haken'], ['warn', 'Warnzeichen']];
+const MK_TOOLS = [['pen', 'Freihand'], ['arrow', 'Pfeil'], ['x', 'Kreuz'], ['o', 'Kreis'], ['ok', 'Haken'], ['warn', 'Warnzeichen'], ['q', 'Fragezeichen']];
 const MK_INK = { red: 'Rot', blue: 'Blau', green: 'Grün', pink: 'Pink', black: 'Schwarz' };
 const MK_W = ['Dünn', 'Mittel', 'Dick'];
-const MK_IC = { pen: { p: [3, 17, 7, 8, 11, 15, 15, 6, 21, 12] }, arrow: { s: 8, p: [4, 20, 20, 4] }, x: { s: 15, x: 12, y: 12 }, o: { s: 17, x: 12, y: 12 }, ok: { s: 18, x: 12, y: 12 }, warn: { s: 16, x: 12, y: 13 } };
+const MK_IC = { pen: { p: [3, 17, 7, 8, 11, 15, 15, 6, 21, 12] }, arrow: { s: 8, p: [4, 20, 20, 4] }, x: { s: 15, x: 12, y: 12 }, o: { s: 17, x: 12, y: 12 }, ok: { s: 18, x: 12, y: 12 }, warn: { s: 16, x: 12, y: 13 }, q: { s: 18, x: 12, y: 12 } };
 const mkIcon = (t, c) => `<svg class="mk-ic" viewBox="0 0 24 24" aria-hidden="true">${markSvg({ t, c, w: 2.6, ...MK_IC[t] })}</svg>`;
 function drawMkBar() {
   const el = document.getElementById('pvDraw'); if (!el || !PS || !MK) return;
