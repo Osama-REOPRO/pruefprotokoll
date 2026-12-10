@@ -1724,8 +1724,13 @@ async function visitInfos() {
   const byG = protosByGate(inspections), gById = new Map(gates.map(g => [g.id, g]));
   const infos = visits.map(v => {
     const ts = todos.filter(t => t.visitId === v.id), kinds = (k) => uniq(ts.filter(t => t.gateId && gateKind(gById.get(t.gateId) || {}) === k).map(t => t.gateId)).length;
+    // Nur was rowState braucht, ohne die Kopfdaten zu kopieren (die Übersicht rechnet das für alle Termine)
+    const dm = new Map(), loose = [];
+    for (const t of ts) { if (!t.gateId || !gById.has(t.gateId)) { loose.push(t); continue; } if (!dm.has(t.gateId)) dm.set(t.gateId, { id: t.gateId, todos: [] }); dm.get(t.gateId).todos.push(t); }
+    const ds = [...dm.values()].map(r => ({ ...r, group: r.todos.length > 1, doorDone: !!v.doorDone?.[r.id], proto: r.todos.some(t => t.typ === 'wartung') ? latestProtoOf(byG.get(r.id), v.datum) : null }));
+    const P = progOf(ds, loose);
     const def = ts.filter(t => t.typ === 'wartung' && t.done && t.gateId && (() => { const p = latestProtoOf(byG.get(t.gateId), v.datum); return p && hasDefects(p); })()).length;
-    return { v, n: ts.length, d: ts.filter(t => t.done).length, def, tore: kinds('tor'), tueren: kinds('tuer') };
+    return { v, n: P.n, d: P.d, def, tore: kinds('tor'), tueren: kinds('tuer') };
   });
   return { infos, visits, inspections };
 }
@@ -1750,6 +1755,12 @@ function rowState(r) {
   return ['offen', 'offen'];
 }
 const itemState = (i) => i?.todos ? rowState(i) : protoState(i);
+// Fortschritt eines Termins: gezählt werden Türen und Tore (erledigt = wie die Zeile, bei mehreren Aufgaben das Häkchen
+// der Tür), dazu Aufgaben ohne Tür („Allgemein“). Die Aufgaben einer Tür zählen nicht einzeln.
+const doorDoneCount = (doors) => doors.filter(r => ['fertig', 'maengel'].includes(rowState(r)[0])).length;
+const progOf = (doors, loose) => ({ n: doors.length + loose.length, d: doorDoneCount(doors) + loose.filter(t => t.done).length });
+const doorKinds = (doors) => { const k = (x) => doors.filter(r => (TEMPLATES[r.templateId]?.kind || 'tor') === x).length; return { tore: k('tor'), tueren: k('tuer') }; };
+const kindsLabel = ({ tore, tueren }) => [tueren && cnt(tueren, 'Tür', 'Türen'), tore && cnt(tore, 'Tor', 'Tore')].filter(Boolean).join(' · ');
 async function newVisit(pair = null) {
   const v = ensurePairs({ id: uid(), datum: todayDE(), agName: '', pairs: [pair || { id: uid(), customerId: uid(), siteId: uid(), kunde: {}, objekt: {} }] });
   await db.put('visits', v);
@@ -2576,7 +2587,8 @@ async function visitView(v) {
   const doors = R.doors.filter(r => inP(r.pairId)), loose = R.loose.filter(t => inP(t.pairId));
   const todos = [...doors.flatMap(r => r.todos), ...loose];
   const one = !multi ? v.pairs[0] : (showAll ? null : pairById(v, v.filter));
-  return { R, multi, showAll, one, doors, loose, todos, done: todos.filter(t => t.done).length,
+  const P = progOf(doors, loose);
+  return { R, multi, showAll, one, doors, loose, todos, done: P.d, n: P.n, kinds: kindsLabel(doorKinds(doors)),
     def: doors.filter(r => r.wartung?.done && r.proto && hasDefects(r.proto)).length, protos: doors.filter(r => r.wartung && r.proto).length };
 }
 // Nur die zuletzt begonnene Zeichnung des Termins kommt auf den Bildschirm (schnell hintereinander abgehakt)
@@ -2605,8 +2617,9 @@ async function renderVisit() {
       ${pairChips(v, V.R.doors)}
       <section class="card visit-head">
         ${one ? `<div class="muted small">${esc([one.kunde?.name, [one.objekt?.name, one.objekt?.strasse, one.objekt?.plzOrt].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>` : ''}
-        <div class="vprog"><span class="mini-progress"><span style="width:${V.todos.length ? Math.round(V.done / V.todos.length * 100) : 0}%"></span></span>
-        <b>${V.done} von ${V.todos.length} erledigt</b></div>
+        <div class="vprog"><span class="mini-progress"><span style="width:${V.n ? Math.round(V.done / V.n * 100) : 0}%"></span></span>
+        <b>${V.done} von ${V.n} erledigt</b></div>
+        ${V.kinds ? `<div class="muted small vkinds">${V.kinds}</div>` : ''}
         ${await visitHasPlan(v) ? '<button class="big-btn plan-open" data-act="planOpenVisit">🗺 Auf dem Etagenplan zeigen</button>' : ''}
       </section>
       ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
@@ -2730,7 +2743,7 @@ async function btSave() {
   });
 }
 // Termin neu zeichnen, ohne dass die Liste springt
-async function rerenderVisitKeep() { const y = scrollY; await (/\/edit$/.test(location.hash) ? renderVisitEdit() : renderVisit()); window.scrollTo(0, y); }
+async function rerenderVisitKeep() { const y = scrollY; await (/\/edit$/.test(location.hash) ? renderVisitEdit() : renderVisit()); window.scrollTo(0, y); if (DESK) renderNav(); } // Seitenleiste: Stand „x/y“ des Termins
 
 // Welches Paar bekommt eine neue Tür / ein neues Tor? Gefiltertes Paar, sonst das zuletzt gewählte, sonst fragen.
 function pairForNew(v, inEdit) {
@@ -6548,7 +6561,7 @@ async function renderVisitDesk() {
         ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
         ${doors.length > 1 ? `<label class="vg-lbl muted">${L('Gruppieren', 'Group')} ${vGroupSel('field sm')}</label>` : ''}
         ${doors.length ? vColPick(showAll) : ''}
-        <span class="dk-sum-r">${progBar(V.done, V.todos.length)} <b>${V.done} von ${V.todos.length} erledigt</b>${V.def ? ` · ${V.def} mit Mängeln` : ''}</span>
+        <span class="dk-sum-r">${V.kinds ? `<span class="muted">${V.kinds}</span> · ` : ''}${progBar(V.done, V.n)} <b>${V.done} von ${V.n} erledigt</b>${V.def ? ` · ${V.def} mit Mängeln` : ''}</span>
       </div>
       <section class="dk-panel">
         ${doors.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${wSum}px"` : ''}>
