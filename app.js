@@ -4534,6 +4534,7 @@ const planSuffix = (keepG = false) => `${keepG && planCtx.gid ? `/g/${planCtx.gi
 async function planLoad(sid) {
   const [gates, its] = await Promise.all([db.all('gates'), db.all('inspections')]);
   PS.gates = gates.filter(g => g.siteId === sid);
+  PS.custs = new Map((await db.all('customers')).map(c => [c.id, c]));
   PS.inV = new Map();
   if (planCtx.vid) { const v = await db.get('visits', planCtx.vid); if (v) for (const r of (await visitRows(v)).doors) PS.inV.set(r.id, r); }
   const by = new Map(); its.filter(i => i.gateId && i.siteId === sid).forEach(i => { if (!by.has(i.gateId)) by.set(i.gateId, []); by.get(i.gateId).push(i); });
@@ -4613,23 +4614,59 @@ function drawPins() {
   drawList();
   layoutPins();
 }
-// Liste: Türen und Tore dieser Etage (und ohne Etage), die noch nicht auf dem Plan sind.
+// Liste: Türen und Tore, die noch nicht auf dem Plan sind, mit Filtern. Jede Etage hat ihre eigenen Filter,
+// am Anfang „Etage = diese Etage“. Filter lassen sich nach jeder Eigenschaft der Tür setzen und wieder entfernen.
 // Antippen/Anklicken: dann auf dem Plan tippen/klicken, wo sie ist. Am PC auch direkt auf den Plan ziehen.
+const planFlt = {};
+const pfList = () => planFlt[`${PS.sid}|${PS.fid}`] ||= [{ k: 'etageId', v: PS.fid }];
+const pfDefault = (fs) => fs.length === 1 && fs[0].k === 'etageId' && fs[0].v === PS.fid;
+// Eigenschaften, nach denen man filtern kann: Art, Etage, Kunde und alle Türfelder (Tür und Tor zusammen, gleiche Felder einmal)
+function pfProps() {
+  const out = [
+    { k: 'kind', label: 'Art', get: (g) => gateKind(g), fmt: (v) => v === 'tuer' ? L('Tür', 'Door') : L('Tor', 'Gate') },
+    { k: 'etageId', label: 'Etage', get: (g) => g.etageId || '', fmt: (v) => floorName(PS.site, v) || L('(gelöschte Etage)', '(deleted floor)') },
+  ];
+  if (new Set(PS.gates.map(g => g.customerId || '')).size > 1) out.push({ k: 'kunde', label: 'Kunde', get: (g) => g.customerId || '', fmt: (v) => PS.custs?.get(v)?.name || v });
+  out.push({ k: 'nr', label: 'Nr.', get: (g) => String(gateUnit(g).nr ?? '').trim(), fmt: (v) => v });
+  // Tür-Nr. und Tor-Nr. stecken schon in „Nr.“
+  const seen = new Set([...out.map(x => x.k), ...Object.values(TEMPLATES).map(t => t.unit.nr)]);
+  for (const t of Object.values(TEMPLATES)) for (const [, f] of doorFields(t)) {
+    if (seen.has(f.key) || f.type === 'etage') continue; seen.add(f.key);
+    out.push({ k: f.key, label: f.label, fmt: (v) => v, get: (g) => { const d = doorFields(TEMPLATES[g.templateId] || TEMPLATE_TORE).find(([, x]) => x.key === f.key); return d ? String(g.data?.[d[0]]?.[f.key] ?? '').trim() : ''; } });
+  }
+  return out;
+}
 function drawList() {
   const el = document.getElementById('pvList'); if (!el || !PS) return;
-  const fine = FINE.matches, open = settings.get('planList', fine), other = settings.get('planListOther', false);
+  const fine = FINE.matches, open = settings.get('planList', fine);
+  const all = PS.gates.filter(g => !g.pos), fs = pfList(), props = pfProps(), pBy = new Map(props.map(x => [x.k, x]));
+  const ok = (g) => fs.every(f => !pBy.has(f.k) || pBy.get(f.k).get(g) === f.v);
+  const shown = all.filter(ok);
   // Mit Termin: zuerst die Türen des Termins, die noch nicht auf dem Plan sind
-  const tv = planCtx.vid ? PS.gates.filter(g => !g.pos && PS.inV.has(g.id)).sort(byNr) : [], inT = new Set(tv.map(g => g.id));
-  const main = PS.gates.filter(g => planMain(g) && !inT.has(g.id)).sort(byNr), rest = PS.gates.filter(g => !g.pos && !planMain(g) && !inT.has(g.id)).sort((a, b) => (a.etageId ? 1 : 0) - (b.etageId ? 1 : 0) || byNr(a, b));
+  const tv = planCtx.vid ? shown.filter(g => PS.inV.has(g.id)).sort(byNr) : [], main = shown.filter(g => !tv.includes(g)).sort(byNr);
   el.classList.toggle('open', !!open); el.classList.toggle('fine', fine);
-  if (!tv.length && !main.length && !rest.length) { el.innerHTML = ''; el.classList.add('hidden'); return; }
+  if (!all.length) { el.innerHTML = ''; el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   // Eingeklappt: nur ein kleiner Knopf, der Plan bleibt frei
-  if (!open) { el.innerHTML = `<button type="button" class="pv-list-h mini" data-act="pvListT" title="Türen, die noch nicht auf dem Plan sind, anzeigen">📋 <b>${tv.length + main.length}</b>${tv.length ? ` <span class="pv-list-t">${tv.length} im Termin</span>` : ''}</button>`; return; }
+  if (!open) { el.innerHTML = `<button type="button" class="pv-list-h mini" data-act="pvListT" title="Türen, die noch nicht auf dem Plan sind, anzeigen">📋 <b>${shown.length}</b>${tv.length ? ` <span class="pv-list-t">${L(`${tv.length} im Termin`, `${tv.length} in appointment`)}</span>` : ''}</button>`; return; }
   const row = (g) => { const u = gateUnit(g); return `<button type="button" class="pv-list-row ${PS.armed === g.id ? 'on' : ''}" data-act="pvArm" data-id="${g.id}" title="${fine ? 'Anklicken und dann auf den Plan klicken, oder direkt auf den Plan ziehen' : 'Antippen, dann auf dem Plan tippen'}"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || '–')}</b> <span class="muted small">${esc(u.standort || '')}${g.etageId && g.etageId !== PS.fid ? ' · ' + esc(floorName(PS.site, g.etageId)) : ''}</span></button>`; };
-  el.innerHTML = `<div class="pv-list-top"><span>📋 Noch nicht auf dem Plan <b>${tv.length + main.length}</b></span><button type="button" class="pv-list-x" data-act="pvListT" title="Ausblenden" aria-label="Liste ausblenden">✕</button></div>
-    <div class="pv-list-b">${tv.length ? `<p class="pv-list-sub">Im Termin, nicht auf dem Plan</p>${tv.map(row).join('')}${main.length ? '<p class="pv-list-sub">Weitere auf dieser Etage</p>' : ''}` : ''}${main.map(row).join('') || (tv.length ? '' : `<p class="pv-list-none">Alle Türen dieser Etage sind gesetzt.</p>`)}
-    ${rest.length ? `<button type="button" class="pv-list-sep" data-act="pvListO">${other ? '▾' : '▸'} ${L('Andere Türen', 'Other doors')} (${rest.length})</button>${other ? rest.map(row).join('') : ''}` : ''}</div>`;
+  // Filter: gesetzte als Chips (✕ entfernt), „＋ Filter“ wählt erst die Eigenschaft, dann den Wert
+  const vtxt = (p, v) => v === '' ? L('leer', 'empty') : p.fmt(v);
+  const chips = fs.filter(f => pBy.has(f.k)).map(f => { const p = pBy.get(f.k); return `<button type="button" class="pv-fchip" data-act="pvFltDel" data-k="${esc(f.k)}" title="Filter entfernen"><span>${esc(p.label)}</span>: <b>${esc(vtxt(p, f.v))}</b> <span class="pv-fx" aria-hidden="true">✕</span></button>`; }).join('');
+  let add = '<button type="button" class="pv-fadd" data-act="pvFltAdd">＋ Filter</button>';
+  if (PS.pfAdd != null) {
+    const usable = props.filter(p => all.some(g => p.get(g) !== '') && new Set(all.map(p.get)).size > 1 || fs.some(f => f.k === p.k));
+    const p = pBy.get(PS.pfAdd), cnts = new Map();
+    if (p) all.forEach(g => { const v = p.get(g); cnts.set(v, (cnts.get(v) || 0) + 1); });
+    const vals = [...cnts.keys()].sort((a, b) => (a === '' ? 1 : 0) - (b === '' ? 1 : 0) || String(vtxt(p, a)).localeCompare(String(vtxt(p, b)), 'de', { numeric: true }));
+    add = `<select class="pv-fsel" data-pvfk aria-label="Eigenschaft wählen"><option value="">Eigenschaft wählen …</option>${usable.map(x => `<option value="${esc(x.k)}" ${x.k === PS.pfAdd ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>`
+      + (p ? `<select class="pv-fsel" data-pvfv aria-label="Wert wählen"><option value="" disabled selected>Wert wählen …</option>${vals.map(v => `<option value="${esc(v)}">${esc(vtxt(p, v))} (${cnts.get(v)})</option>`).join('')}</select>` : '')
+      + '<button type="button" class="pv-fadd" data-act="pvFltAdd" title="Abbrechen" aria-label="Abbrechen">✕</button>';
+  }
+  const none = pfDefault(fs) ? 'Alle Türen dieser Etage sind gesetzt.' : 'Keine Tür passt zu den Filtern.';
+  el.innerHTML = `<div class="pv-list-top"><span>📋 Noch nicht auf dem Plan <b>${shown.length}${shown.length !== all.length ? L(` von ${all.length}`, ` of ${all.length}`) : ''}</b></span><button type="button" class="pv-list-x" data-act="pvListT" title="Ausblenden" aria-label="Liste ausblenden">✕</button></div>
+    <div class="pv-flt">${chips}${add}</div>
+    <div class="pv-list-b">${tv.length ? `<p class="pv-list-sub">Im Termin, nicht auf dem Plan</p>${tv.map(row).join('')}${main.length ? '<p class="pv-list-sub">Weitere</p>' : ''}` : ''}${main.map(row).join('') || (tv.length ? '' : `<p class="pv-list-none">${none}</p>`)}</div>`;
 }
 let listD = null, listWired = false;
 function listDrag() {
@@ -5248,7 +5285,8 @@ document.addEventListener('click', async (e) => {
     case 'planGo': closeJump(); return location.hash.startsWith('#/plan/') ? location.replace(`#/plan/${b.dataset.site}/${b.dataset.id}${planSuffix()}`) : (location.hash = `#/plan/${b.dataset.site}/${b.dataset.id}`);
     case 'pvPlace': if (!PS) return; PS.place = !PS.place; PS.armed = null; if (!PS.place && PS.find) closeFind(); return setPlaceHint();
     case 'pvFindX': return closeFind();
-    case 'pvListO': settings.set('planListOther', !settings.get('planListOther', false)); drawList(); return layoutPins();
+    case 'pvFltAdd': PS.pfAdd = PS.pfAdd == null ? '' : null; drawList(); layoutPins(); if (PS.pfAdd != null) document.querySelector('#pvList [data-pvfk]')?.focus(); return;
+    case 'pvFltDel': { const fs = pfList(); fs.splice(fs.findIndex(f => f.k === b.dataset.k), 1); drawList(); return layoutPins(); }
     case 'pvListT': settings.set('planList', !settings.get('planList', FINE.matches)); drawList(); return layoutPins();
     case 'pvArm': { if (!PS || b.dataset.noclick) return; PS.armed = PS.armed === b.dataset.id ? null : b.dataset.id; PS.place = false; if (PS.find) closeFind(); if (PS.sel) closeCard();
       if (!FINE.matches && PS.armed) settings.set('planList', false); setPlaceHint(); drawPins(); return; }
@@ -5599,6 +5637,12 @@ document.addEventListener('input', (e) => {
 let ckChain = Promise.resolve();
 document.addEventListener('change', (e) => {
   if (e.target.matches?.('select[data-pvvisit]')) return planSetVid(e.target.value);
+  if (e.target.matches?.('select[data-pvfk]') && PS) { PS.pfAdd = e.target.value; drawList(); return document.querySelector('#pvList [data-pvfv]')?.focus(); }
+  if (e.target.matches?.('select[data-pvfv]') && PS) {
+    const fs = pfList(), k = PS.pfAdd, i = fs.findIndex(f => f.k === k);
+    if (i >= 0) fs[i].v = e.target.value; else fs.push({ k, v: e.target.value });
+    PS.pfAdd = null; drawList(); return layoutPins();
+  }
   if (e.target.dataset?.gd) logDoorEdit(e.target.dataset.gd);
   // Kurzschreibweise (z. B. 010324) erst ausschreiben, dann „letztes Mal“ und Termin-Datum nachziehen
   if (e.target.matches?.('input[data-date]')) dateFix(e.target);

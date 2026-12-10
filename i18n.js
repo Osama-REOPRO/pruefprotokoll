@@ -317,6 +317,8 @@ export const EN = {
   'Anklicken und dann auf den Plan klicken, oder direkt auf den Plan ziehen': 'Click, then click on the plan, or drag straight onto the plan',
   'Antippen, dann auf dem Plan tippen': 'Tap, then tap on the plan', 'Ausblenden': 'Hide', 'Liste ausblenden': 'Hide list',
   'Noch nicht auf dem Plan': 'Not on the plan yet', 'Alle Türen dieser Etage sind gesetzt.': 'All doors on this floor are placed.',
+  // Filter der Liste „Noch nicht auf dem Plan“
+  'Filter entfernen': 'Remove filter', '＋ Filter': '＋ Filter', 'Eigenschaft wählen': 'Choose property', 'Eigenschaft wählen …': 'Choose property …', 'Wert wählen': 'Choose value', 'Wert wählen …': 'Choose value …', 'Weitere': 'Others',
   'auf dem Plan gesetzt': 'placed on the plan', 'Auf den Plan tippen, wo eine Tür oder ein Tor ist': 'Tap on the plan where a door or gate is',
   'schon hier auf dem Plan': 'already on this plan', 'diese Etage': 'this floor', 'Vom Plan nehmen ( Entf )': 'Remove from plan ( Del )',
   'Vom Plan': 'From plan', 'ohne Nr.': 'no no.', 'Prüfen': 'Inspect', 'Heutige Prüfung': 'Today\'s inspection', 'Verschieben': 'Move',
