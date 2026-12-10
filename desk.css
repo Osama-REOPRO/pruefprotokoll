@@ -139,8 +139,8 @@ html.desk .empty { padding: 20px 0; }
 html.desk .eyebrow { font-size: .72em; }
 
 /* Formulare: Beschriftung links neben dem Feld, Gruppen nebeneinander */
-html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group) { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 12px; align-items: start; }
-html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group) > :not(.form-group) { grid-column: 1 / -1; }
+html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group, .pair-ents) { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 12px; align-items: start; }
+html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group, .pair-ents) > :not(.form-group) { grid-column: 1 / -1; }
 html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group) > .form-group { margin: 0; }
 html.desk .form-group .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
 html.desk .form-group .fld { display: grid; grid-template-columns: 118px 1fr; align-items: center; gap: 2px 8px; grid-column: 1 / -1; width: auto; }
@@ -234,8 +234,13 @@ html.desk .gtoc-side { left: var(--nav-off); top: 44px; width: 240px; background
 html.desk .guide.has-toc { margin-left: 240px; max-width: 900px; }
 html.desk .gdoc { border-radius: 8px; }
 html.desk .bar-title br { display: none; }
-html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group) > .big-btn { justify-self: start; }
-html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group) > section.card:first-child:not(.form-group) .fld { max-width: 320px; }
+html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group, .pair-ents) > .big-btn { justify-self: start; }
+html.desk main.step .pair-ents { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; margin-bottom: 12px; }
+html.desk main.step .pair-ents > .card { margin: 0; }
+html.desk .pair-ent .ent-card { min-height: 52px; padding: 8px 12px; }
+html.desk .pair-ent .ent-card:hover { background: var(--info-bg); }
+html.desk .pair-ent h2 { font-size: 1em; }
+html.desk :is(main.step:not(.dk-all), .dk-sec):has(.form-group, .pair-ents) > section.card:first-child:not(.form-group) .fld { max-width: 320px; }
 html.desk :is(main.step:not(.dk-all), .dk-sec) > .big-btn + .big-btn { margin-left: 0; }
 /* Abschluss in zwei Spalten: Unterschriften nebeneinander */
 html.desk :is(main.step:not(.dk-all), .dk-sec):has(.summary) { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
