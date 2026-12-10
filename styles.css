@@ -992,3 +992,5 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .pv-pin.flash, .pv-lbl.flash { animation: pvflash .7s ease-out 3; z-index: 3; }
 @keyframes pvflash { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 80%, transparent), 0 1px 4px rgba(0,0,0,.45); } to { box-shadow: 0 0 0 20px color-mix(in srgb, var(--brand) 0%, transparent), 0 1px 4px rgba(0,0,0,.45); } }
 @media (prefers-reduced-motion: reduce) { .pv-pin.flash, .pv-lbl.flash { animation: none; outline: 3px solid var(--brand); outline-offset: 3px; } }
+.pv-srch-sub { margin: 6px 0 0; padding: 8px 10px 4px; border-top: 1px solid var(--line); font-size: .8em; font-weight: 700; color: var(--muted); }
+.pv-srch-sub.top { border-top: 0; margin-top: 0; }
