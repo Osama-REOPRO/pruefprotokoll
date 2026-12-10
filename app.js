@@ -4508,7 +4508,7 @@ async function renderPlan(sid, fid) {
     },
   });
   setTimeout(() => { document.getElementById('pvHint')?.classList.add('gone'); layoutPins(); }, 4000);
-  { const ctl = planCtl; MK = mountMarkup(stage.querySelector('.pv-world'), { w: f.map.w, h: f.map.h, marks: f.map.marks || [], ctl: () => ctl, onSave: (m) => mkSave(sid, f.id, m), onChange: drawMkBar });
+  { const ctl = planCtl; MK = mountMarkup(stage.querySelector('.pv-world'), { w: f.map.w, h: f.map.h, marks: f.map.marks || [], ctl: () => ctl, onSave: (m) => mkSave(sid, f.id, m), onChange: drawMkBar, onTextAt: (at) => mkTextOpen(at) });
     Object.assign(MK.st, settings.get('mkSt', {})); }
   if (isPdf) {
     const ctl = planCtl;
@@ -4542,30 +4542,53 @@ function mkSave(sid, fid, marks) {
     await db.put('sites', st);
   }).catch(() => snack('Zeichnung konnte nicht gespeichert werden.'));
 }
-const MK_TOOLS = [['select', 'Auswählen: Zeichnung antippen, dann ziehen; am runden Griff ziehen: Größe und Drehung'], ['pen', 'Freihand'], ['arrow', 'Pfeil'], ['x', 'Kreuz'], ['o', 'Kreis'], ['ok', 'Haken'], ['warn', 'Warnzeichen'], ['q', 'Fragezeichen']];
+const MK_TOOLS = [['select', 'Auswählen: Zeichnung antippen, dann ziehen; am runden Griff ziehen: Größe und Drehung'], ['pen', 'Freihand'], ['arrow', 'Pfeil'], ['rect', 'Rechteck: von Ecke zu Ecke ziehen'], ['o', 'Kreis: tippen, oder von der Mitte aus ziehen'], ['text', 'Text: auf den Plan tippen, dann schreiben']];
+const MK_STAMPS = [['x', 'Kreuz'], ['ok', 'Haken'], ['warn', 'Warnzeichen'], ['q', 'Fragezeichen']];
 const MK_INK = { red: 'Rot', blue: 'Blau', green: 'Grün', pink: 'Pink', black: 'Schwarz' };
 const MK_W = ['Dünn', 'Mittel', 'Dick'];
-const MK_IC = { pen: { p: [3, 17, 7, 8, 11, 15, 15, 6, 21, 12] }, arrow: { s: 8, p: [4, 20, 20, 4] }, x: { s: 15, x: 12, y: 12 }, o: { s: 17, x: 12, y: 12 }, ok: { s: 18, x: 12, y: 12 }, warn: { s: 16, x: 12, y: 13 }, q: { s: 18, x: 12, y: 12 } };
+const MK_IC = { pen: { p: [3, 17, 7, 8, 11, 15, 15, 6, 21, 12] }, arrow: { s: 8, p: [4, 20, 20, 4] }, x: { s: 15, x: 12, y: 12 }, o: { s: 17, x: 12, y: 12 }, ok: { s: 18, x: 12, y: 12 }, warn: { s: 16, x: 12, y: 13 }, q: { s: 18, x: 12, y: 12 }, rect: { p: [4, 6, 20, 6, 20, 18, 4, 18] }, text: { s: 19, x: 12, y: 12, b: 2, txt: 'T' } };
 const mkIcon = (t, c) => t === 'select' ? '<svg class="mk-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v16l4.2-4.1 3 6.6 2.8-1.3-3-6.4H19z" fill="currentColor"/></svg>' : `<svg class="mk-ic" viewBox="0 0 24 24" aria-hidden="true">${markSvg({ t, c, w: 2.6, ...MK_IC[t] })}</svg>`;
 function drawMkBar() {
   const el = document.getElementById('pvDraw'); if (!el || !PS || !MK) return;
   el.classList.toggle('hidden', !PS.draw);
   if (!PS.draw) return;
-  const s = MK.st, on = (x) => x ? ' on' : '';
-  el.innerHTML = `<div class="pv-dr">${MK_TOOLS.map(([t, n]) => `<button type="button" class="pv-b mk-t${on(s.tool === t)}" data-act="mkTool" data-t="${t}" title="${n}" aria-label="${n}" aria-pressed="${s.tool === t}">${mkIcon(t, s.ink)}</button>`).join('')}
-</div>
+  const s = MK.st, on = (x) => x ? ' on' : '', selM = MK.selected;
+  const tb = ([t, n]) => `<button type="button" class="pv-b mk-t${on(s.tool === t)}" data-act="mkTool" data-t="${t}" title="${n}" aria-label="${n}" aria-pressed="${s.tool === t}">${mkIcon(t, s.ink)}</button>`;
+  // Zeilen: Werkzeuge · Zeichen und Aktionen · Farben und Stärken (am PC nebeneinander)
+  el.innerHTML = `<div class="pv-dr">${MK_TOOLS.map(tb).join('')}<button type="button" class="pv-b wide mk-done" data-act="mkOff">Fertig</button></div>
+    <div class="pv-dr">${MK_STAMPS.map(tb).join('')}
+      <button type="button" class="pv-b mk-t${on(s.tool === 'erase')}" data-act="mkTool" data-t="erase" title="Radierer: über eine Zeichnung wischen" aria-label="Radierer" aria-pressed="${s.tool === 'erase'}">🧽</button>
+      <button type="button" class="pv-b" data-act="mkUndo" title="Rückgängig" aria-label="Rückgängig" ${MK.canUndo ? '' : 'disabled'}>↶</button>
+      ${selM?.t === 'text' ? '<button type="button" class="pv-b" data-act="mkTxtEdit" title="Text ändern" aria-label="Text ändern">✎</button>' : ''}
+      ${selM ? '<button type="button" class="pv-b mk-del" data-act="mkDel" title="Ausgewählte Zeichnung löschen" aria-label="Ausgewählte Zeichnung löschen">🗑</button>' : ''}</div>
     <div class="pv-dr">${INKS.map(c => `<button type="button" class="mk-ink mk-bg-${c}${on(s.ink === c)}" data-act="mkInk" data-c="${c}" title="${MK_INK[c]}" aria-label="${MK_INK[c]}" aria-pressed="${s.ink === c}"></button>`).join('')}
       <span class="pv-sep"></span>
       ${WIDTHS.map((w, i) => `<button type="button" class="pv-b mk-w${on(s.wi === i)}" data-act="mkW" data-i="${i}" title="${MK_W[i]}" aria-label="${MK_W[i]}" aria-pressed="${s.wi === i}"><i class="mk-bg-${s.ink}" style="width:${w * 1.6 + 3}px;height:${w * 1.6 + 3}px"></i></button>`).join('')}
-</div>
-    <div class="pv-dr"><button type="button" class="pv-b mk-t${on(s.tool === 'erase')}" data-act="mkTool" data-t="erase" title="Radierer: über eine Zeichnung wischen" aria-label="Radierer" aria-pressed="${s.tool === 'erase'}">🧽</button>
-      <button type="button" class="pv-b" data-act="mkUndo" title="Rückgängig" aria-label="Rückgängig" ${MK.canUndo ? '' : 'disabled'}>↶</button>
-      ${MK.selected ? '<button type="button" class="pv-b mk-del" data-act="mkDel" title="Ausgewählte Zeichnung löschen" aria-label="Ausgewählte Zeichnung löschen">🗑</button>' : ''}
-      <button type="button" class="pv-b wide mk-done" data-act="mkOff">Fertig</button></div>`;
+</div>`;
+}
+// Text schreiben / ändern: kleines Fenster oben über dem Plan (Tastatur am Handy verdeckt es nicht)
+function mkTextOpen(at, val = '') {
+  mkTextClose();
+  PS.txt = at ? { at } : { edit: true };
+  document.getElementById('pvStage')?.insertAdjacentHTML('beforeend', `<div class="pv-ui pv-txt" id="pvTxt">
+    <textarea class="field" id="pvTxtIn" rows="3" translate="no" placeholder="Text eingeben (mehrere Zeilen möglich)">${esc(val)}</textarea>
+    <div class="pv-txt-b"><button type="button" class="pv-b" data-act="mkTxtX">Abbrechen</button><button type="button" class="pv-b wide mk-done" data-act="mkTxtOk">Übernehmen</button></div></div>`);
+  const ta = document.getElementById('pvTxtIn');
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); mkTextOk(); } // i18n-ok (Taste)
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); mkTextClose(); } // i18n-ok (Taste)
+  });
+  setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 30);
+}
+function mkTextClose() { document.getElementById('pvTxt')?.remove(); if (PS) PS.txt = null; }
+function mkTextOk() {
+  const val = document.getElementById('pvTxtIn')?.value || '', t = PS?.txt; mkTextClose();
+  if (!t || !MK) return;
+  if (t.edit) MK.setText(val); else MK.addText(t.at, val);
 }
 function mkMode(onOff) {
   if (!PS || !MK) return;
-  PS.draw = onOff; if (!onOff) MK.deselect();
+  PS.draw = onOff; if (!onOff) { MK.deselect(); mkTextClose(); }
   if (onOff) { PS.place = false; PS.armed = null; if (PS.find) closeFind(); if (PS.sel) { closeCard(); drawPins(); } setPlaceHint(); }
   document.querySelector('.pv')?.classList.toggle('drawing', onOff);
   drawMkBar();
@@ -4575,8 +4598,9 @@ function mkMode(onOff) {
     h.classList.remove('gone'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.add('gone'), 3500);
   }
 }
-// Ist etwas gewählt, ändern Farbe und Stärke auch die gewählte Zeichnung; ein anderes Werkzeug hebt die Auswahl auf
-function mkSet(k, v) { if (!MK) return; MK.st[k] = v; if (MK.selected && (k === 'ink' || k === 'wi')) MK.restyle(k, v); if (k === 'tool' && v !== 'select') MK.deselect(); if (k === 'ink' && MK.st.tool === 'erase') MK.st.tool = 'pen'; settings.set('mkSt', { ...MK.st }); drawMkBar(); }
+// Ist etwas (mit „Auswählen“ oder durch Antippen) gewählt, ändern Farbe und Stärke die gewählte Zeichnung. Ein eben
+// gesetztes Zeichen ist nur zum Verschieben / Drehen gewählt: Farbe und Stärke gelten dann für das Nächste. ein anderes Werkzeug hebt die Auswahl auf
+function mkSet(k, v) { if (!MK) return; MK.st[k] = v; if (MK.selected && (k === 'ink' || k === 'wi')) { if (MK.selAuto) MK.deselect(); else MK.restyle(k, v); } if (k === 'tool' && v !== 'select') MK.deselect(); if (k === 'ink' && MK.st.tool === 'erase') MK.st.tool = 'pen'; settings.set('mkSt', { ...MK.st }); drawMkBar(); }
 
 // ---------- Türen und Tore auf dem Plan ----------
 // gate.pos = { etageId, x, y } in Bildpixeln. Markierungen liegen über dem Bild und bleiben beim Zoomen und Drehen
@@ -5394,6 +5418,9 @@ document.addEventListener('click', async (e) => {
     case 'mkW': return mkSet('wi', +b.dataset.i);
     case 'mkUndo': return MK?.undo();
     case 'mkDel': return MK?.remove();
+    case 'mkTxtOk': return mkTextOk();
+    case 'mkTxtX': return mkTextClose();
+    case 'mkTxtEdit': return MK?.selected?.t === 'text' && mkTextOpen(null, MK.selected.txt);
     case 'pvKeys': return planKeys();
     case 'learnPick': return learnPick(b);
     case 'grpOpen': openGrps.add(`${insp.id}:${b.dataset.g}`); return renderStepKeepScroll();
