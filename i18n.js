@@ -349,7 +349,7 @@ export const EN = {
   'Markierte Zeilen löschen': 'Delete marked rows', '↺ Gelöschte zurückholen': '↺ Bring back deleted', 'Spalte löschen': 'Delete column', 'Markieren': 'Mark', 'Dieses Blatt ist leer.': 'This sheet is empty.',
   'Weiter: Vorschau ›': 'Next: preview ›', 'Oben jeder Spalte, die übernommen werden soll, ein Feld geben.': 'At the top, give each column you want to import a field.',
   'neue Etage': 'new floor', 'gibt es schon': 'already exists', 'Überspringen': 'Skip', 'Leeres ergänzen': 'Fill empty fields', 'doppelt in der Liste': 'twice in the list',
-  'Alle überspringen': 'Skip all', 'Bei allen Leeres ergänzen': 'Fill empty fields for all', 'Zeile': 'Row', 'Nichts zu übernehmen': 'Nothing to import', 'aus Excel-Liste': 'from Excel list',
+  'Alle überspringen': 'Skip all', 'Bei allen Leeres ergänzen': 'Fill empty fields for all', 'Zeile': 'Row', 'Nichts zu übernehmen': 'Nothing to import', 'aus Excel-Liste': 'from Excel list', '→ Notiz (als Liste)': '→ Note (as a list)',
 };
 
 const RULES = [
