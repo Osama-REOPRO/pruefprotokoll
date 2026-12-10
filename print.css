@@ -91,7 +91,7 @@
 
 @media print {
   html, body { background: #fff !important; }
-  .print-bar, .print-hint, .bottom, #snack, #sheet, #appver { display: none !important; }
+  .print-bar, .print-hint, .print-opt, .bottom, #snack, #sheet, #appver { display: none !important; }
   /* Desktop: Seitenleiste und ihr Platz gehören nicht aufs Papier */
   #dknav, .gtoc-side { display: none !important; }
   html.desk body, body { padding: 0 !important; margin: 0 !important; }
@@ -138,3 +138,11 @@
 .ptuer .paddr { margin-bottom: 1.2mm; }
 .popt.psonst { display: flex; align-items: flex-end; gap: 1mm; }
 .psonst .pfill { flex: 1; min-width: 20mm; border-bottom: .2mm solid #000; height: 3.6mm; padding-left: 1mm; line-height: 1; }
+
+/* Liste „nicht wartungspflichtig“ hinten am Termin-Ausdruck */
+.pnowp-intro { margin: 5mm 0 4mm; font-size: 10pt; }
+.pnowp-t { width: 100%; border-collapse: collapse; font-size: 10pt; }
+.pnowp-t th, .pnowp-t td { border: .3mm solid #000; padding: 1.6mm 2mm; text-align: left; vertical-align: top; }
+.pnowp-t th { background: #eee; font-weight: 700; }
+.print-opt { display: flex; align-items: center; gap: 8px; margin: 10px 12px 0; font-size: .9em; }
+.print-opt input { width: 20px; height: 20px; }

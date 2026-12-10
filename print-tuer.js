@@ -1,7 +1,7 @@
 // Druckansicht: "Abnahme- / Inbetriebnahme- & Prüfprotokoll" für Türen, wie das Papierformular.
 import { esc, box, mini, ink, pnote, printDefectLines, shadeRows } from './print-tore.js';
 
-const SIG_AND_HEAD = {
+export const SIG_AND_HEAD = {
   head: (title, angebot) => `
     <header class="phead">
       <div class="pco"><b>Hotz Torservice GmbH</b><br>Bitterfelder Straße 12<br>12681 Berlin<br><b>Tel:</b> +49 30 934 986 40<br><b>Notdienst:</b> +49 1738650030</div>

@@ -87,6 +87,8 @@
   .pin.other .dot { width: 9px; height: 9px; background: transparent; border: 1.5px solid #9aa1ab; box-shadow: none; opacity: .7; }
   .pin.neutral .dot { background: #64748b; }
   .pin.neutral .lbl { background: #fff; color: #334155; border-color: #94a3b8; }
+  .pin.nowp .dot { width: 10px; height: 10px; background: transparent; border: 1.5px solid #9aa1ab; box-shadow: none; }
+  .pin.nowp .lbl { background: #fff; color: #9aa1ab; border: 1.5px solid #9aa1ab; font-weight: 600; }
   .legend { display: flex; gap: 14px; align-items: center; font-size: .85em; margin-top: 8px; color: var(--muted); }
   .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 
@@ -222,9 +224,11 @@
         <div class="pin neutral" style="left:70%;top:72%"><span class="dot"></span><span class="lbl">T3</span></div>
         <div class="pin neutral" style="left:55%;top:30%"><span class="dot"></span><span class="lbl">T1</span></div>
         <div class="pin neutral" style="left:30%;top:75%"><span class="dot"></span><span class="lbl">T4</span></div>
+        <div class="pin nowp" style="left:85%;top:45%"><span class="dot"></span><span class="lbl">T5</span></div>
       </div>
       <ul class="rules muted" style="font-size:.9em">
         <li>Nothing is due here, so all pins are neutral. No status colours, no Mängel.</li>
+        <li><b>No Wartungspflicht</b> (T5): grey hollow dot, grey label. Still visible, but clearly not a to-do. Same in both modes, unless the door was added to the Termin by hand; then it shows its Termin status like any other.</li>
       </ul>
     </div>
   </div>
