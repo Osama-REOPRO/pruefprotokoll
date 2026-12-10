@@ -994,3 +994,21 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .pv-pin.flash, .pv-lbl.flash { animation: none; outline: 3px solid var(--brand); outline-offset: 3px; } }
 .pv-srch-sub { margin: 6px 0 0; padding: 8px 10px 4px; border-top: 1px solid var(--line); font-size: .8em; font-weight: 700; color: var(--muted); }
 .pv-srch-sub.top { border-top: 0; margin-top: 0; }
+/* Tür mit mehreren Aufgaben (Gruppe): großes Häkchen „Tür fertig“ mit Zähler, Aufgaben eingerückt an einer Linie.
+   Alle Häkchen von Hand und unabhängig. Gestrichelt grau = Aufgaben noch offen, orange mit Hof = nur die Tür fehlt noch. */
+.vt-gcb { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 1px; align-self: center; }
+.vt-gcb small { font-size: 11px; font-weight: 700; color: var(--muted); line-height: 1; }
+.vt-card .vt-gcb .vt-cb { align-self: auto; }
+.vt-gcb.wait .vt-cb { border-style: dashed; border-color: var(--quiet); }
+.vt-gcb.ready .vt-cb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--attn) 22%, transparent); }
+.vt-card .vt-tree { margin: 0 0 6px 20px; border-left: 2px solid var(--line); }
+.vt-card .vt-tree .vt-sub { border-top: 0; padding-left: 0; min-height: 44px; }
+.vt-card .vt-tree .vt-sub::before { content: ""; flex: 0 0 10px; border-top: 2px solid var(--line); }
+.vt-tree .vt-txt { font-size: .95em; text-decoration-thickness: 1px; }
+.vt-tree a.vt-txt { text-decoration: none; }
+.vt-tree a.vt-txt.done b { text-decoration: line-through; }
+.vt-tree .vt-txt .pill { margin-left: 2px; }
+.vt-card .vt-foldrow { border-top: 0; min-height: 0; padding: 0 0 6px 12px; }
+.vt-card.vt-group:is(.st-fertig, .st-maengel) .vt-foldrow { padding-top: 0; }
+.vt-fold { font-size: .85em; color: var(--muted); }
+.pv-door { border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 2px; }
