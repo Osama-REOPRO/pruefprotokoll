@@ -5266,8 +5266,11 @@ const srchPlaced = (g) => !!(g.pos && floorsOf(PS.site).some(f => f.id === g.pos
 function srchHits(q) {
   if (!q.trim()) return [];
   const R = { sById: new Map([[PS.sid, PS.site]]), cById: PS.custs || new Map() };
-  return PS.gates.map(g => [g, doorScore(g, q, R)]).filter(([, sc]) => sc > 0).sort((a, b) => b[1] - a[1] || byNr(a[0], b[0])).slice(0, 50).map(([g]) => g);
+  // Zuerst die Türen dieser Etage (hier gesetzt, oder noch nicht gesetzt, aber dieser Etage zugeordnet), dann die übrigen
+  return PS.gates.map(g => [g, doorScore(g, q, R)]).filter(([, sc]) => sc > 0)
+    .sort((a, b) => srchOther(a[0]) - srchOther(b[0]) || b[1] - a[1] || byNr(a[0], b[0])).slice(0, 50).map(([g]) => g);
 }
+const srchOther = (g) => (srchPlaced(g) ? g.pos.etageId : g.etageId) === PS.fid ? 0 : 1;
 function openSrch() {
   if (!PS || !planCtl) return;
   if (document.getElementById('pvSrch')) return document.getElementById('pvSrchIn')?.select();
@@ -5292,7 +5295,8 @@ function drawSrch() {
   box.classList.remove('hidden');
   const where = (g) => srchPlaced(g) ? (g.pos.etageId === PS.fid ? L('auf diesem Plan', 'on this plan') : `📍 ${floorName(PS.site, g.pos.etageId)}`)
     : [floorName(PS.site, g.etageId), L('nicht auf dem Plan', 'not on the plan')].filter(Boolean).join(' · ');
-  box.innerHTML = hits.map((g, i) => { const u = gateUnit(g); return `<button class="pv-find-row ${i === PS.sIdx ? 'on' : ''}" data-act="pvSrchPick" data-id="${g.id}"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || '–')}</b> <span class="muted">${esc(u.standort || '')}</span><br><span class="muted small">${esc([u.typ, where(g)].filter(Boolean).join(' · '))}</span></button>`; }).join('')
+  const first = hits.findIndex(g => srchOther(g));
+  box.innerHTML = hits.map((g, i) => { const u = gateUnit(g); return `${i === first ? `<p class="pv-srch-sub ${i ? '' : 'top'}">${i ? 'Von anderen Etagen' : L(`Auf ${esc(floorName(PS.site, PS.fid) || 'dieser Etage')} nichts gefunden. Von anderen Etagen:`, `Nothing found on ${esc(floorName(PS.site, PS.fid) || 'this floor')}. From other floors:`)}</p>` : ''}<button class="pv-find-row ${i === PS.sIdx ? 'on' : ''}" data-act="pvSrchPick" data-id="${g.id}"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || '–')}</b> <span class="muted">${esc(u.standort || '')}</span><br><span class="muted small">${esc([u.typ, where(g)].filter(Boolean).join(' · '))}</span></button>`; }).join('')
     || '<p class="muted small pv-find-empty">Keine Tür und kein Tor passt zur Suche.</p>';
   box.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
 }
