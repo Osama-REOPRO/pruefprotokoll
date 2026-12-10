@@ -923,6 +923,16 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .mk-ink { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); padding: 0; margin: 0 2px; cursor: pointer; }
 .mk-ink.on { border-color: #fff; box-shadow: 0 0 0 2px #fff; }
 .mk-w i { display: block; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255,255,255,.7); }
+.mkt { paint-order: stroke; stroke: #fff; stroke-linejoin: round; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; white-space: pre; }
+.mkf-red { fill: var(--mk-red); } .mkf-blue { fill: var(--mk-blue); } .mkf-green { fill: var(--mk-green); } .mkf-pink { fill: var(--mk-pink); } .mkf-black { fill: var(--mk-black); }
+.pv-txt { position: absolute; z-index: 4; left: 50%; top: 10px; transform: translateX(-50%); width: min(420px, calc(100% - 16px)); padding: 8px; border-radius: 12px; background: rgba(20,24,30,.94); box-shadow: 0 6px 24px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 6px; }
+.pv-txt textarea { width: 100%; min-height: 76px; resize: vertical; font-size: 16px; }
+.pv-txt-b { display: flex; justify-content: flex-end; gap: 6px; }
+.pv-txt .pv-b { height: 40px; }
+.pv-txt .mk-done { background: var(--brand); color: var(--brand-ink); }
+.mk-sel { fill: none; stroke: var(--brand); }
+.mk-hd { fill: #fff; stroke: var(--brand); }
+.pv-draw .mk-del { color: var(--error); }
 .pv-draw .mk-done { background: var(--brand); color: var(--brand-ink); margin-left: 4px; }
 .pv-draw .mk-done:hover { background: var(--brand); filter: brightness(1.1); }
 

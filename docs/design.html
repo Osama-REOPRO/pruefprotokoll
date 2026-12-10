@@ -230,11 +230,13 @@
   </div>
 
   <h2>4b. Drawing on the floor plan <span class="badge agreed">AGREED</span></h2>
-  <p>Osama asked for this (Dec 2026): mark up the plan with symbols (✕, ○, ✓, ⚠, ?), arrows and freehand lines in a chosen colour and thickness.</p>
+  <p>Osama asked for this (Dec 2026): mark up the plan with symbols (✕, ✓, ⚠, ?), arrows, freehand lines, rectangles (corner to corner), circles (tap, or drag out from the centre) and multi-line text, in a chosen colour and thickness (for text: boldness).</p>
   <ul class="rules muted" style="font-size:.9em">
     <li>The pen colours (red, blue, green, pink, black: <code>--mk-*</code> in <code>styles.css</code>) are the user's own ink on the paper plan. They are <b>not</b> part of the interface colour language above and mean nothing to the app. Orange is left out on purpose, so a drawing is never mistaken for an open door pin.</li>
     <li>Drawings lie under the door pins and turn and zoom with the plan. Saved per floor plan.</li>
     <li>✏️ switches drawing on. While drawing, one finger / the left mouse button draws; two fingers, the wheel, Space or the middle button move the plan. Pins can't be tapped until “Fertig”.</li>
+    <li>A symbol or text that was just placed is selected only for moving / resizing / rotating; picking a colour or thickness then applies to the next drawing. Tapping it (or the pointer tool) selects it for real, then colour and thickness change it.</li>
+    <li>A placed drawing can be selected (pointer tool, or a symbol is selected right after placing it): blue dashed ring = selected, round white handle with blue edge = drag for size and rotation, drag the drawing to move it, colour / thickness then change it, 🗑 (red, delete) removes it.</li>
     <li>The selected tool, colour and thickness are shown white (like the selected floor tab); “Fertig” is blue (tappable).</li>
   </ul>
 
