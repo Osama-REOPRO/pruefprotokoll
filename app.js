@@ -5253,7 +5253,6 @@ function openCard(gid) {
       <a class="pv-cb lk" href="#/d/${gid}" ${DESK ? 'target="_blank"' : `data-act="menuGo" data-href="#/d/${gid}"`}>🚪 ${L(`${esc(u.noun)} öffnen`, `Open ${esc(lc(u.noun))}`)}</a>
       ${!g.pos ? `<button class="pv-cb primary" data-act="pvMove" data-id="${gid}" title="${FINE.matches ? 'Dann auf den Plan klicken, wo sie ist' : 'Dann auf dem Plan tippen, wo sie ist'}">📍 Auf dem Plan setzen</button>`
         : `${FINE.matches ? '' : `<button class="pv-cb" data-act="pvMove" data-id="${gid}">↔ Verschieben</button>`}
-      ${lblAt(g.pos) ? `<button class="pv-cb" data-act="pvLblReset" data-id="${gid}" title="Nummer wieder direkt neben den Punkt setzen">↺ Nummer an den Punkt</button>` : ''}
       <button class="pv-cb" data-act="pvUnpin" data-id="${gid}" title="Vom Plan entfernen ( Entf )">✕ Vom Plan entfernen</button>`}
     </div></div>`);
 }
@@ -5750,7 +5749,6 @@ document.addEventListener('click', async (e) => {
     case 'pvCardX': closeCard(); return drawPins();
     case 'pvOpenItem': { const i = await db.get('inspections', b.dataset.id); return i && openItem(i); }
     case 'pvAddToVisit': return planAddToVisit(b.dataset.id);
-    case 'pvLblReset': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g?.pos) return; const { lx, ly, lbx, lby, ...p } = g.pos; g.pos = p; await savePos(g, p); return openCard(g.id); }
     case 'pvMove': PS.armed = b.dataset.id; PS.place = false; closeCard(); if (!FINE.matches) settings.set('planList', false); drawPins(); return setPlaceHint();
     // Zeile der Liste „Noch nicht auf dem Plan“: Angaben der Tür zeigen wie beim Antippen einer Nummer; Setzen geht im Kärtchen
     case 'pvListOpen': { if (!PS || b.dataset.noclick) return; const id = b.dataset.id; PS.armed = null; PS.place = false; if (PS.find) closeFind(); setPlaceHint();
