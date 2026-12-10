@@ -1033,3 +1033,8 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .vt-card.vt-group:is(.st-fertig, .st-maengel) .vt-foldrow { padding-top: 0; }
 .vt-fold { font-size: .85em; color: var(--muted); }
 .pv-door { border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 2px; }
+/* Wann abgehakt: klein und gedeckt hinter dem Text, nicht durchgestrichen */
+.vt-when { display: inline-block; margin-left: 6px; font-size: .78em; font-weight: 500; color: var(--muted); white-space: nowrap; text-decoration: none; }
+/* Schmale erledigte Zeile: die Zeit des Häkchens als kleine zweite Zeile, damit Standort und Nr. Platz behalten */
+.vt-card:is(.st-fertig, .st-maengel) .gate-txt:has(> .vt-when) { flex-wrap: wrap; row-gap: 0; }
+.vt-card:is(.st-fertig, .st-maengel) .gate-txt > .vt-when { flex: 0 0 100%; margin: 0; line-height: 1.2; }

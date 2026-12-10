@@ -1733,7 +1733,7 @@ async function visitRows(v, pre = null) {
   // Alle Häkchen sind von Hand und unabhängig: das der Tür hakt keine Aufgabe ab, und umgekehrt.
   for (const d of doors.values()) {
     d.wartung = d.todos.find(t => t.typ === 'wartung') || null; d.others = d.todos.filter(t => t !== d.wartung);
-    d.group = d.todos.length > 1; d.doorDone = !!v.doorDone?.[d.id];
+    d.group = d.todos.length > 1; d.doorDone = !!v.doorDone?.[d.id]; d.doorDoneAt = v.doorDone?.[d.id] || null;
   }
   return { doors: [...doors.values()], loose, todos };
 }
@@ -2570,19 +2570,23 @@ function sortBarHTML() {
 }
 
 // Häkchen einer Aufgabe (oder eines 📌-Punkts): ein Knopf, damit es mit den übrigen Knöpfen der Liste geht
-const cbBtn = (on, act, attrs, label) => `<button class="vt-cb ${on ? 'on' : ''}" data-act="${act}" ${attrs} role="checkbox" aria-checked="${on}" aria-label="${esc(label)}" title="${on ? 'Abgehakt' : 'Abhaken'}">${on ? '✓' : ''}</button>`;
+// Wann abgehakt wurde (doneAt / doorDone, ISO-Zeit): kurz „10.12. 14:05“ in der Liste, ganz im Tooltip
+const tickWhen = (iso, long = false) => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; const z = (n) => String(n).padStart(2, '0');
+  return `${z(d.getDate())}.${z(d.getMonth() + 1)}.${long || d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() : ''} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+const whenTag = (on, iso) => on && iso ? ` <span class="vt-when" title="${L(`Abgehakt am ${tickWhen(iso, true)}`, `Ticked on ${tickWhen(iso, true)}`)}">✓ ${tickWhen(iso)}</span>` : '';
+const cbBtn = (on, act, attrs, label, at = null) => `<button class="vt-cb ${on ? 'on' : ''}" data-act="${act}" ${attrs} role="checkbox" aria-checked="${on}" aria-label="${esc(label)}" title="${on ? (at ? L(`Abgehakt am ${tickWhen(at, true)}`, `Ticked on ${tickWhen(at, true)}`) : 'Abgehakt') : 'Abhaken'}">${on ? '✓' : ''}</button>`;
 // Häkchen rechts, damit es nicht mit dem Auswahlkästchen (links) verwechselt wird
-const todoLine = (t) => `<div class="vt-sub"><button class="vt-txt ${t.done ? 'done' : ''}" data-act="todoEdit" data-id="${t.id}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}</button>${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`))}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${t.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`;
+const todoLine = (t) => `<div class="vt-sub"><button class="vt-txt ${t.done ? 'done' : ''}" data-act="todoEdit" data-id="${t.id}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}${whenTag(t.done, t.doneAt)}</button>${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`), t.doneAt)}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${t.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`;
 const pinLine = (gid, t) => `<div class="vt-sub pin"><span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span>${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}<span class="vt-gap"></span></div>`;
 // Tür mit mehreren Aufgaben: Häkchen „Tür fertig“ mit Zähler der abgehakten Aufgaben darunter.
 // Gestrichelt grau, solange Aufgaben offen sind; orange, wenn alle abgehakt sind und nur die Tür noch fehlt.
 const doorCb = (r, u, vid) => {
   const d = r.todos.filter(t => t.done).length, n = r.todos.length;
   const st = r.doorDone ? '' : d === n ? 'ready' : 'wait';
-  return `<span class="vt-gcb ${st}">${cbBtn(r.doorDone, 'doorTick', `data-id="${r.id}" data-vid="${vid}"`, L(`${u.standort || u.noun} fertig`, `${u.standort || T(u.noun)} done`))}<small title="${L(`${d} von ${n} Aufgaben abgehakt`, `${d} of ${n} tasks ticked`)}">${d}/${n}</small></span>`;
+  return `<span class="vt-gcb ${st}">${cbBtn(r.doorDone, 'doorTick', `data-id="${r.id}" data-vid="${vid}"`, L(`${u.standort || u.noun} fertig`, `${u.standort || T(u.noun)} done`), r.doorDoneAt)}<small title="${L(`${d} von ${n} Aufgaben abgehakt`, `${d} of ${n} tasks ticked`)}">${d}/${n}</small></span>`;
 };
 // Aufgaben einer Gruppe: Wartung zuerst (mit Stand des Protokolls, öffnet es), dann die übrigen
-const wartLine = (r) => { const w = r.wartung, [pc, pl] = protoLabel(r.proto); return `<div class="vt-sub"><a class="vt-txt ${w.done ? 'done' : ''}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}"><b>${TYPEN.wartung}</b> · <span class="pill ${pc}">${esc(pl)}</span></a>${cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`${TYPEN.wartung} erledigt`, `${T(TYPEN.wartung)} done`))}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${w.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`; };
+const wartLine = (r) => { const w = r.wartung, [pc, pl] = protoLabel(r.proto); return `<div class="vt-sub"><a class="vt-txt ${w.done ? 'done' : ''}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}"><b>${TYPEN.wartung}</b> · <span class="pill ${pc}">${esc(pl)}</span>${whenTag(w.done, w.doneAt)}</a>${cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`${TYPEN.wartung} erledigt`, `${T(TYPEN.wartung)} done`), w.doneAt)}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${w.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`; };
 // Fertige Tür mit lauter abgehakten Aufgaben: Aufgaben zugeklappt, bis man sie aufklappt
 const vtOpen = new Set();
 const groupFolded = (r) => r.group && r.doorDone && r.todos.every(t => t.done) && !vtOpen.has(r.id);
@@ -2593,15 +2597,16 @@ function vDoorRow(r, dup = false, pin = false) {
   const [cls] = rowState(r), u = unitOf(r), w = r.wartung, [pc, pl] = protoLabel(r.proto), G = r.group;
   const pins = (r.gate.todos || []).filter(t => !t.done);
   const folded = groupFolded(r);
+  const at = G ? whenTag(r.doorDone, r.doorDoneAt) : r.todos.length === 1 ? whenTag(r.todos[0].done, r.todos[0].doneAt) : '';
   const tasks = !G ? r.others.map(todoLine).join('')
     : folded ? `<div class="vt-sub vt-foldrow">${foldBtn(r)}</div>`
     : `<div class="vt-tree">${w ? wartLine(r) : ''}${r.others.map(todoLine).join('')}${r.doorDone && r.todos.every(t => t.done) ? `<div class="vt-sub vt-foldrow">${foldBtn(r)}</div>` : ''}</div>`;
   return `<div class="vt-item vt-card st-${cls} ${G ? 'vt-group' : ''}"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
     <a class="gate-row vt-main lk st-${cls}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}">
-    <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b>${u.nr ? `<span class="vt-nr">${L(`${esc(u.nrLabel)} ${esc(u.nr)}`, `${esc(T(u.nrLabel))} ${esc(u.nr)}`)}</span>` : ''}<br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}
+    <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b>${u.nr ? `<span class="vt-nr">${L(`${esc(u.nrLabel)} ${esc(u.nr)}`, `${esc(T(u.nrLabel))} ${esc(u.nr)}`)}</span>` : ''}${at}<br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}
     ${w && !G ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="${L(`Neuestes Protokoll ${u.noun === 'Tor' ? 'dieses Tors' : 'dieser ' + esc(u.noun)}`, `Latest report of this ${esc(lc(u.noun))}`)}">${esc(pl)}</span></span>` : ''}</span>
     ${dup ? dupPill : ''}</a>
-    ${G ? doorCb(r, u, visit?.id) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`)) : '<span class="vt-cb none"></span>'}
+    ${G ? doorCb(r, u, visit?.id) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`), w.doneAt) : '<span class="vt-cb none"></span>'}
     ${pin ? pinBtnRow(r.id) : ''}<button class="dup-btn" data-act="menu" data-for="vdoor" data-id="${r.id}" aria-label="Mehr zu ${esc(u.noun)}">⋯</button></div>
     ${tasks}${pins.map(t => pinLine(r.id, t)).join('')}</div>`;
 }
@@ -5522,8 +5527,8 @@ function openCard(gid) {
   const open = !it && (PS.protos.get(gid) || []).find(i => dateKey(i.datum) === dateKey(todayDE()));
   // Aufgaben dieser Tür im Termin, wie in der Liste des Termins: abhaken nur mit dem Häkchen, nicht mit der Markierung
   const [pc, pl] = it ? protoLabel(it.proto) : [];
-  const doorHtml = it?.group ? `<div class="vt-sub pv-todo pv-door"><span class="vt-txt"><b>${L(`${u.noun} fertig`, `${T(u.noun)} done`)}</b> <span class="muted small">${L(`${it.todos.filter(t => t.done).length} von ${it.todos.length} Aufgaben abgehakt`, `${it.todos.filter(t => t.done).length} of ${it.todos.length} tasks ticked`)}</span></span>${doorCb(it, u, planCtx.vid)}</div>` : '';
-  const todoHtml = it ? `<div class="pv-todos">${doorHtml}${it.todos.map(t => `<div class="vt-sub pv-todo"><span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}${t === it.wartung ? ` <span class="pill ${pc}">${esc(pl)}</span>` : ''}</span>${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`))}</div>`).join('')}
+  const doorHtml = it?.group ? `<div class="vt-sub pv-todo pv-door"><span class="vt-txt"><b>${L(`${u.noun} fertig`, `${T(u.noun)} done`)}</b> <span class="muted small">${L(`${it.todos.filter(t => t.done).length} von ${it.todos.length} Aufgaben abgehakt`, `${it.todos.filter(t => t.done).length} of ${it.todos.length} tasks ticked`)}</span>${whenTag(it.doorDone, it.doorDoneAt)}</span>${doorCb(it, u, planCtx.vid)}</div>` : '';
+  const todoHtml = it ? `<div class="pv-todos">${doorHtml}${it.todos.map(t => `<div class="vt-sub pv-todo"><span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}${t === it.wartung ? ` <span class="pill ${pc}">${esc(pl)}</span>` : ''}${whenTag(t.done, t.doneAt)}</span>${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`), t.doneAt)}</div>`).join('')}
     ${(g.todos || []).filter(t => !t.done).map(t => `<div class="vt-sub pin pv-todo"><span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span>${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}</div>`).join('')}</div>` : '';
   document.getElementById('pvStage').insertAdjacentHTML('beforeend', `<div class="pv-ui pv-card" id="pvCard">
     <div class="pv-card-h"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || 'ohne Nr.')}</b> <span class="pv-st st-${s}">${esc(PIN_ST[s])}</span>${noWp(g) ? ' ' + wpPill(g) : ''}${g.pos ? '' : ' <span class="muted small">noch nicht auf dem Plan</span>'}
@@ -6613,14 +6618,14 @@ async function renderVisitDesk() {
     const td = {
       nr0: () => `<td class="num muted">${n}</td>`,
       kind: () => `<td><span class="kind-tag ${TEMPLATES[r.templateId]?.kind}">${esc(u.noun)}</span></td>`,
-      standort: () => `<td><b>${esc(u.standort || '–')}</b>${G ? ` <span class="muted">· ${cnt(r.todos.length, 'Aufgabe', 'Aufgaben')}</span>` : ''}${dups.has(r.id) ? ' ' + dupPill : ''}${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}</td>`,
+      standort: () => `<td><b>${esc(u.standort || '–')}</b>${G ? ` <span class="muted">· ${cnt(r.todos.length, 'Aufgabe', 'Aufgaben')}</span>` : ''}${G ? whenTag(r.doorDone, r.doorDoneAt) : r.todos.length === 1 ? whenTag(r.todos[0].done, r.todos[0].doneAt) : ''}${dups.has(r.id) ? ' ' + dupPill : ''}${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}</td>`,
       nr: () => `<td>${esc(u.nr || '')}</td>`,
       typ: () => `<td>${esc(u.typ || '')}</td>`,
       hersteller: () => `<td>${esc(g.hersteller || '')}</td>`,
       bj: () => `<td class="num">${esc(g.bj || '')}</td>`,
       pair: () => `<td class="muted">${esc(pairLabel(pairById(v, r.pairId) || {}))}</td>`,
       status: () => `<td>${w && !G ? `<span class="pill ${pc}">${esc(pl)}</span>` : G ? '' : '<span class="muted">–</span>'}</td>`,
-      wartung: () => `<td class="wcb">${G ? doorCb(r, u, v.id) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`)) : ''}</td>`,
+      wartung: () => `<td class="wcb">${G ? doorCb(r, u, v.id) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`), w.doneAt) : ''}</td>`,
       maengel: () => `<td class="num">${m ? `${m}` : ''}</td>`,
       weitere: () => `<td class="vt-subs">${subs}</td>`,
     };
@@ -6640,10 +6645,10 @@ async function renderVisitDesk() {
     if (groupFolded(r)) return row(foldBtn(r), '', '', '', true);
     const more = (t) => `<button class="ib" data-act="menu" data-for="todo" data-id="${t.id}" title="Mehr">⋯</button>`;
     const out = list.map((t, i) => {
-      const last = i === list.length - 1, ck = cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`));
+      const last = i === list.length - 1, ck = cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`), t.doneAt);
       return t === r.wartung
-        ? row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN.wartung}</b></span> <span class="pill ${pc}">${esc(pl)}</span>`, ck, `${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}${more(t)}`, `data-act="rowOpen" data-id="${r.id}" data-link="${vRowHref(r, v)}"`, last)
-        : row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}</span>`, ck, more(t), `data-act="todoEdit" data-id="${t.id}"`, last);
+        ? row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN.wartung}</b></span> <span class="pill ${pc}">${esc(pl)}</span>${whenTag(t.done, t.doneAt)}`, ck, `${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}${more(t)}`, `data-act="rowOpen" data-id="${r.id}" data-link="${vRowHref(r, v)}"`, last)
+        : row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}</span>${whenTag(t.done, t.doneAt)}`, ck, more(t), `data-act="todoEdit" data-id="${t.id}"`, last);
     }).join('');
     return out + (r.group && r.doorDone && r.todos.every(t => t.done) ? row(foldBtn(r), '', '', '', true) : '');
   };
