@@ -4699,7 +4699,7 @@ function drawList() {
   el.classList.remove('hidden');
   // Eingeklappt: nur ein kleiner Knopf, der Plan bleibt frei
   if (!open) { el.innerHTML = `<button type="button" class="pv-list-h mini" data-act="pvListT" title="Türen, die noch nicht auf dem Plan sind, anzeigen">📋 <b>${shown.length}</b>${tv.length ? ` <span class="pv-list-t">${L(`${tv.length} im Termin`, `${tv.length} in appointment`)}</span>` : ''}</button>`; return; }
-  const row = (g) => { const u = gateUnit(g); return `<button type="button" class="pv-list-row ${PS.armed === g.id ? 'on' : ''}" data-act="pvArm" data-id="${g.id}" title="${fine ? 'Anklicken und dann auf den Plan klicken, oder direkt auf den Plan ziehen' : 'Antippen, dann auf dem Plan tippen'}"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || '–')}</b> <span class="muted small">${esc(u.standort || '')}${g.etageId && g.etageId !== PS.fid ? ' · ' + esc(floorName(PS.site, g.etageId)) : ''}</span></button>`; };
+  const row = (g) => { const u = gateUnit(g); return `<button type="button" class="pv-list-row ${PS.armed === g.id || PS.sel === g.id ? 'on' : ''}" data-act="pvListOpen" data-id="${g.id}" title="${fine ? 'Anklicken: Angaben zeigen. Zum Setzen direkt auf den Plan ziehen.' : 'Antippen: Angaben zeigen'}"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || '–')}</b> <span class="muted small">${esc(u.standort || '')}${g.etageId && g.etageId !== PS.fid ? ' · ' + esc(floorName(PS.site, g.etageId)) : ''}</span></button>`; };
   // Filter: gesetzte als Chips (✕ entfernt), „＋ Filter“ wählt erst die Eigenschaft, dann den Wert
   const vtxt = (p, v) => v === '' ? L('leer', 'empty') : p.fmt(v);
   const chips = fs.filter(f => pBy.has(f.k)).map(f => { const p = pBy.get(f.k); return `<button type="button" class="pv-fchip" data-act="pvFltDel" data-k="${esc(f.k)}" title="Filter entfernen"><span>${esc(p.label)}</span>: <b>${esc(vtxt(p, f.v))}</b> <span class="pv-fx" aria-hidden="true">✕</span></button>`; }).join('');
@@ -4936,7 +4936,7 @@ function openCard(gid) {
   const todoHtml = it ? `<div class="pv-todos">${it.todos.map(t => `<div class="vt-sub pv-todo"><span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}${t === it.wartung ? ` <span class="pill ${pc}">${esc(pl)}</span>` : ''}</span>${cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`))}</div>`).join('')}
     ${(g.todos || []).filter(t => !t.done).map(t => `<div class="vt-sub pin pv-todo"><span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span>${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}</div>`).join('')}</div>` : '';
   document.getElementById('pvStage').insertAdjacentHTML('beforeend', `<div class="pv-ui pv-card" id="pvCard">
-    <div class="pv-card-h"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || 'ohne Nr.')}</b> <span class="pv-st st-${s}">${esc(PIN_ST[s])}</span>
+    <div class="pv-card-h"><span class="kind-tag ${gateKind(g)}">${esc(u.noun)}</span> <b>${esc(u.nr || 'ohne Nr.')}</b> <span class="pv-st st-${s}">${esc(PIN_ST[s])}</span>${g.pos ? '' : ' <span class="muted small">noch nicht auf dem Plan</span>'}
       <button class="pv-find-x" data-act="pvCardX" aria-label="Schließen">✕</button></div>
     <div class="muted small">${esc([u.standort || 'ohne Standort', u.typ].filter(Boolean).join(' · '))}${planCtx.vid ? (it ? L(' · in diesem Termin', ' · in this appointment') : L(' · nicht in diesem Termin', ' · not in this appointment')) : ''}</div>
     ${todoHtml}
@@ -4945,9 +4945,10 @@ function openCard(gid) {
       ${open ? `<button class="pv-cb primary" data-act="pvOpenItem" data-id="${open.id}">▶ Heutige Prüfung</button>` : ''}
       ${planCtx.vid && !it ? `<button class="pv-cb primary" data-act="pvAddToVisit" data-id="${gid}">＋ Zum Termin</button>` : ''}
       <button class="pv-cb" data-act="menuGo" data-href="#/d/${gid}">🚪 ${L(`${esc(u.noun)} öffnen`, `Open ${esc(lc(u.noun))}`)}</button>
-      ${FINE.matches ? '' : `<button class="pv-cb" data-act="pvMove" data-id="${gid}">↔ Verschieben</button>`}
+      ${!g.pos ? `<button class="pv-cb primary" data-act="pvMove" data-id="${gid}" title="${FINE.matches ? 'Dann auf den Plan klicken, wo sie ist' : 'Dann auf dem Plan tippen, wo sie ist'}">📍 Auf dem Plan setzen</button>`
+        : `${FINE.matches ? '' : `<button class="pv-cb" data-act="pvMove" data-id="${gid}">↔ Verschieben</button>`}
       ${lblAt(g.pos) ? `<button class="pv-cb" data-act="pvLblReset" data-id="${gid}" title="Nummer wieder direkt neben den Punkt setzen">↺ Nummer an den Punkt</button>` : ''}
-      <button class="pv-cb" data-act="pvUnpin" data-id="${gid}" title="Vom Plan entfernen ( Entf )">✕ Vom Plan entfernen</button>
+      <button class="pv-cb" data-act="pvUnpin" data-id="${gid}" title="Vom Plan entfernen ( Entf )">✕ Vom Plan entfernen</button>`}
     </div></div>`);
 }
 function closeCard() { document.getElementById('pvCard')?.remove(); if (PS) PS.sel = null; }
@@ -5353,15 +5354,16 @@ document.addEventListener('click', async (e) => {
     case 'pvFltAdd': PS.pfAdd = PS.pfAdd == null ? '' : null; drawList(); layoutPins(); if (PS.pfAdd != null) document.querySelector('#pvList [data-pvfk]')?.focus(); return;
     case 'pvFltDel': { const fs = pfList(); fs.splice(fs.findIndex(f => f.k === b.dataset.k), 1); drawList(); return layoutPins(); }
     case 'pvListT': settings.set('planList', !settings.get('planList', FINE.matches)); drawList(); return layoutPins();
-    case 'pvArm': { if (!PS || b.dataset.noclick) return; PS.armed = PS.armed === b.dataset.id ? null : b.dataset.id; PS.place = false; if (PS.find) closeFind(); if (PS.sel) closeCard();
-      if (!FINE.matches && PS.armed) settings.set('planList', false); setPlaceHint(); drawPins(); return; }
     case 'pvFindAll': PS.fAll = !PS.fAll; PS.fIdx = 0; drawFind(); return document.getElementById('pvFindIn')?.focus();
     case 'pvFindPick': return findPick(+b.dataset.i);
     case 'pvCardX': closeCard(); return drawPins();
     case 'pvOpenItem': { const i = await db.get('inspections', b.dataset.id); return i && openItem(i); }
     case 'pvAddToVisit': return planAddToVisit(b.dataset.id);
     case 'pvLblReset': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g?.pos) return; const { lx, ly, lbx, lby, ...p } = g.pos; g.pos = p; await savePos(g, p); return openCard(g.id); }
-    case 'pvMove': PS.armed = b.dataset.id; closeCard(); drawPins(); return setPlaceHint();
+    case 'pvMove': PS.armed = b.dataset.id; PS.place = false; closeCard(); if (!FINE.matches) settings.set('planList', false); drawPins(); return setPlaceHint();
+    // Zeile der Liste „Noch nicht auf dem Plan“: Angaben der Tür zeigen wie beim Antippen einer Nummer; Setzen geht im Kärtchen
+    case 'pvListOpen': { if (!PS || b.dataset.noclick) return; const id = b.dataset.id; PS.armed = null; PS.place = false; if (PS.find) closeFind(); setPlaceHint();
+      if (PS.sel === id) { closeCard(); drawPins(); return; } return openCard(id); }
     case 'pvUnpin': { const g = PS?.gates.find(x => x.id === b.dataset.id); if (!g) return; await savePos(g, null); closeCard(); drawPins(); return snack(L(`${gateUnit(g).noun} ${gateUnit(g).nr || ''} vom Plan genommen.`, `${T(gateUnit(g).noun)} ${gateUnit(g).nr || ''} removed from the plan.`)); }
     case 'planOpenVisit': return planFromVisit();
     case 'planFor': { const g = await db.get('gates', b.dataset.id); const st = g && await db.get('sites', g.siteId); const fl = floorsOf(st); const f = fl.find(x => x.id === g?.pos?.etageId) || fl.find(x => x.id === g?.etageId && x.map) || fl.find(x => x.map); if (!f) return; const tv = location.hash.match(/^#\/t\/([^/]+)/)?.[1] || (location.hash.startsWith('#/plan/') && planCtx.vid); return (location.hash = `#/plan/${g.siteId}/${f.id}/g/${g.id}${tv ? `/t/${tv}` : ''}`); }
