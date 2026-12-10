@@ -588,7 +588,7 @@ button.guide-link { border: 0; background: none; cursor: pointer; font: inherit;
 .pv-pin.k-tuer { border-radius: 50%; } .pv-pin.k-tor { border-radius: 2px; }
 .pv-pin.temp { --pin: #7c3aed; border-radius: 50%; width: 11px; height: 11px; animation: pinpulse 1s infinite alternate; }
 @keyframes pinpulse { to { box-shadow: 0 0 0 6px rgba(124,58,237,.35); } }
-/* Name am Rand */
+/* Nummer neben dem Punkt, lässt sich wegziehen */
 .pv-lbl { position: absolute; left: 0; top: 0; height: 24px; min-width: 32px; padding: 0 7px; display: flex; align-items: center; justify-content: center; pointer-events: auto; cursor: pointer; touch-action: none; will-change: transform;
   font: 700 12px/1 system-ui, sans-serif; color: #fff; background: var(--pin); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); white-space: nowrap; }
 .pv-lbl.k-tuer { border-radius: 999px; } .pv-lbl.k-tor { border-radius: 3px; }
@@ -599,6 +599,8 @@ button.guide-link { border: 0; background: none; cursor: pointer; font: inherit;
 .pv-pin.sel { outline: 2px solid #fff; outline-offset: 2px; width: 10px; height: 10px; }
 .pv-lines line.sel { stroke-width: 2.5; }
 .pv-pin.drag { width: 12px; height: 12px; box-shadow: 0 6px 14px rgba(0,0,0,.5); }
+.pv-lbl.drag { box-shadow: 0 6px 14px rgba(0,0,0,.5); cursor: grabbing; z-index: 2; }
+.pv.fine .pv-lbl { cursor: grab; }
 .pv-find { position: absolute; z-index: 5; background: var(--card); color: var(--ink); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); display: flex; flex-direction: column; overflow: hidden; }
 .pv-find.fine { width: 340px; max-height: 360px; }
 .pv-find.touch { left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 8px); max-height: 55%; }
