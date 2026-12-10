@@ -281,6 +281,7 @@ html.desk .dt th.sortable.on { color: var(--brand); }
 html.desk .dt th .sort-ind { font-size: .85em; }
 html.desk .dt-items th { position: relative; }
 html.desk .dt-items.fixed { table-layout: fixed; min-width: 100%; } /* nie schmaler als die Karte: den Rest bekommt die Knopf-Spalte */
+html.desk .dt-items.fixed th { box-sizing: border-box; } /* gemessene Breite = gespeicherte Breite */
 html.desk .dt-items.fixed td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html.desk .dt-items.fixed td.acts { overflow: visible; }
 html.desk .col-rs { position: absolute; top: 0; right: -4px; width: 9px; height: 100%; cursor: col-resize; z-index: 2; }
@@ -366,10 +367,14 @@ html.desk .dt .vt-subs { min-width: 120px; }
 html.desk .dt-items:not(.fixed) .pill { white-space: normal; display: inline-block; border-radius: 8px; line-height: 1.35; }
 html.desk .dt-items td.acts { padding: 3px 4px; }
 html.desk .dt-items td.acts .ib { width: 26px; }
-/* Ist das Fenster doch zu schmal, bleibt die Spalte mit den Knöpfen rechts stehen, der Rest scrollt darunter */
-html.desk .dt-items td.acts, html.desk .dt-items th[data-k="acts"] { position: sticky; right: 0; z-index: 1; }
-html.desk .dt-items td.acts { background: var(--card); box-shadow: -8px 0 8px -8px rgb(0 0 0 / .2); }
-html.desk .dt-items tr.dt-click:hover td.acts { background: var(--hover); }
+/* Ist das Fenster doch zu schmal, bleiben ✓ und die Knöpfe rechts stehen (Kopf und Zeilen), der Rest scrollt darunter.
+   Gilt für alle PC-Tabellen mit Knopf-Spalte; das ✓ des Termins klebt links neben den Knöpfen (--acts-w aus app.js pinActs). */
+html.desk .dt :is(td, th).acts { position: sticky; right: 0; z-index: 2; white-space: nowrap; }
+html.desk .dt-items :is(td, th).wcb { position: sticky; right: var(--acts-w, 0px); z-index: 2; }
+html.desk .dt :is(td.acts, td.wcb) { background: var(--card); }
+html.desk .dt td.acts, html.desk .dt-items td.wcb { box-shadow: -8px 0 8px -8px rgb(0 0 0 / .2); }
+html.desk .dt-items:has(td.wcb) td.acts { box-shadow: none; }
+html.desk .dt tr.dt-click:hover :is(td.acts, td.wcb) { background: var(--hover); }
 html.desk .dt .vt-sub { padding: 2px 0; gap: 6px; }
 html.desk .dt .vt-sub .vt-cb { flex-basis: 20px; width: 20px; min-height: 20px; height: 20px; font-size: .8em; }
 html.desk .dt .vt-sub .dup-btn { width: 22px; height: 22px; flex-basis: 22px; min-height: 22px; }
