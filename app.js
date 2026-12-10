@@ -169,49 +169,63 @@ function stats() {
 }
 
 function stepStatus(i) {
-  if (i === 0) return isMarked(0) ? 'done' : 'open';
+  if (i === 0) return isOn(0) ? 'done' : 'open';
   if (stepOff(i)) return 'off';
-  if (i === stepCount() - 1) return isSigned(insp) ? 'done' : 'open';
+  if (i === stepCount() - 1) return isOn(i) ? 'done' : 'open';
   const sec = tpl.sections[i - 1];
   const st = sec.items.filter(isCheck).map(it => insp.answers[it.id]?.s);
   // Erledigt: alle Punkte ausgefüllt oder mit „✓ Geprüft“ bestätigt. Nur Ansehen zählt nicht.
   if (st.includes('b')) return 'defect';
-  return autoDone(i) || isMarked(i) ? 'done' : 'open';
+  return isOn(i) ? 'done' : 'open';
 }
-// „✓ Geprüft“ je Abschnitt (Stammdaten: 'head', sonst die Abschnitts-ID)
-const secKey = (i) => i === 0 ? 'head' : tpl.sections[i - 1]?.id;
-const isMarked = (i) => !!insp.checked?.[secKey(i)];
+// „✓ Geprüft“ je Abschnitt (Stammdaten: 'head', Bemerkungen & Unterschrift: 'finish', sonst die Abschnitts-ID).
+// checked[key]: true = von Hand geprüft, false = von Hand zurückgenommen (gilt auch, wenn alles ausgefüllt ist),
+// fehlt = automatisch (geprüft, sobald alle Punkte ausgefüllt sind bzw. der Kunde unterschrieben hat).
+const secKey = (i) => i === 0 ? 'head' : i === stepCount() - 1 ? 'finish' : tpl.sections[i - 1]?.id;
+const isMarked = (i) => insp.checked?.[secKey(i)] === true;
+const isUnmarked = (i) => insp.checked?.[secKey(i)] === false;
+const isOn = (i) => isMarked(i) || (!isUnmarked(i) && autoDone(i));
 function autoDone(i) {
+  if (i === stepCount() - 1) return isSigned(insp);
   if (i <= 0 || i >= stepCount() - 1) return false;
   const st = tpl.sections[i - 1].items.filter(isCheck).map(it => insp.answers[it.id]?.s);
   return st.length > 0 && st.every(Boolean);
 }
 function secHasData(i) {
-  return isMarked(i) || tpl.sections[i - 1].items.some(it => { const a = insp.answers[it.id]; return a && (a.s || a.note || a.photos?.length || (a.x !== undefined && a.x !== '' && !(Array.isArray(a.x) && !a.x.length))); });
+  return insp.checked?.[secKey(i)] !== undefined || tpl.sections[i - 1].items.some(it => { const a = insp.answers[it.id]; return a && (a.s || a.note || a.photos?.length || (a.x !== undefined && a.x !== '' && !(Array.isArray(a.x) && !a.x.length))); });
 }
 // Abschnitt leeren: Häkchen, Notizen, Fotos, Angaben und „✓ Geprüft“; mit Rückgängig
 function clearSection(i) {
   const sec = tpl.sections[i - 1];
   const before = Object.fromEntries(sec.items.map(it => [it.id, insp.answers[it.id]]).filter(([, a]) => a));
-  const wasMarked = isMarked(i);
+  const wasMarked = insp.checked?.[secKey(i)];
   for (const it of sec.items) delete insp.answers[it.id];
   sec.items.forEach(it => openNotes.delete(it.id));
-  setMarked(i, false);
+  setMarked(i, null);
   buzz(20); saveNow(); renderStepKeepScroll();
   undoInline('Abschnitt geleert (Häkchen, Notizen, Fotos)', () => {
     for (const [id, a] of Object.entries(before)) if (!insp.answers[id]) insp.answers[id] = a;
-    if (wasMarked) setMarked(i, true);
+    if (wasMarked !== undefined) setMarked(i, wasMarked);
     saveNow(); renderStepKeepScroll();
   });
 }
+// on: true = geprüft, false = nicht geprüft, null = zurück auf automatisch
 function setMarked(i, on) {
   insp.checked = { ...(insp.checked || {}) };
-  if (on) insp.checked[secKey(i)] = true; else delete insp.checked[secKey(i)];
+  if (on === true || on === false) insp.checked[secKey(i)] = on; else delete insp.checked[secKey(i)];
+}
+// Von Hand umschalten. Stimmt der neue Stand mit dem automatischen überein, bleibt nichts Eigenes gespeichert;
+// sonst merkt sich das Protokoll die Entscheidung, bis man wieder tippt.
+function toggleMarked(i) {
+  const next = !isOn(i);
+  setMarked(i, next === autoDone(i) ? null : next);
 }
 function checkBtn(i = step) {
-  const auto = autoDone(i), on = auto || isMarked(i);
-  const hint = auto ? 'alle Punkte ausgefüllt' : on ? (DESK ? 'nochmal klicken zum Zurücknehmen' : 'nochmal tippen zum Zurücknehmen') : '';
-  return `<div class="sec-check"><button class="check-btn ${on ? 'on' : ''}" data-act="secCheck" data-step="${i}" aria-pressed="${on}" ${auto ? 'disabled' : ''}>${on ? '✓ Geprüft' : '☐ Abschnitt als geprüft markieren'}</button>${hint ? `<span class="muted small">${hint}</span>` : ''}</div>`;
+  const auto = autoDone(i), on = isOn(i);
+  const why = auto ? (i === stepCount() - 1 ? 'unterschrieben' : 'alle Punkte ausgefüllt') : '';
+  const hint = on ? [why, DESK ? 'nochmal klicken zum Zurücknehmen' : 'nochmal tippen zum Zurücknehmen'].filter(Boolean).join(' · ')
+    : auto ? 'von Hand zurückgenommen' : '';
+  return `<div class="sec-check"><button class="check-btn ${on ? 'on' : ''}" data-act="secCheck" data-step="${i}" aria-pressed="${on}">${on ? '✓ Geprüft' : '☐ Abschnitt als geprüft markieren'}</button>${hint ? `<span class="muted small">${hint}</span>` : ''}</div>`;
 }
 
 // ---------- Speichern ----------
@@ -1219,14 +1233,14 @@ function secSwitch(i) {
 async function secToggle(i) {
   const sec = tpl.sections[i - 1]; if (!sec) return;
   const turnOff = !secOff(sec);
-  const before = Object.fromEntries(sec.items.map(it => [it.id, insp.answers[it.id]]).filter(([, a]) => a)), wasMarked = isMarked(i);
+  const before = Object.fromEntries(sec.items.map(it => [it.id, insp.answers[it.id]]).filter(([, a]) => a)), wasMarked = insp.checked?.[secKey(i)];
   insp.secOn = { ...(insp.secOn || Object.fromEntries(tpl.sections.map(x => [x.id, true]))), [sec.id]: !turnOff };
-  if (turnOff) { for (const it of sec.items) delete insp.answers[it.id]; setMarked(i, false); }
+  if (turnOff) { for (const it of sec.items) delete insp.answers[it.id]; setMarked(i, null); }
   buzz(15); await saveNow(); syncSecOn(); renderStepKeepScroll();
   if (turnOff && Object.keys(before).length) undoInline('Abschnitt ausgeschaltet, Einträge entfernt', () => {
     insp.secOn = { ...insp.secOn, [sec.id]: true };
     for (const [id, a] of Object.entries(before)) if (!insp.answers[id]) insp.answers[id] = a;
-    if (wasMarked) setMarked(i, true);
+    if (wasMarked !== undefined) setMarked(i, wasMarked);
     saveNow(); syncSecOn(); renderStepKeepScroll();
   });
 }
@@ -1458,6 +1472,7 @@ function renderFinish() {
         <label class="toggle"><input type="checkbox" id="rememberSig" ${settings.get('rememberSig', true) ? 'checked' : ''}><span>Name und Unterschrift für nächste Prüfungen merken</span></label>
       </section>
       <p class="disclaimer">${tpl.disclaimer.map(esc).join(' ')}</p>
+      ${checkBtn()}
     </main>
     <nav class="bottom">
       <button class="nav-btn" data-act="prev">‹ Zurück</button>
@@ -1499,6 +1514,7 @@ function updSigState() {
   const el = document.querySelector('.sig-card'); if (!el) return;
   el.classList.toggle('signed', isSigned(insp));
   const p = el.querySelector('.sig-state'); if (p) p.textContent = isSigned(insp) ? '✓ Vom Kunden unterschrieben.' : 'Noch nicht unterschrieben (hier oder auf Papier).';
+  refreshChrome();
 }
 // Bemerkungen und Notizen vom letzten Mal: einzeln oder alle auf einmal übernehmen (nur leere Notizen werden gefüllt)
 const prevNotesOpen = () => allItems().filter(it => insp.prev?.[it.id]?.note && !insp.answers[it.id]?.note);
@@ -1746,7 +1762,7 @@ function protoLabel(p) {
 }
 // Nur zwei Stände: ausgefüllt (jeder eingeschaltete Abschnitt voll oder „✓ Geprüft“) oder in Arbeit. Mängel färben „ausgefüllt“ rot, ohne eigenen Text.
 function protoState(i) {
-  if (!(Object.values(i.answers || {}).some(a => a.s) || Object.keys(i.checked || {}).some(k => k !== 'head')) || openCount(i)) return ['arbeit', 'in Arbeit'];
+  if (!(Object.values(i.answers || {}).some(a => a.s) || Object.entries(i.checked || {}).some(([k, v]) => v === true && k !== 'head' && k !== 'finish')) || openCount(i)) return ['arbeit', 'in Arbeit'];
   return [defectCount(i) ? 'maengel' : 'fertig', 'ausgefüllt'];
 }
 const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : c === 'arbeit' ? 'attn' : ''}">${esc(l)}</span>`; };
@@ -3182,7 +3198,12 @@ const protosOf = (gid, inspections) => inspections.filter(i => i.gateId === gid 
 // Offene Prüfpunkte (ohne o.B./B./n.v.) in den eingeschalteten Abschnitten
 // Offene Punkte: nur in eingeschalteten Abschnitten, die nicht mit „✓ Geprüft“ bestätigt sind
 // (wie die Abschnitts-Häkchen im Protokoll; beim Tor heißt ein leerer Punkt „trifft nicht zu“).
-function openCount(i) { const t = TEMPLATES[i.templateId] || TEMPLATE_TORE; return t.sections.filter(x => !secOff(x, i) && !i.checked?.[x.id]).flatMap(x => x.items).filter(isCheck).filter(it => !i.answers?.[it.id]?.s).length; }
+// Ein von Hand zurückgenommener Abschnitt („nicht geprüft“, obwohl alles ausgefüllt) zählt als ein offener Punkt.
+function openCount(i) {
+  const t = TEMPLATES[i.templateId] || TEMPLATE_TORE, secs = t.sections.filter(x => !secOff(x, i));
+  return secs.filter(x => i.checked?.[x.id] !== true).flatMap(x => x.items).filter(isCheck).filter(it => !i.answers?.[it.id]?.s).length
+    + secs.filter(x => i.checked?.[x.id] === false).length;
+}
 // Folgt das Protokoll der Tür? Nur das neueste einer Tür; ältere behalten ihre Werte von damals.
 async function isLive(i) { return !i.gateId || !(await db.all('inspections')).some(x => x.id !== i.id && x.gateId === i.gateId && isBefore(i, x)); }
 const isSigned = (i) => !!(i?.sig?.ag?.img || i?.sig?.ag?.paper || i?.legacyDone);
@@ -6000,7 +6021,7 @@ document.addEventListener('click', async (e) => {
     case 'goto': closeJump(); return go(+b.dataset.step);
     case 'prev': return go(stepBy(-1));
     case 'next': window.scrollTo(0, 0); return go(stepBy(1));
-    case 'checkNext': if (!autoDone(step)) setMarked(step, true); saveNow(); window.scrollTo(0, 0); return go(stepBy(1, true));
+    case 'checkNext': if (!isOn(step)) toggleMarked(step); saveNow(); window.scrollTo(0, 0); return go(stepBy(1, true));
     case 'inoteOpen': { openINotes.add(b.dataset.key); const [st, id] = b.dataset.key.split(':'); const d = document.createElement('div'); d.innerHTML = noteSection(st, id, ''); b.replaceWith(d.firstElementChild); return document.querySelector(`textarea[data-inote="${b.dataset.key}"]`)?.focus(); }
     case 'kundeDone': await inoteChain; await ckChain; await flChain; closeJump(); if (insp) { await loadCtxNotes(); return renderStepKeepScroll(); } return route();
     case 'etQuick': { const i = document.getElementById('etName'); if (i) i.value = b.dataset.v; return; }
@@ -6083,7 +6104,7 @@ document.addEventListener('click', async (e) => {
     case 'todoUndone': return todoSetDone(b.dataset.id, false);
     case 'todoDel': return todoDel(b.dataset.id);
     case 'secToggle': return secToggle(+b.dataset.step);
-    case 'secCheck': { const i = +b.dataset.step; setMarked(i, !isMarked(i)); buzz(15); saveNow(); return refreshChrome(); }
+    case 'secCheck': { const i = +b.dataset.step; toggleMarked(i); buzz(15); saveNow(); return refreshChrome(); }
     case 'set': return setAnswer(b.dataset.id, b.dataset.v);
     case 'linkGate': return linkGate(b.dataset.id);
     case 'toDupWarn': { const w = document.getElementById('dupWarn'); window.scrollTo({ top: w.getBoundingClientRect().top + scrollY - 70, behavior: 'smooth' }); return; }
