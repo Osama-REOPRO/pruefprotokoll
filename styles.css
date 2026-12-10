@@ -744,7 +744,7 @@ html:not(.desk) .vw-page { padding-bottom: calc(96px + env(safe-area-inset-botto
 .pdf-act { display: flex; flex-direction: column; gap: 0; }
 
 /* Mehrere Türen gemeinsam ändern */
-.sel-mode { display: flex; justify-content: flex-end; margin: 4px 0 6px; }
+.sel-mode { display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin: 4px 0 6px; }
 .sel-space { height: 70px; }
 th.cb, td.cb { width: 34px; text-align: center; }
 .be-list { display: flex; flex-direction: column; margin: 6px 0 12px; }

@@ -2611,7 +2611,7 @@ async function renderVisit() {
       </section>
       ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
       ${doors.length > 1 && !q ? sortBarHTML() : ''}
-      ${doors.length ? `<div class="sel-mode"><button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen: Aufgabe hinzufügen oder ändern'}</button></div>` : ''}
+      ${doors.length ? `<div class="sel-mode">${selMode ? '<button class="mini-link" data-act="selAll">☑ Alle auswählen</button>' : ''}<button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen: Aufgabe hinzufügen oder ändern'}</button></div>` : ''}
       ${list}
       ${loose.length && !q ? `<h3 class="pair-h vg-h lvl1">Allgemein <span class="muted small">${loose.length}</span></h3><div class="vt-item loose">${loose.map(todoLine).join('')}</div>` : ''}
       <div class="two">
@@ -3943,6 +3943,18 @@ async function editSite(sid) {
   sheet.classList.add('show');
 }
 // Alle Zeilen der Liste an- oder abwählen
+// Ein Kästchen angehakt oder abgehakt; mit gedrückter Umschalttaste alle zwischen dem vorigen und diesem genauso
+let selShift = false, selLast = null;
+document.addEventListener('click', (e) => { if (e.target.closest?.('.sel-in, .sel-cb, td.cb')) selShift = e.shiftKey; }, true);
+document.addEventListener('mousedown', (e) => { if (e.shiftKey && e.target.closest?.('.sel-in, .sel-cb, td.cb')) e.preventDefault(); }, true); // kein Text markieren
+function selPick(t) {
+  const S = selSet(), on = t.checked, boxes = [...document.querySelectorAll('input[data-sel], input[data-seli]')];
+  const i = boxes.indexOf(t), j = selShift && selLast ? boxes.indexOf(selLast) : -1;
+  const range = j >= 0 && i >= 0 ? boxes.slice(Math.min(i, j), Math.max(i, j) + 1) : [t];
+  for (const x of range) { x.checked = on; const id = x.dataset.sel || x.dataset.seli; on ? S.add(id) : S.delete(id); }
+  selShift = false; selLast = t;
+  updSelBar();
+}
 function selAllToggle(on) {
   const S = selSet();
   document.querySelectorAll('input[data-sel], input[data-seli]').forEach(x => { x.checked = on; const id = x.dataset.sel || x.dataset.seli; on ? S.add(id) : S.delete(id); });
@@ -6245,8 +6257,7 @@ document.addEventListener('input', (e) => {
   if (t.dataset.inote) return saveINote(t.dataset.inote, t.value);
   if (t.dataset.filenote) return saveFileNote(t.dataset.filenote, t.value);
   if (t.dataset.flname) { const [sid, fid] = t.dataset.flname.split(':'), val = t.value; flChain = flChain.then(async () => { const st = await db.get('sites', sid); const f = st?.etagen?.find(x => x.id === fid); if (f && val.trim()) { f.name = val.trim(); await db.put('sites', st); } }); return; }
-  if (t.dataset.sel) { t.checked ? selDoors.add(t.dataset.sel) : selDoors.delete(t.dataset.sel); return updSelBar(); }
-  if (t.dataset.seli) { t.checked ? selItems.add(t.dataset.seli) : selItems.delete(t.dataset.seli); return updSelBar(); }
+  if (t.dataset.sel || t.dataset.seli) return selPick(t);
   if (t.dataset.selall) return selAllToggle(t.checked);
   if ((t.dataset.os === 'name' || t.dataset.os === 'strasse' || t.dataset.ck === 'name') && document.getElementById('scrT')) { const f = t.closest('.grid'); const v = t.dataset.ck ? t.value : (f.querySelector('[data-os="name"]')?.value || f.querySelector('[data-os="strasse"]')?.value); document.getElementById('scrT').textContent = v || (t.dataset.ck ? 'Neuer Kunde' : 'Neues Objekt'); }
   if (t.dataset.os) { const id = t.dataset.sid, k = t.dataset.os, val = t.value; ckChain = ckChain.then(async () => { const x = await db.get('sites', id); if (x) { x[k] = val; await db.put('sites', x); if (STAMM.objekt.includes(k)) await stammToProtos({ siteId: id }); } }); return; }

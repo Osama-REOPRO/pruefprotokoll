@@ -313,7 +313,7 @@ export const EN = {
   'an der Tür': 'on the door', 'am Tor': 'on the gate', 'Ändern': 'Edit', 'Türwert': 'Door value', '(leer)': '(empty)',
   'Nichts zu übernehmen.': 'Nothing to take over.', 'noch nie': 'never',
   'Diese Nummer gibt es an diesem Objekt mehrmals': 'This number appears more than once at this site', 'Zuletzt geprüft': 'Last inspected',
-  'Alle auswählen': 'Select all', 'nichts': 'nothing', 'Gruppieren nach': 'Group by', 'ohne Etage': 'no floor', 'Filter zurücksetzen': 'Reset filters',
+  'Alle auswählen': 'Select all', '☑ Alle auswählen': '☑ Select all', 'nichts': 'nothing', 'Gruppieren nach': 'Group by', 'ohne Etage': 'no floor', 'Filter zurücksetzen': 'Reset filters',
   'Nichts passt zu Suche und Filtern.': 'Nothing matches the search and filters.', 'Keine Tür passt zu den Filtern.': 'No door matches the filters.',
   'Noch keine Türen an diesem Objekt. Mit „＋ Tür“ oder „＋ Tor“ anlegen.': 'No doors at this site yet. Create one with “＋ Door” or “＋ Gate”.',
   'Noch keine Türen. Mit „＋ Tür“ anlegen oder in einem Termin. Türen aus Terminen erscheinen hier automatisch.': 'No doors yet. Create one with “＋ Door” or in an appointment. Doors from appointments appear here automatically.',
