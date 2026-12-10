@@ -252,6 +252,15 @@ function snack(text) {
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.remove('show'), 3500);
 }
+// Hinweis mit „Rückgängig“ (der Knopf lässt sich antippen, der Rest der Leiste nicht)
+function snackUndo(text, undoFn) {
+  const el = document.getElementById('snack');
+  el.innerHTML = `<span>${esc(text)}</span><button class="snack-undo" data-act="undo">↶ Rückgängig</button>`;
+  el.classList.add('show');
+  undoState = undoFn;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.classList.remove('show'); if (undoState === undoFn) undoState = null; }, 7000);
+}
 
 // Rückgängig erscheint genau dort, wo der Sammel-Knopf war, und verdeckt nichts
 let undoTimer = null;
@@ -2602,7 +2611,7 @@ async function renderVisit() {
       </section>
       ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
       ${doors.length > 1 && !q ? sortBarHTML() : ''}
-      ${doors.length ? `<div class="sel-mode"><button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen und gemeinsam ändern'}</button></div>` : ''}
+      ${doors.length ? `<div class="sel-mode"><button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen: Aufgabe hinzufügen oder ändern'}</button></div>` : ''}
       ${list}
       ${loose.length && !q ? `<h3 class="pair-h vg-h lvl1">Allgemein <span class="muted small">${loose.length}</span></h3><div class="vt-item loose">${loose.map(todoLine).join('')}</div>` : ''}
       <div class="two">
@@ -2662,6 +2671,63 @@ async function tsSave(b) {
   else await addTodo(v, { typ, gateId, pairId, text });
   closeJump(); buzz();
   if (visit?.id === v.id && /^#\/t\//.test(location.hash)) await rerenderVisitKeep();
+}
+// Eine Aufgabe für alle ausgewählten Türen eines Termins auf einmal. Jede Tür bekommt ihre eigene Aufgabe (einzeln abzuhaken).
+// Eine Wartung gibt es je Tür nur einmal im Termin: Türen, die schon eine haben, bekommen keine zweite.
+let BT = null;
+async function bulkTodoSheet() {
+  const v = visit && ensurePairs(visit); if (!v) return;
+  if (visit && !insp) await saveVisit();
+  const R = await visitRows(v), rows = R.doors.filter(r => selItems.has(r.id));
+  if (!rows.length) return snack('Nichts ausgewählt.');
+  BT = { vid: v.id, rows };
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">${L(`Aufgabe für ${cnt(rows.length, 'ausgewählte Tür / ausgewähltes Tor', 'ausgewählte Türen / Tore')}`, `Task for ${cnt(rows.length, 'ausgewählte Tür / ausgewähltes Tor', 'ausgewählte Türen / Tore')}`)}</h2>
+    <div class="fld"><span class="lbl">Art</span><div class="chips opt" role="group" id="btTyp" data-v="reparatur">
+      ${['wartung', 'reparatur', 'sonstiges'].map(k => `<button type="button" class="chip ${k === 'reparatur' ? 'on' : ''}" data-act="btTyp" data-v="${k}" aria-pressed="${k === 'reparatur'}">${TYPEN[k]}</button>`).join('')}</div></div>
+    <label class="fld"><span class="lbl">Was ist zu tun? <span class="muted small" id="btOpt">(freiwillig)</span></span><textarea class="field" rows="3" id="btText" placeholder="z. B. Federn tauschen, Schlüssel abholen"></textarea></label>
+    <p class="muted small bt-hint">Jede Tür bekommt ihre eigene Aufgabe, die man einzeln abhakt.</p>
+    <div class="bt-info hidden" id="btInfo"></div>
+    <button class="big-btn primary" data-act="btSave" id="btGo"></button>
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+  btUpd();
+}
+// Welche ausgewählten Türen die gewählte Art bekommen; Hinweis und Knopf passen sich an
+function btTargets() {
+  const typ = document.getElementById('btTyp')?.dataset.v || 'reparatur';
+  const rows = BT?.rows || [], add = typ === 'wartung' ? rows.filter(r => !r.wartung) : rows;
+  return { typ, rows, add };
+}
+function btUpd() {
+  const { typ, rows, add } = btTargets(), info = document.getElementById('btInfo'), go = document.getElementById('btGo');
+  if (!info || !go) return;
+  document.getElementById('btOpt')?.classList.toggle('hidden', typ === 'sonstiges');
+  const have = rows.length - add.length;
+  info.classList.toggle('hidden', !have);
+  info.textContent = !have ? '' : !add.length ? 'Alle ausgewählten haben in diesem Termin schon eine Wartung.'
+    : L(`${have} von ${rows.length} haben in diesem Termin schon eine Wartung und bekommen keine zweite.`, `${have} of ${rows.length} already have maintenance in this appointment and won't get a second one.`);
+  go.disabled = !add.length;
+  go.textContent = add.length ? L(`Zu ${cnt(add.length, 'Tür / Tor', 'Türen / Toren')} hinzufügen`, `Add to ${cnt(add.length, 'Tür / Tor', 'Türen / Toren')}`) : 'Hinzufügen';
+}
+async function btSave() {
+  const v = BT && ensurePairs(await db.get('visits', BT.vid)); if (!v) return;
+  const { typ, add } = btTargets(), text = document.getElementById('btText')?.value.trim() || '';
+  if (!add.length) return;
+  if (typ === 'sonstiges' && !text) return snack('Bitte kurz notieren, was zu tun ist.');
+  const before = new Set((await todosOf(v.id)).map(t => t.id)), made = [];
+  for (const r of add) { const t = await addTodo(v, { typ, gateId: r.id, pairId: r.pairId, text }); if (!before.has(t.id)) made.push(t.id); }
+  BT = null; closeJump(); buzz();
+  selItems = new Set(); selMode = false;
+  if (visit?.id === v.id && /^#\/t\//.test(location.hash)) await rerenderVisitKeep();
+  snackUndo(L(`${TYPEN[typ]} zu ${cnt(made.length, 'Tür / Tor', 'Türen / Toren')} hinzugefügt.`, `${T(TYPEN[typ])} added to ${cnt(made.length, 'Tür / Tor', 'Türen / Toren')}.`), async () => {
+    for (const id of made) await db.del('aufgaben', id);
+    document.getElementById('snack')?.classList.remove('show');
+    if (visit?.id === v.id && /^#\/t\//.test(location.hash)) await rerenderVisitKeep();
+  });
 }
 // Termin neu zeichnen, ohne dass die Liste springt
 async function rerenderVisitKeep() { const y = scrollY; await (/\/edit$/.test(location.hash) ? renderVisitEdit() : renderVisit()); window.scrollTo(0, y); }
@@ -3485,8 +3551,8 @@ const addDoorBtns = (cls) => `<button class="${cls}" data-act="newDoorAsk" data-
 // Auswahl: in Türenlisten Türen (selDoors), im Termin Prüfungen (selItems)
 const inTermin = () => !!visit && /^#\/t\//.test(location.hash);
 const selSet = () => inTermin() ? selItems : selDoors;
-const selBar = () => `<div class="sel-bar ${selSet().size ? '' : 'hidden'}" id="selBar"><span id="selN">${L(`${selSet().size} ausgewählt`, `${selSet().size} selected`)}</span>
-      <button class="sel-b" data-act="selAll" title="Alle in der Liste auswählen">Alle</button><button class="sel-b primary" data-act="bulkOpen">✎ Ändern</button>${inTermin() ? '' : '<button class="sel-b danger" data-act="bulkDel" title="Ausgewählte Türen und Tore löschen">🗑 Löschen</button>'}<button class="sel-b" data-act="selClear" title="Auswahl aufheben" aria-label="Auswahl aufheben">✕</button></div>`;
+const selBar = () => `<div class="sel-bar ${inTermin() ? 'vt-sel' : ''} ${selSet().size ? '' : 'hidden'}" id="selBar"><span id="selN">${L(`${selSet().size} ausgewählt`, `${selSet().size} selected`)}</span>
+      <button class="sel-b" data-act="selAll" title="Alle in der Liste auswählen">Alle</button>${inTermin() ? '<span class="sel-br"></span><button class="sel-b primary sel-wide" data-act="bulkTodo" title="Eine Aufgabe zu allen ausgewählten Türen und Toren hinzufügen">＋ Aufgabe</button>' : ''}<button class="sel-b ${inTermin() ? 'sel-wide' : 'primary'}" data-act="bulkOpen">✎ Ändern</button>${inTermin() ? '' : '<button class="sel-b danger" data-act="bulkDel" title="Ausgewählte Türen und Tore löschen">🗑 Löschen</button>'}<button class="sel-b sel-x" data-act="selClear" title="Auswahl aufheben" aria-label="Auswahl aufheben">✕</button></div>`;
 async function renderDoors() {
   doorScope = null;
   const R = await regData(), D = doorList(R, getDF(), regQuery.trim());
@@ -6118,6 +6184,9 @@ document.addEventListener('click', async (e) => {
     case 'selAll': return selAllToggle(true);
     case 'selMode': selMode = !selMode; if (!selMode) selItems = new Set(); return renderVisit();
     case 'bulkOpen': await flushReg(); return bulkOpen();
+    case 'bulkTodo': return bulkTodoSheet();
+    case 'btTyp': { const g = b.parentElement; g.dataset.v = b.dataset.v; g.querySelectorAll('.chip').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); return btUpd(); }
+    case 'btSave': return btSave();
     case 'bulkDel': await flushReg(); return selDoors.size ? askDelete('gates', [...selDoors]) : null;
     case 'xiKind': if (XI && XI.kind !== b.dataset.v) { XI.kind = b.dataset.v; XI.choice = {}; xiApplyMem(); } return xiRedraw();
     case 'xiMark': { const r = +b.dataset.r; if (e.shiftKey && XI.last != null) { const vis = xiVisRows(), i = vis.indexOf(XI.last), j = vis.indexOf(r); if (i >= 0 && j >= 0) vis.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(x => XI.mark.add(x)); } else XI.mark.has(r) ? XI.mark.delete(r) : XI.mark.add(r); XI.last = r; return xiRedraw(); }
