@@ -253,6 +253,15 @@ function snack(text) {
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.remove('show'), 3500);
 }
+// Hinweis mit „Rückgängig“ (der Knopf lässt sich antippen, der Rest der Leiste nicht)
+function snackUndo(text, undoFn) {
+  const el = document.getElementById('snack');
+  el.innerHTML = `<span>${esc(text)}</span><button class="snack-undo" data-act="undo">↶ Rückgängig</button>`;
+  el.classList.add('show');
+  undoState = undoFn;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.classList.remove('show'); if (undoState === undoFn) undoState = null; }, 7000);
+}
 
 // Rückgängig erscheint genau dort, wo der Sammel-Knopf war, und verdeckt nichts
 let undoTimer = null;
@@ -1718,9 +1727,13 @@ async function visitInfos() {
   const byG = protosByGate(inspections), gById = new Map(gates.map(g => [g.id, g]));
   const infos = visits.map(v => {
     const ts = todos.filter(t => t.visitId === v.id), kinds = (k) => uniq(ts.filter(t => t.gateId && gateKind(gById.get(t.gateId) || {}) === k).map(t => t.gateId)).length;
+    // Nur was rowState braucht, ohne die Kopfdaten zu kopieren (die Übersicht rechnet das für alle Termine)
+    const dm = new Map(), loose = [];
+    for (const t of ts) { if (!t.gateId || !gById.has(t.gateId)) { loose.push(t); continue; } if (!dm.has(t.gateId)) dm.set(t.gateId, { id: t.gateId, todos: [] }); dm.get(t.gateId).todos.push(t); }
+    const ds = [...dm.values()].map(r => ({ ...r, gate: gById.get(r.id), group: r.todos.length > 1, doorDone: !!v.doorDone?.[r.id], proto: r.todos.some(t => t.typ === 'wartung') ? latestProtoOf(byG.get(r.id), v.datum) : null }));
+    const P = progOf(ds, loose);
     const def = ts.filter(t => t.typ === 'wartung' && t.done && t.gateId && (() => { const p = latestProtoOf(byG.get(t.gateId), v.datum); return p && hasDefects(p); })()).length;
-    const cs = ts.filter(t => countsTodo(t, gById));
-    return { v, n: cs.length, d: cs.filter(t => t.done).length, def, tore: kinds('tor'), tueren: kinds('tuer') };
+    return { v, n: P.n, d: P.d, def, tore: kinds('tor'), tueren: kinds('tuer') };
   });
   return { infos, visits, inspections };
 }
@@ -1745,6 +1758,14 @@ function rowState(r) {
   return ['offen', 'offen'];
 }
 const itemState = (i) => i?.todos ? rowState(i) : protoState(i);
+// Fortschritt eines Termins: gezählt werden Türen und Tore (erledigt = wie die Zeile, bei mehreren Aufgaben das Häkchen
+// der Tür), dazu Aufgaben ohne Tür („Allgemein“). Die Aufgaben einer Tür zählen nicht einzeln.
+const doorDoneCount = (doors) => doors.filter(r => ['fertig', 'maengel'].includes(rowState(r)[0])).length;
+// Eine Tür ohne Wartungspflicht, die nur zur Wartung im Termin ist, zählt nicht mit (hat sie z. B. eine Reparatur, schon)
+const countsDoor = (r) => !(noWp(r.gate) && r.todos.every(t => t.typ === 'wartung'));
+const progOf = (doors, loose) => { doors = doors.filter(countsDoor); return { n: doors.length + loose.length, d: doorDoneCount(doors) + loose.filter(t => t.done).length }; };
+const doorKinds = (doors) => { const k = (x) => doors.filter(r => (TEMPLATES[r.templateId]?.kind || 'tor') === x).length; return { tore: k('tor'), tueren: k('tuer') }; };
+const kindsLabel = ({ tore, tueren }) => [tueren && cnt(tueren, 'Tür', 'Türen'), tore && cnt(tore, 'Tor', 'Tore')].filter(Boolean).join(' · ');
 async function newVisit(pair = null) {
   const v = ensurePairs({ id: uid(), datum: todayDE(), agName: '', pairs: [pair || { id: uid(), customerId: uid(), siteId: uid(), kunde: {}, objekt: {} }] });
   await db.put('visits', v);
@@ -2576,8 +2597,8 @@ async function visitView(v) {
   const doors = R.doors.filter(r => inP(r.pairId)), loose = R.loose.filter(t => inP(t.pairId));
   const todos = [...doors.flatMap(r => r.todos), ...loose];
   const one = !multi ? v.pairs[0] : (showAll ? null : pairById(v, v.filter));
-  const gById = new Map(doors.map(r => [r.id, r.gate])), prog = todos.filter(t => countsTodo(t, gById));
-  return { R, multi, showAll, one, doors, loose, todos, prog, done: prog.filter(t => t.done).length,
+  const P = progOf(doors, loose);
+  return { R, multi, showAll, one, doors, loose, todos, done: P.d, n: P.n, kinds: kindsLabel(doorKinds(doors)),
     def: doors.filter(r => r.wartung?.done && r.proto && hasDefects(r.proto)).length, protos: doors.filter(r => r.wartung && r.proto).length };
 }
 // Nur die zuletzt begonnene Zeichnung des Termins kommt auf den Bildschirm (schnell hintereinander abgehakt)
@@ -2606,13 +2627,14 @@ async function renderVisit() {
       ${pairChips(v, V.R.doors)}
       <section class="card visit-head">
         ${one ? `<div class="muted small">${esc([one.kunde?.name, [one.objekt?.name, one.objekt?.strasse, one.objekt?.plzOrt].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>` : ''}
-        <div class="vprog"><span class="mini-progress"><span style="width:${V.prog.length ? Math.round(V.done / V.prog.length * 100) : 0}%"></span></span>
-        <b>${V.done} von ${V.prog.length} erledigt</b></div>
+        <div class="vprog"><span class="mini-progress"><span style="width:${V.n ? Math.round(V.done / V.n * 100) : 0}%"></span></span>
+        <b>${V.done} von ${V.n} erledigt</b></div>
+        ${V.kinds ? `<div class="muted small vkinds">${V.kinds}</div>` : ''}
         ${await visitHasPlan(v) ? '<button class="big-btn plan-open" data-act="planOpenVisit">🗺 Auf dem Etagenplan zeigen</button>' : ''}
       </section>
       ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
       ${doors.length > 1 && !q ? sortBarHTML() : ''}
-      ${doors.length ? `<div class="sel-mode"><button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen und gemeinsam ändern'}</button></div>` : ''}
+      ${doors.length ? `<div class="sel-mode">${selMode ? '<button class="mini-link" data-act="selAll">☑ Alle auswählen</button>' : ''}<button class="mini-link" data-act="selMode">${selMode ? '✓ Auswahl beenden' : '☑ Mehrere auswählen: Aufgabe hinzufügen oder ändern'}</button></div>` : ''}
       ${list}
       ${loose.length && !q ? `<h3 class="pair-h vg-h lvl1">Allgemein <span class="muted small">${loose.length}</span></h3><div class="vt-item loose">${loose.map(todoLine).join('')}</div>` : ''}
       <div class="two">
@@ -2673,8 +2695,65 @@ async function tsSave(b) {
   closeJump(); buzz();
   if (visit?.id === v.id && /^#\/t\//.test(location.hash)) await rerenderVisitKeep();
 }
+// Eine Aufgabe für alle ausgewählten Türen eines Termins auf einmal. Jede Tür bekommt ihre eigene Aufgabe (einzeln abzuhaken).
+// Eine Wartung gibt es je Tür nur einmal im Termin: Türen, die schon eine haben, bekommen keine zweite.
+let BT = null;
+async function bulkTodoSheet() {
+  const v = visit && ensurePairs(visit); if (!v) return;
+  if (visit && !insp) await saveVisit();
+  const R = await visitRows(v), rows = R.doors.filter(r => selItems.has(r.id));
+  if (!rows.length) return snack('Nichts ausgewählt.');
+  BT = { vid: v.id, rows };
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">${L(`Aufgabe für ${cnt(rows.length, 'ausgewählte Tür / ausgewähltes Tor', 'ausgewählte Türen / Tore')}`, `Task for ${cnt(rows.length, 'ausgewählte Tür / ausgewähltes Tor', 'ausgewählte Türen / Tore')}`)}</h2>
+    <div class="fld"><span class="lbl">Art</span><div class="chips opt" role="group" id="btTyp" data-v="reparatur">
+      ${['wartung', 'reparatur', 'sonstiges'].map(k => `<button type="button" class="chip ${k === 'reparatur' ? 'on' : ''}" data-act="btTyp" data-v="${k}" aria-pressed="${k === 'reparatur'}">${TYPEN[k]}</button>`).join('')}</div></div>
+    <label class="fld"><span class="lbl">Was ist zu tun? <span class="muted small" id="btOpt">(freiwillig)</span></span><textarea class="field" rows="3" id="btText" placeholder="z. B. Federn tauschen, Schlüssel abholen"></textarea></label>
+    <p class="muted small bt-hint">Jede Tür bekommt ihre eigene Aufgabe, die man einzeln abhakt.</p>
+    <div class="bt-info hidden" id="btInfo"></div>
+    <button class="big-btn primary" data-act="btSave" id="btGo"></button>
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+  btUpd();
+}
+// Welche ausgewählten Türen die gewählte Art bekommen; Hinweis und Knopf passen sich an
+function btTargets() {
+  const typ = document.getElementById('btTyp')?.dataset.v || 'reparatur';
+  const rows = BT?.rows || [], add = typ === 'wartung' ? rows.filter(r => !r.wartung) : rows;
+  return { typ, rows, add };
+}
+function btUpd() {
+  const { typ, rows, add } = btTargets(), info = document.getElementById('btInfo'), go = document.getElementById('btGo');
+  if (!info || !go) return;
+  document.getElementById('btOpt')?.classList.toggle('hidden', typ === 'sonstiges');
+  const have = rows.length - add.length;
+  info.classList.toggle('hidden', !have);
+  info.textContent = !have ? '' : !add.length ? 'Alle ausgewählten haben in diesem Termin schon eine Wartung.'
+    : L(`${have} von ${rows.length} haben in diesem Termin schon eine Wartung und bekommen keine zweite.`, `${have} of ${rows.length} already have maintenance in this appointment and won't get a second one.`);
+  go.disabled = !add.length;
+  go.textContent = add.length ? L(`Zu ${cnt(add.length, 'Tür / Tor', 'Türen / Toren')} hinzufügen`, `Add to ${cnt(add.length, 'Tür / Tor', 'Türen / Toren')}`) : 'Hinzufügen';
+}
+async function btSave() {
+  const v = BT && ensurePairs(await db.get('visits', BT.vid)); if (!v) return;
+  const { typ, add } = btTargets(), text = document.getElementById('btText')?.value.trim() || '';
+  if (!add.length) return;
+  if (typ === 'sonstiges' && !text) return snack('Bitte kurz notieren, was zu tun ist.');
+  const before = new Set((await todosOf(v.id)).map(t => t.id)), made = [];
+  for (const r of add) { const t = await addTodo(v, { typ, gateId: r.id, pairId: r.pairId, text }); if (!before.has(t.id)) made.push(t.id); }
+  BT = null; closeJump(); buzz();
+  selItems = new Set(); selMode = false;
+  if (visit?.id === v.id && /^#\/t\//.test(location.hash)) await rerenderVisitKeep();
+  snackUndo(L(`${TYPEN[typ]} zu ${cnt(made.length, 'Tür / Tor', 'Türen / Toren')} hinzugefügt.`, `${T(TYPEN[typ])} added to ${cnt(made.length, 'Tür / Tor', 'Türen / Toren')}.`), async () => {
+    for (const id of made) await db.del('aufgaben', id);
+    document.getElementById('snack')?.classList.remove('show');
+    if (visit?.id === v.id && /^#\/t\//.test(location.hash)) await rerenderVisitKeep();
+  });
+}
 // Termin neu zeichnen, ohne dass die Liste springt
-async function rerenderVisitKeep() { const y = scrollY; await (/\/edit$/.test(location.hash) ? renderVisitEdit() : renderVisit()); window.scrollTo(0, y); }
+async function rerenderVisitKeep() { const y = scrollY; await (/\/edit$/.test(location.hash) ? renderVisitEdit() : renderVisit()); window.scrollTo(0, y); if (DESK) renderNav(); } // Seitenleiste: Stand „x/y“ des Termins
 
 // Welches Paar bekommt eine neue Tür / ein neues Tor? Gefiltertes Paar, sonst das zuletzt gewählte, sonst fragen.
 function pairForNew(v, inEdit) {
@@ -3063,7 +3142,7 @@ const isEtF = (key) => key === 'etageId';
 const noWp = (g) => g?.keineWartung === true;
 const WP_GRUENDE = ['Bestandsschutz', 'kein Prüfobjekt', 'außer Betrieb', 'stillgelegt'];
 const wpPill = (g) => noWp(g) ? `<span class="pill wp-pill" ${g.wpGrund ? `title="${esc(g.wpGrund)}"` : ''}>keine Wartungspflicht</span>` : '';
-// Eine Wartung an einer Tür ohne Wartungspflicht zählt nicht zu „x von y erledigt“
+// Eine Wartung an einer Tür ohne Wartungspflicht zählt nicht zu „x von y erledigt“ (Listen, die Aufgaben zählen)
 const countsTodo = (t, gById) => !(t.typ === 'wartung' && t.gateId && noWp(gById.get(t.gateId)));
 const gateVal = (g, gid, key) => isEtF(key) ? (g?.etageId || '') : gid === 'wp' ? (key === 'pflicht' ? (noWp(g) ? 'Nein' : '') : g?.wpGrund || '') : g?.data?.[gid]?.[key];
 function setGateVal(g, gid, key, v) {
@@ -3519,8 +3598,8 @@ const addDoorBtns = (cls) => `<button class="${cls}" data-act="newDoorAsk" data-
 // Auswahl: in Türenlisten Türen (selDoors), im Termin Prüfungen (selItems)
 const inTermin = () => !!visit && /^#\/t\//.test(location.hash);
 const selSet = () => inTermin() ? selItems : selDoors;
-const selBar = () => `<div class="sel-bar ${selSet().size ? '' : 'hidden'}" id="selBar"><span id="selN">${L(`${selSet().size} ausgewählt`, `${selSet().size} selected`)}</span>
-      <button class="sel-b" data-act="selAll" title="Alle in der Liste auswählen">Alle</button><button class="sel-b primary" data-act="bulkOpen">✎ Ändern</button>${inTermin() ? '' : '<button class="sel-b danger" data-act="bulkDel" title="Ausgewählte Türen und Tore löschen">🗑 Löschen</button>'}<button class="sel-b" data-act="selClear" title="Auswahl aufheben" aria-label="Auswahl aufheben">✕</button></div>`;
+const selBar = () => `<div class="sel-bar ${inTermin() ? 'vt-sel' : ''} ${selSet().size ? '' : 'hidden'}" id="selBar"><span id="selN">${L(`${selSet().size} ausgewählt`, `${selSet().size} selected`)}</span>
+      <button class="sel-b" data-act="selAll" title="Alle in der Liste auswählen">Alle</button>${inTermin() ? '<span class="sel-br"></span><button class="sel-b primary sel-wide" data-act="bulkTodo" title="Eine Aufgabe zu allen ausgewählten Türen und Toren hinzufügen">＋ Aufgabe</button>' : ''}<button class="sel-b ${inTermin() ? 'sel-wide' : 'primary'}" data-act="bulkOpen">✎ Ändern</button>${inTermin() ? '' : '<button class="sel-b danger" data-act="bulkDel" title="Ausgewählte Türen und Tore löschen">🗑 Löschen</button>'}<button class="sel-b sel-x" data-act="selClear" title="Auswahl aufheben" aria-label="Auswahl aufheben">✕</button></div>`;
 async function renderDoors() {
   doorScope = null;
   const R = await regData(), D = doorList(R, getDF(), regQuery.trim());
@@ -3916,6 +3995,18 @@ async function editSite(sid) {
   sheet.classList.add('show');
 }
 // Alle Zeilen der Liste an- oder abwählen
+// Ein Kästchen angehakt oder abgehakt; mit gedrückter Umschalttaste alle zwischen dem vorigen und diesem genauso
+let selShift = false, selLast = null;
+document.addEventListener('click', (e) => { if (e.target.closest?.('.sel-in, .sel-cb, td.cb')) selShift = e.shiftKey; }, true);
+document.addEventListener('mousedown', (e) => { if (e.shiftKey && e.target.closest?.('.sel-in, .sel-cb, td.cb')) e.preventDefault(); }, true); // kein Text markieren
+function selPick(t) {
+  const S = selSet(), on = t.checked, boxes = [...document.querySelectorAll('input[data-sel], input[data-seli]')];
+  const i = boxes.indexOf(t), j = selShift && selLast ? boxes.indexOf(selLast) : -1;
+  const range = j >= 0 && i >= 0 ? boxes.slice(Math.min(i, j), Math.max(i, j) + 1) : [t];
+  for (const x of range) { x.checked = on; const id = x.dataset.sel || x.dataset.seli; on ? S.add(id) : S.delete(id); }
+  selShift = false; selLast = t;
+  updSelBar();
+}
 function selAllToggle(on) {
   const S = selSet();
   document.querySelectorAll('input[data-sel], input[data-seli]').forEach(x => { x.checked = on; const id = x.dataset.sel || x.dataset.seli; on ? S.add(id) : S.delete(id); });
@@ -6206,6 +6297,9 @@ document.addEventListener('click', async (e) => {
     case 'selAll': return selAllToggle(true);
     case 'selMode': selMode = !selMode; if (!selMode) selItems = new Set(); return renderVisit();
     case 'bulkOpen': await flushReg(); return bulkOpen();
+    case 'bulkTodo': return bulkTodoSheet();
+    case 'btTyp': { const g = b.parentElement; g.dataset.v = b.dataset.v; g.querySelectorAll('.chip').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); return btUpd(); }
+    case 'btSave': return btSave();
     case 'bulkDel': await flushReg(); return selDoors.size ? askDelete('gates', [...selDoors]) : null;
     case 'xiKind': if (XI && XI.kind !== b.dataset.v) { XI.kind = b.dataset.v; XI.choice = {}; xiApplyMem(); } return xiRedraw();
     case 'xiMark': { const r = +b.dataset.r; if (e.shiftKey && XI.last != null) { const vis = xiVisRows(), i = vis.indexOf(XI.last), j = vis.indexOf(r); if (i >= 0 && j >= 0) vis.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(x => XI.mark.add(x)); } else XI.mark.has(r) ? XI.mark.delete(r) : XI.mark.add(r); XI.last = r; return xiRedraw(); }
@@ -6269,8 +6363,7 @@ document.addEventListener('input', (e) => {
   if (t.dataset.inote) return saveINote(t.dataset.inote, t.value);
   if (t.dataset.filenote) return saveFileNote(t.dataset.filenote, t.value);
   if (t.dataset.flname) { const [sid, fid] = t.dataset.flname.split(':'), val = t.value; flChain = flChain.then(async () => { const st = await db.get('sites', sid); const f = st?.etagen?.find(x => x.id === fid); if (f && val.trim()) { f.name = val.trim(); await db.put('sites', st); } }); return; }
-  if (t.dataset.sel) { t.checked ? selDoors.add(t.dataset.sel) : selDoors.delete(t.dataset.sel); return updSelBar(); }
-  if (t.dataset.seli) { t.checked ? selItems.add(t.dataset.seli) : selItems.delete(t.dataset.seli); return updSelBar(); }
+  if (t.dataset.sel || t.dataset.seli) return selPick(t);
   if (t.dataset.selall) return selAllToggle(t.checked);
   if ((t.dataset.os === 'name' || t.dataset.os === 'strasse' || t.dataset.ck === 'name') && document.getElementById('scrT')) { const f = t.closest('.grid'); const v = t.dataset.ck ? t.value : (f.querySelector('[data-os="name"]')?.value || f.querySelector('[data-os="strasse"]')?.value); document.getElementById('scrT').textContent = v || (t.dataset.ck ? 'Neuer Kunde' : 'Neues Objekt'); }
   if (t.dataset.os) { const id = t.dataset.sid, k = t.dataset.os, val = t.value; ckChain = ckChain.then(async () => { const x = await db.get('sites', id); if (x) { x[k] = val; await db.put('sites', x); if (STAMM.objekt.includes(k)) await stammToProtos({ siteId: id }); } }); return; }
@@ -6563,7 +6656,7 @@ async function renderVisitDesk() {
         ${doors.length > 1 ? searchBox('visitSearch', visitQuery, 'Suchen: Tür-Nr., Standort …') : ''}
         ${doors.length > 1 ? `<label class="vg-lbl muted">${L('Gruppieren', 'Group')} ${vGroupSel('field sm')}</label>` : ''}
         ${doors.length ? vColPick(showAll) : ''}
-        <span class="dk-sum-r">${progBar(V.done, V.prog.length)} <b>${V.done} von ${V.prog.length} erledigt</b>${V.def ? ` · ${V.def} mit Mängeln` : ''}</span>
+        <span class="dk-sum-r">${V.kinds ? `<span class="muted">${V.kinds}</span> · ` : ''}${progBar(V.done, V.n)} <b>${V.done} von ${V.n} erledigt</b>${V.def ? ` · ${V.def} mit Mängeln` : ''}</span>
       </div>
       <section class="dk-panel">
         ${doors.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${wSum}px"` : ''}>
