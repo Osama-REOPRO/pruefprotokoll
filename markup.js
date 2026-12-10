@@ -154,6 +154,8 @@ export function mountMarkup(world, { w, h, marks = [], ctl, onSave, onChange, on
     get selected() { return sel; },
     get selAuto() { return selAuto; },
     select, deselect: () => select(null),
+    // Oberste Zeichnung an einem Bildschirmpunkt (außerhalb des Zeichenmodus antippen = auswählen)
+    hitAt(sx, sy) { const [x, y] = img(sx, sy); return topHit(x, y, (touch ? 14 : 6) * kNow()); },
     // Ansicht geändert: Auswahlkreis und Griff bleiben gleich groß auf dem Bildschirm
     viewChanged() { if (sel) paintSel(); },
     restyle(key, v) {
