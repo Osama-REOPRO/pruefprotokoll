@@ -392,7 +392,7 @@ export const EN = {
   'Neues Foto aufnehmen': 'Take new photo',
   'Der Plan wird von diesem Gerät gelöscht. Die Etage und ihre Türen bleiben.': 'The plan is deleted from this device. The floor and its doors are kept.',
   'Plan endgültig entfernen': 'Remove plan permanently', 'Plan entfernen': 'Remove plan', 'Ziehen': 'Drag', 'Plan verschieben': 'Move plan',
-  'Mausrad': 'Mouse wheel', 'zoomen (an der Mausposition)': 'zoom (at the mouse position)', 'Umschalt + Rad': 'Shift + wheel', 'drehen': 'rotate',
+  'Mausrad': 'Mouse wheel', 'Touchpad: zwei Finger wischen': 'Trackpad: two-finger swipe', 'zoomen': 'zoom', 'Touchpad: zwei Finger zusammenziehen': 'Trackpad: two-finger pinch', 'zoomen (an der Mausposition)': 'zoom (at the mouse position)', 'Umschalt + Rad': 'Shift + wheel', 'drehen': 'rotate',
   'Rechte Maustaste ziehen': 'Drag with right mouse button', 'Doppelklick': 'Double-click', 'Tür oder Tor hier setzen': 'Place door or gate here',
   'Umschalt + Doppelklick': 'Shift + double-click', 'weiter weg': 'further away', 'Noch kein Protokoll.': 'No report yet.',
   'Name der Etage': 'Floor name', 'Sprache / Language': 'Language / Sprache', 'Zum Plan': 'To plan', 'Standort': 'Location',

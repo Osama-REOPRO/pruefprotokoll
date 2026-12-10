@@ -5567,7 +5567,7 @@ async function planMenu(sid, fid, confirm = false, ovDel = null) {
   sheet.classList.add('show');
 }
 function planKeys() {
-  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Doppelklick auf Nummer', 'Seite der Tür öffnen'], ['Umschalt + Doppelklick', 'weiter weg'], ['Strg + F oder /', 'Tür suchen'],
+  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Touchpad: zwei Finger wischen', 'Plan verschieben'], ['Touchpad: zwei Finger zusammenziehen', 'zoomen'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Doppelklick auf Nummer', 'Seite der Tür öffnen'], ['Umschalt + Doppelklick', 'weiter weg'], ['Strg + F oder /', 'Tür suchen'],
     ['✏️ Zeichnen: Ziehen', 'zeichnen'], ['✏️ Zeichnen: Leertaste oder mittlere Maustaste + Ziehen', 'Plan verschieben'], ['Strg + Z', 'letzte Zeichnung rückgängig'], ['Entf', 'ausgewählte Zeichnung löschen'], ['Esc', 'Zeichnen beenden'],
     ['🗂 Scan ausrichten: Ziehen', 'Scan verschieben'], ['🗂 Scan ausrichten: Mausrad', 'Größe des Scans'], ['🗂 Scan ausrichten: Umschalt + Rad', 'Scan drehen']];
   const sheet = document.getElementById('sheet');
