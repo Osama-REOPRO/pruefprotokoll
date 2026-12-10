@@ -6630,7 +6630,7 @@ async function renderVisitDesk() {
   const cols0 = VCOLS.filter(([k]) => (k !== 'pair' || showAll) && !hidden.includes(k));
   // ✓ der Wartung steht ganz rechts neben den Knöpfen: beide bleiben beim seitlichen Schieben stehen
   const cols = [...cols0.filter(([k]) => k !== 'wartung'), ...cols0.filter(([k]) => k === 'wartung')];
-  const wSum = Object.entries(colW).filter(([k]) => k === 'acts' || k === 'cb' || cols.some(([c]) => c === k)).reduce((a, [, b]) => a + b, 0) + (colW.cb ? 0 : 34);
+  const wSum = Object.entries(colW).filter(([k]) => k === 'acts' || cols.some(([c]) => c === k)).reduce((a, [, b]) => a + b, 0) + 34;
   const nC = cols.length + 2;
   const html = `
     <header class="bar dk-tb">
@@ -6660,7 +6660,7 @@ async function renderVisitDesk() {
       </div>
       <section class="dk-panel">
         ${doors.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${wSum}px"` : ''}>
-          <thead><tr><th class="cb" data-k="cb" ${colW.cb ? `style="width:${colW.cb}px"` : ''}><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${cols.map(([k, t, c]) => { const s = getSort(); const on = s.k === k, can = SORTS.some(([x]) => x === k); return `<th class="${can ? 'sortable' : ''} ${c || ''} ${on ? 'on' : ''}" data-k="${k}" ${can ? 'data-act="sortBy"' : ''} ${colW[k] ? `style="width:${colW[k]}px"` : ''} ${can ? `title="${L(`Nach ${t === '#' ? 'Reihenfolge' : t} sortieren`, `Sort by ${T(t === '#' ? 'Reihenfolge' : t)}`)}" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}"` : ''}>${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th class="acts" data-k="acts"></th></tr></thead>
+          <thead><tr><th class="cb" data-k="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${cols.map(([k, t, c]) => { const s = getSort(); const on = s.k === k, can = SORTS.some(([x]) => x === k); return `<th class="${can ? 'sortable' : ''} ${c || ''} ${on ? 'on' : ''}" data-k="${k}" ${can ? 'data-act="sortBy"' : ''} ${colW[k] ? `style="width:${colW[k]}px"` : ''} ${can ? `title="${L(`Nach ${t === '#' ? 'Reihenfolge' : t} sortieren`, `Sort by ${T(t === '#' ? 'Reihenfolge' : t)}`)}" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}"` : ''}>${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th class="acts" data-k="acts"></th></tr></thead>
           <tbody>${q ? (sorted(doors).map(([r, n]) => tr(r, n)).join('') || `<tr><td colspan="${nC}" class="muted">Keine Tür und kein Tor passt zur Suche.</td></tr>`)
             : groupVisit(sorted(doors), getVGroup(), C).map(g => (g.h ? `<tr class="dt-group vg-h lvl${g.lvl}"><td colspan="${nC}"><b>${esc(g.h)}</b> <span class="muted">${g.n}</span></td></tr>` : '') + g.rows.map(([r, n]) => tr(r, n)).join('')).join('')}</tbody></table>`
           : (loose.length ? '' : '<p class="dk-empty">Noch keine Aufgaben. Oben mit „＋ Tor“ oder „＋ Tür“ hinzufügen, oder unter „✎ Termin bearbeiten“ Kunde und Objekt wählen: dann kommen alle bekannten Türen als Wartung dazu.</p>')}
@@ -6916,14 +6916,14 @@ document.addEventListener('pointerdown', (e) => {
   const table = h.closest('table'), th = h.closest('th');
   const ths = [...table.querySelectorAll('thead th')];
   // Beim ersten Ziehen die jetzigen Breiten festhalten, damit sich nur die gezogene Spalte ändert
-  if (!table.classList.contains('fixed')) { ths.forEach(t => { if (t.dataset.k !== 'acts') t.style.width = t.getBoundingClientRect().width + 'px'; }); table.style.width = table.getBoundingClientRect().width + 'px'; table.classList.add('fixed'); }
+  if (!table.classList.contains('fixed')) { ths.forEach(t => { if (t.dataset.k !== 'acts' && t.dataset.k !== 'cb') t.style.width = t.getBoundingClientRect().width + 'px'; }); table.style.width = table.getBoundingClientRect().width + 'px'; table.classList.add('fixed'); }
   const x0 = e.clientX, w0 = th.getBoundingClientRect().width, t0 = table.getBoundingClientRect().width;
   document.body.classList.add('col-resizing');
   const move = (ev) => { const w = Math.max(32, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; table.style.width = (t0 - w0 + w) + 'px'; fitActs(table); };
   const up = () => {
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
     document.body.classList.remove('col-resizing');
-    const w = {}; ths.forEach(t => { if (t.dataset.k) w[t.dataset.k] = Math.round(t.getBoundingClientRect().width); });
+    const w = {}; ths.forEach(t => { if (t.dataset.k && t.dataset.k !== 'cb') w[t.dataset.k] = Math.round(t.getBoundingClientRect().width); });
     w.acts = Math.min(w.acts || 0, ACTS_W(table)); // die Knopf-Spalte füllt nur den Rest, ihre Breite zählt nicht mit
     settings.set('colW2', w);
   };

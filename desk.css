@@ -303,6 +303,8 @@ html.desk .flt { flex: 0 1 220px; }
 html.desk .flt select.field { min-height: 30px; padding: 3px 6px; }
 html.desk .dt td.cb, html.desk .dt th.cb { width: 1%; padding-right: 0; }
 html.desk .dt td.cb input { width: 16px; height: 16px; }
+/* Auswahlkästchen: feste Breite, auch bei gespeicherten Spaltenbreiten (sonst wird die Spalte in Safari/Chrome fast 0 breit) */
+html.desk .dt-items.fixed :is(th, td).cb { width: 34px; min-width: 34px; overflow: visible; padding: 6px 0 6px 10px; }
 html.desk .reg-page .dk-panel { margin-bottom: 12px; }
 html.desk .reg-page .dk-panel .grid { padding: 10px 14px; }
 html.desk .door-who { padding: 8px 14px; }
