@@ -3388,7 +3388,7 @@ function doorRow(g, R, { site = false, kunde = false, sel = false, dup = false, 
     <span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc([floorName(s, g.etageId), u.typ, site && sname(s), kunde && c?.name].filter(Boolean).join(' · '))}${created ? ` · ${L(`angelegt ${createdTxt(g)}`, `created ${createdTxt(g)}`)}` : ''}</span></span>
     ${lastPill(g)}</a>${onPlan(g, s) ? pinBtnRow(g.id) : ''}</div>`;
 }
-const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th>Angelegt</th><th></th></tr></thead>`;
+const doorHead = ({ site = false, kunde = false, sel = false } = {}) => `<thead><tr>${sel ? '<th class="cb"><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>' : ''}<th>Nr.</th><th>Art</th><th>Etage</th><th>Standort / Lage</th><th>Typ</th>${site ? '<th>Objekt</th>' : ''}${kunde ? '<th>Kunde</th>' : ''}<th>Zuletzt geprüft</th><th>Angelegt</th><th class="acts"></th></tr></thead>`;
 const doorTable = (rows, opts) => DESK ? `<table class="dt">${doorHead(opts)}<tbody>${rows}</tbody></table>` : rows;
 const regBar = (back, title, sub, right = '') => DESK
   ? `<header class="bar dk-tb">${back ? `<button class="tb-btn icon" data-act="menuGo" data-href="${back}" title="Zurück">‹</button>` : ''}<div class="bar-title"><span class="t">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</div>${right}${xBtn('tb-btn icon')}</header>`
@@ -6319,7 +6319,7 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
       <td class="num">${m ? `${m}` : ''}</td>
       <td class="acts"><button class="ib" data-act="sendVisit" data-id="${v.id}" title="Termin senden">📤</button><button class="ib" data-act="menu" data-for="visit" data-id="${v.id}" title="Mehr">⋯</button></td></tr>`;
   };
-  const head = `<thead><tr><th>Datum</th><th>Objekt</th><th>Kunde</th><th class="num">Tore</th><th class="num">Türen</th><th>Fortschritt</th><th class="num">Mängel</th><th></th></tr></thead>`;
+  const head = `<thead><tr><th>Datum</th><th>Objekt</th><th>Kunde</th><th class="num">Tore</th><th class="num">Türen</th><th>Fortschritt</th><th class="num">Mängel</th><th class="acts"></th></tr></thead>`;
   $app.innerHTML = `
     <header class="bar dk-tb">
       <div class="bar-title">Übersicht</div>
@@ -6342,7 +6342,7 @@ function renderHomeDesk({ open, done, single, resume, all, visits }) {
       </section>
       ${done.length ? `<section class="dk-panel"><h2>Erledigt <span class="muted">${done.length}</span></h2><table class="dt">${head}<tbody>${done.slice(0, 50).map(vtr).join('')}</tbody></table></section>` : ''}
       ${single.length ? `<section class="dk-panel"><h2>Einzelne Prüfungen <span class="muted">${single.length}</span></h2><table class="dt">
-        <thead><tr><th>Datum</th><th>Art</th><th>Standort</th><th>Objekt</th><th>Status</th><th></th></tr></thead><tbody>
+        <thead><tr><th>Datum</th><th>Art</th><th>Standort</th><th>Objekt</th><th>Status</th><th class="acts"></th></tr></thead><tbody>
         ${single.slice(0, 50).map(i => { const u = unitOf(i); const m = defectCount(i); return `<tr class="dt-click" data-act="open" data-id="${i.id}">
           <td class="nw">${esc(i.datum || '')}</td><td>${esc(u.noun)}</td><td><b>${esc(u.standort || '–')}</b></td><td>${esc(inspTitle(i))}</td>
           <td>${protoPill(i)}</td>
@@ -6384,7 +6384,9 @@ async function renderVisitDesk() {
       <td class="acts">${onPlan(r.gate, C.sById.get(r.siteId)) ? pinBtnRow(r.id) : ''}${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}<button class="ib" data-act="vAddTodo" data-id="${r.id}" title="${L(`Reparatur oder andere Aufgabe für ${u.noun === 'Tor' ? 'dieses Tor' : 'diese ' + esc(u.noun)}`, `Repair or other task for this ${esc(lc(u.noun))}`)}">＋</button><button class="ib" data-act="menu" data-for="vdoor" data-id="${r.id}" title="Mehr">⋯</button></td></tr>`;
   };
   const hidden = getVColsHidden();
-  const cols = VCOLS.filter(([k]) => (k !== 'pair' || showAll) && !hidden.includes(k));
+  const cols0 = VCOLS.filter(([k]) => (k !== 'pair' || showAll) && !hidden.includes(k));
+  // ✓ der Wartung steht ganz rechts neben den Knöpfen: beide bleiben beim seitlichen Schieben stehen
+  const cols = [...cols0.filter(([k]) => k !== 'wartung'), ...cols0.filter(([k]) => k === 'wartung')];
   const wSum = Object.entries(colW).filter(([k]) => k === 'acts' || k === 'cb' || cols.some(([c]) => c === k)).reduce((a, [, b]) => a + b, 0) + (colW.cb ? 0 : 34);
   const nC = cols.length + 2;
   const html = `
@@ -6415,7 +6417,7 @@ async function renderVisitDesk() {
       </div>
       <section class="dk-panel">
         ${doors.length ? `<table class="dt dt-items ${Object.keys(colW).length ? 'fixed' : ''}" ${Object.keys(colW).length ? `style="width:${wSum}px"` : ''}>
-          <thead><tr><th class="cb" data-k="cb" ${colW.cb ? `style="width:${colW.cb}px"` : ''}><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${cols.map(([k, t, c]) => { const s = getSort(); const on = s.k === k, can = SORTS.some(([x]) => x === k); return `<th class="${can ? 'sortable' : ''} ${c || ''} ${on ? 'on' : ''}" data-k="${k}" ${can ? 'data-act="sortBy"' : ''} ${colW[k] ? `style="width:${colW[k]}px"` : ''} ${can ? `title="${L(`Nach ${t === '#' ? 'Reihenfolge' : t} sortieren`, `Sort by ${T(t === '#' ? 'Reihenfolge' : t)}`)}" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}"` : ''}>${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th data-k="acts"></th></tr></thead>
+          <thead><tr><th class="cb" data-k="cb" ${colW.cb ? `style="width:${colW.cb}px"` : ''}><input type="checkbox" class="sel-in" data-selall="1" title="Alle auswählen" aria-label="Alle auswählen"></th>${cols.map(([k, t, c]) => { const s = getSort(); const on = s.k === k, can = SORTS.some(([x]) => x === k); return `<th class="${can ? 'sortable' : ''} ${c || ''} ${on ? 'on' : ''}" data-k="${k}" ${can ? 'data-act="sortBy"' : ''} ${colW[k] ? `style="width:${colW[k]}px"` : ''} ${can ? `title="${L(`Nach ${t === '#' ? 'Reihenfolge' : t} sortieren`, `Sort by ${T(t === '#' ? 'Reihenfolge' : t)}`)}" aria-sort="${on ? (s.d === 1 ? 'ascending' : 'descending') : 'none'}"` : ''}>${t}<span class="sort-ind">${on ? (s.d === 1 ? ' ▲' : ' ▼') : ''}</span><span class="col-rs" data-col="${k}" title="Ziehen: Breite ändern · Doppelklick: alle Breiten zurücksetzen"></span></th>`; }).join('')}<th class="acts" data-k="acts"></th></tr></thead>
           <tbody>${q ? (sorted(doors).map(([r, n]) => tr(r, n)).join('') || `<tr><td colspan="${nC}" class="muted">Keine Tür und kein Tor passt zur Suche.</td></tr>`)
             : groupVisit(sorted(doors), getVGroup(), C).map(g => (g.h ? `<tr class="dt-group vg-h lvl${g.lvl}"><td colspan="${nC}"><b>${esc(g.h)}</b> <span class="muted">${g.n}</span></td></tr>` : '') + g.rows.map(([r, n]) => tr(r, n)).join('')).join('')}</tbody></table>`
           : (loose.length ? '' : '<p class="dk-empty">Noch keine Aufgaben. Oben mit „＋ Tor“ oder „＋ Tür“ hinzufügen, oder unter „✎ Termin bearbeiten“ Kunde und Objekt wählen: dann kommen alle bekannten Türen als Wartung dazu.</p>')}
@@ -6425,6 +6427,17 @@ async function renderVisitDesk() {
     ${selBar()}`;
   if (seq !== visitSeq) return; // inzwischen neu gezeichnet: nicht mit älterem Stand überschreiben
   $app.innerHTML = html;
+  pinActs($app.querySelector('.dt-items'));
+}
+// Knöpfe rechts: die Spalte nie schmaler als ihre Knöpfe (sonst wird ⋯ abgeschnitten),
+// und das ✓ links daneben klebt genau neben ihr (--acts-w = Breite der Knopf-Spalte)
+function pinActs(t) {
+  const th = t?.querySelector('th[data-k="acts"]');
+  if (!th) return;
+  fitActs(t);
+  const set = () => t.style.setProperty('--acts-w', th.getBoundingClientRect().width + 'px');
+  set();
+  if (window.ResizeObserver) new ResizeObserver(set).observe(th);
 }
 
 // Prüfzeile als Tabellenzeile: Text | o.B. B. n.v. | Notiz. Bei B. klappt darunter die Mangelbeschreibung auf.
@@ -6663,7 +6676,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!table.classList.contains('fixed')) { ths.forEach(t => { if (t.dataset.k !== 'acts') t.style.width = t.getBoundingClientRect().width + 'px'; }); table.style.width = table.getBoundingClientRect().width + 'px'; table.classList.add('fixed'); }
   const x0 = e.clientX, w0 = th.getBoundingClientRect().width, t0 = table.getBoundingClientRect().width;
   document.body.classList.add('col-resizing');
-  const move = (ev) => { const w = Math.max(32, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; table.style.width = (t0 - w0 + w) + 'px'; };
+  const move = (ev) => { const w = Math.max(32, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; table.style.width = (t0 - w0 + w) + 'px'; fitActs(table); };
   const up = () => {
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
     document.body.classList.remove('col-resizing');
@@ -6674,7 +6687,15 @@ document.addEventListener('pointerdown', (e) => {
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
 });
 // Platz, den die Knöpfe einer Zeile brauchen (die Spalte selbst wird nie schmaler als das)
-const ACTS_W = (table) => Math.max(60, ...[...table.querySelectorAll('td.acts')].map(td => [...td.children].reduce((a, b) => a + b.getBoundingClientRect().width, 0) + 12));
+// Feste Spaltenbreiten: die Knopf-Spalte bekommt genau den Platz ihrer Knöpfe, die Tabelle ist die Summe aller Spalten
+// (ist sie schmaler als die Karte, verteilt der Browser den Rest; ist sie breiter, scrollt sie seitlich)
+function fitActs(t) {
+  const th = t?.querySelector('th[data-k="acts"]');
+  if (!th || !t.classList.contains('fixed')) return;
+  th.style.width = Math.ceil(ACTS_W(t)) + 'px';
+  t.style.width = [...t.querySelectorAll('thead th')].reduce((a, h) => a + (parseFloat(h.style.width) || h.getBoundingClientRect().width), 0) + 'px';
+}
+function ACTS_W(table) { return Math.max(60, ...[...table.querySelectorAll('td.acts')].map(td => [...td.children].reduce((a, b) => a + b.getBoundingClientRect().width, 0) + 12)); }
 document.addEventListener('dblclick', (e) => {
   if (!e.target.closest('.dt-items .col-rs')) return;
   settings.set('colW2', {}); renderVisit();
