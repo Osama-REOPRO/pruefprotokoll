@@ -325,13 +325,14 @@ const backOf = { o: '#/o', k: '#/k' };
 // Spur der besuchten Seiten: ‹ Zurück geht immer den Weg zurück, den man gekommen ist (wie ein Stapel).
 // Geht man zur vorigen Seite, wird die aktuelle abgelegt; so kommt man immer wieder zum Anfang.
 // Ein Protokoll (alle Schritte, Ansicht/Bearbeiten) und ein Plan (alle Etagen) zählen je als eine Seite.
-let trail = (() => { try { return JSON.parse(sessionStorage.getItem('trail')) || []; } catch { return []; } })(), trailBackStep = false;
+let trail = (() => { try { return JSON.parse(sessionStorage.getItem('trail')) || []; } catch { return []; } })(), trailBackStep = false, trailBackY = 0;
 const trailKey = (h) => { const p = (h || '').replace(/^#\/?/, '').split('/'); return p[0] === 'p' || p[0] === 'plan' ? `${p[0]}/${p[1]}` : p.join('/'); };
 function trailVisit(h) {
   const k = trailKey(h), p = (h || '').replace(/^#\/?/, '').split('/');
   const top = !p[0] || (['k', 'o', 'tueren'].includes(p[0]) && !p[1]); // Hauptlisten: neuer Anfang
   const n = trail.length;
   trailBackStep = n > 1 && trail[n - 2].k === k; // zurück zur vorigen Seite
+  trailBackY = trailBackStep && trail[n - 2].h === h ? trail[n - 2].y || 0 : 0;
   if (top) trail = [{ k, h }];
   else if (trailBackStep) { trail.pop(); trail[n - 2].h = h; }
   else if (n && trail[n - 1].k === k) trail[n - 1].h = h; // gleiche Seite (anderer Schritt / andere Etage)
@@ -374,8 +375,10 @@ async function routeInner() {
   await flushReg();
   prevHash = lastHash;
   if (!/^#\/p\//.test(location.hash)) lastOutside = location.hash;
+  // Bildlauf der verlassenen Seite merken: bei ‹ Zurück steht man wieder an derselben Stelle
+  if (location.hash !== lastHash && trail.length && trail[trail.length - 1].h === lastHash) trail[trail.length - 1].y = window.scrollY;
   if (location.hash !== lastHash) { lastHash = location.hash; window.scrollTo(0, 0); }
-  if (trailKey(location.hash) !== trail[trail.length - 1]?.k || location.hash !== trail[trail.length - 1]?.h) trailVisit(location.hash);
+  if (trailKey(location.hash) !== trail[trail.length - 1]?.k || location.hash !== trail[trail.length - 1]?.h) { trailVisit(location.hash); if (trailBackStep && trailBackY && pendingY == null) pendingY = trailBackY; }
   closeJump();
   closeZoom();
   document.getElementById('snack').classList.remove('show');
@@ -419,7 +422,8 @@ async function routeInner() {
     insp = null; tpl = null;
     releaseAwake();
     settings.set('last', null);
-    if (visit?.id !== parts[1]) { visitQuery = ''; selItems = new Set(); selMode = false; } // Suche und Auswahl gelten nur für diesen Termin
+    if (visit?.id !== parts[1]) { selItems = new Set(); selMode = false; } // Auswahl gilt nur für diesen Termin
+    visitQuery = searchMem['t/' + parts[1]] || ''; // Suche bleibt je Termin stehen (auch nach Tür oder Protokoll und zurück)
     visit = await db.get('visits', parts[1]);
     if (!visit) { location.hash = '#/'; return; }
     const migrate = !Array.isArray(visit.pairs);
@@ -443,7 +447,8 @@ async function routeInner() {
     settings.set('last', null);
     if (parts[0] === 'd' && parts[1]) { listBack = trailPrev(); loadLearn(); return renderDoor(parts[1]); }
     curDoor = null; doorScope = null;
-    if (screenOf(location.hash) !== screenOf(prevHash)) { regQuery = ''; selDoors = new Set(); }
+    if (screenOf(location.hash) !== screenOf(prevHash)) selDoors = new Set();
+    regKey = screenOf(location.hash); regQuery = searchMem[regKey] || ''; // Suche bleibt je Liste stehen (Tür öffnen und zurück)
     if (parts[0] === 'k') return parts[1] ? renderKunde(parts[1]) : renderKunden();
     if (parts[0] === 'o' && parts[1] && parts[2] === 'import') return renderImport(parts[1]);
     if (parts[0] === 'o') return parts[1] ? renderObjekt(parts[1]) : renderObjekte();
@@ -489,7 +494,7 @@ async function routeInner() {
     insp = null; tpl = null; visit = null;
     releaseAwake();
     settings.set('last', null);
-    renderHome();
+    return renderHome();
   }
 }
 window.addEventListener('hashchange', route);
@@ -558,6 +563,10 @@ function dupSet(items) {
 const dupPill = '<span class="pill red dup-pill" title="Diese Nummer gibt es in diesem Termin mehrmals">doppelt</span>';
 const searchBox = (id, q, ph) => `<div class="search-box"><input class="field" type="search" id="${id}" value="${esc(q)}" placeholder="${ph}" autocomplete="off" enterkeyhint="search">${q ? `<button class="search-x" data-act="clearSearch" data-for="${id}" aria-label="Suche leeren">×</button>` : ''}</div>`;
 let homeQuery = '', visitQuery = '';
+// Gemerkte Suchtexte je Seite (Türen und Tore, ein Objekt, ein Termin), damit die Suche nach dem Öffnen eines Treffers und ‹ Zurück noch da ist
+const searchMem = {};
+const setVisitQ = (v) => { visitQuery = v; if (visit) searchMem['t/' + visit.id] = v; };
+const setRegQ = (v) => { regQuery = v; if (regKey) searchMem[regKey] = v; };
 // Suchfeld neu zeichnen, ohne dass der Cursor springt
 async function rerenderKeepFocus(id, fn) {
   const el = document.getElementById(id), pos = el?.selectionStart;
@@ -3222,7 +3231,7 @@ async function takeDoor() {
 function updChgNote(gid, key) { const el = document.getElementById(`cn-${gid}-${key}`); if (el) el.outerHTML = chgNote(gid, key); }
 
 // ----- Seiten -----
-let regQuery = '', curSite = null, curDoor = null, doorBase = null, selDoors = new Set(), selItems = new Set(), selMode = false, selSite = null, focusNr = false;
+let regQuery = '', regKey = '', curSite = null, curDoor = null, doorBase = null, selDoors = new Set(), selItems = new Set(), selMode = false, selSite = null, focusNr = false;
 let doorTimer = null, siteTimer = null, kp = null;
 async function flushReg() {
   if (doorTimer) { clearTimeout(doorTimer); doorTimer = null; if (curDoor) await saveGate(curDoor); }
@@ -5673,7 +5682,7 @@ document.addEventListener('click', async (e) => {
     case 'set': return setAnswer(b.dataset.id, b.dataset.v);
     case 'linkGate': return linkGate(b.dataset.id);
     case 'toDupWarn': { const w = document.getElementById('dupWarn'); window.scrollTo({ top: w.getBoundingClientRect().top + scrollY - 70, behavior: 'smooth' }); return; }
-    case 'clearSearch': { const f = b.dataset.for; if (f === 'homeSearch') { homeQuery = ''; await renderHome(); } else if (f === 'regSearch') { regQuery = ''; await rerenderDL(); } else if (f === 'kSearch') { kQuery = ''; await renderKunden(); } else if (f === 'oSearch') { oQuery = ''; await renderObjekte(); } else { visitQuery = ''; await renderVisit(); } return document.getElementById(b.dataset.for)?.focus(); }
+    case 'clearSearch': { const f = b.dataset.for; if (f === 'homeSearch') { homeQuery = ''; await renderHome(); } else if (f === 'regSearch') { setRegQ(''); await rerenderDL(); } else if (f === 'kSearch') { kQuery = ''; await renderKunden(); } else if (f === 'oSearch') { oQuery = ''; await renderObjekte(); } else { setVisitQ(''); await renderVisit(); } return document.getElementById(b.dataset.for)?.focus(); }
     case 'sortBy': return setSort(b.dataset.k);
     case 'sortDir': { const s = getSort(); settings.set('visitSort', { k: s.k, d: -s.d }); return renderVisit(); }
     case 'clearSec': if (b.dataset.step) step = +b.dataset.step; return clearSection(step);
@@ -5923,8 +5932,8 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'homeSearch') { homeQuery = t.value; return rerenderKeepFocus(t.id, renderHome); }
-  if (t.id === 'visitSearch') { visitQuery = t.value; return rerenderKeepFocus(t.id, renderVisit); }
-  if (t.id === 'regSearch') { regQuery = t.value; return rerenderKeepFocus(t.id, rerenderDL); }
+  if (t.id === 'visitSearch') { setVisitQ(t.value); return rerenderKeepFocus(t.id, renderVisit); }
+  if (t.id === 'regSearch') { setRegQ(t.value); return rerenderKeepFocus(t.id, rerenderDL); }
   if (t.id === 'kSearch') { kQuery = t.value; return rerenderKeepFocus(t.id, renderKunden); }
   if (t.id === 'oSearch') { oQuery = t.value; return rerenderKeepFocus(t.id, renderObjekte); }
   if (t.id === 'kpSearch') return drawKp(t.value);
