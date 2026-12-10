@@ -360,7 +360,7 @@ export const EN = {
   'Plan ändern': 'Change plan', 'Plan ersetzen oder entfernen': 'Replace or remove plan',
   'Doppelklick: Tür oder Tor setzen · Ziehen: verschieben · Mausrad: zoomen · Umschalt + Rad oder rechte Maustaste: drehen · Nummer ziehen: woanders hinlegen': 'Double-click: place door or gate · Drag: move · Mouse wheel: zoom · Shift + wheel or right mouse button: rotate · Drag a number: put it elsewhere',
   'Nummer lange drücken: woanders hinlegen': 'Long-press a number: put it elsewhere',
-  'Punkt ziehen': 'Drag a dot', 'Tür verschieben': 'Move the door', 'Nummer ziehen': 'Drag a number', 'Nummer woanders hinlegen (bleibt gespeichert)': 'Put the number elsewhere (it is remembered)',
+  'Punkt ziehen': 'Drag a dot', 'Tür verschieben': 'Move the door', 'Nummer ziehen': 'Drag a number', 'Nummer woanders hinlegen (bleibt gespeichert)': 'Put the number elsewhere (it is remembered)', 'Doppelklick auf Nummer': 'Double-click a number', 'Seite der Tür öffnen': 'Open the door’s page',
   '↺ Nummer an den Punkt': '↺ Number back to the dot', 'Nummer wieder direkt neben den Punkt setzen': 'Put the number right next to the dot again',
   'Ein Finger: verschieben': 'One finger: move', 'Zwei Finger: zoomen und drehen': 'Two fingers: zoom and rotate',
   'tippen, um Türen zu setzen': 'tap to place doors',
@@ -405,7 +405,7 @@ export const EN = {
   // Etagenplan: Termin-Schalter
   'Termin ausblenden': 'Hide appointment', 'Aufgaben eines Termins auf dem Plan zeigen': 'Show an appointment’s tasks on the plan', 'Termin wählen': 'Choose appointment',
   'Liste des Termins': 'Appointment list', 'mit Mängeln': 'with defects', 'offen im Termin': 'open in this appointment', '1 Termin an diesem Objekt': '1 appointment at this site',
-  'Im Termin, nicht auf dem Plan': 'In this appointment, not on the plan', 'Weitere auf dieser Etage': 'Others on this floor', 'Wartung öffnen': 'Open maintenance',
+  'Im Termin, nicht auf dem Plan': 'In this appointment, not on the plan', 'Weitere auf dieser Etage': 'Others on this floor',
   'Noch nicht auf dem Plan': 'Not on the plan yet', 'Alle Türen dieser Etage sind gesetzt.': 'All doors on this floor are placed.', 'in diesem Termin': 'in this appointment', 'nicht in diesem Termin': 'not in this appointment',
   // Türen aus Excel übernehmen, Sortieren nach Anlegedatum, mehrere Türen löschen
   'Angelegt': 'Created', 'nach Nr.': 'by no.', 'Neueste zuerst': 'Newest first', 'Ausgewählte Türen und Tore löschen': 'Delete the selected doors and gates',

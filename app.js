@@ -5176,7 +5176,6 @@ function openCard(gid) {
     <div class="muted small">${esc([u.standort || 'ohne Standort', u.typ].filter(Boolean).join(' · '))}${planCtx.vid ? (it ? L(' · in diesem Termin', ' · in this appointment') : L(' · nicht in diesem Termin', ' · not in this appointment')) : ''}</div>
     ${todoHtml}
     <div class="pv-card-acts">
-      ${it?.wartung ? `<button class="pv-cb primary" data-act="pvRowOpen" data-id="${gid}">▶ Wartung öffnen</button>` : ''}
       ${open ? `<button class="pv-cb primary" data-act="pvOpenItem" data-id="${open.id}">▶ Heutige Prüfung</button>` : ''}
       ${planCtx.vid && !it ? `<button class="pv-cb primary" data-act="pvAddToVisit" data-id="${gid}">＋ Zum Termin</button>` : ''}
       <button class="pv-cb" data-act="menuGo" data-href="#/d/${gid}">🚪 ${L(`${esc(u.noun)} öffnen`, `Open ${esc(lc(u.noun))}`)}</button>
@@ -5190,7 +5189,7 @@ function closeCard() { document.getElementById('pvCard')?.remove(); if (PS) PS.s
 // Markierung ziehen: Maus sofort, Finger nach langem Drücken.
 // Am Punkt zieht man nur die Tür, an der Nummer nur die Nummer; beide liegen unabhängig voneinander.
 function pinPointers(box) {
-  let d = null;
+  let d = null, lastLblTap = null;
   box.addEventListener('pointerdown', (e) => {
     const el = e.target.closest('.pv-pin[data-gid], .pv-lbl[data-gid]'); if (!el) return;
     if (e.pointerType === 'mouse' && e.button) return;
@@ -5220,6 +5219,9 @@ function pinPointers(box) {
     if (was.drag && g) return savePos(g, g.pos).then(() => buzz());
     if (e.type === 'pointerup' && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 10) {
       if (PS.find) closeFind();
+      // Doppelklick / Doppeltippen auf die Nummer: Seite der Tür öffnen
+      const now = Date.now(), lt = lastLblTap; lastLblTap = was.lbl ? { gid: was.gid, t: now, x: e.clientX, y: e.clientY } : null;
+      if (was.lbl && lt && lt.gid === was.gid && now - lt.t < 400 && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 24) { lastLblTap = null; closeCard(); return (location.hash = `#/d/${was.gid}`); }
       if (PS.sel === was.gid) { closeCard(); drawPins(); } else openCard(was.gid);
     }
   };
@@ -5439,7 +5441,7 @@ async function planMenu(sid, fid, confirm = false, ovDel = null) {
   sheet.classList.add('show');
 }
 function planKeys() {
-  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Umschalt + Doppelklick', 'weiter weg'],
+  const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Doppelklick auf Nummer', 'Seite der Tür öffnen'], ['Umschalt + Doppelklick', 'weiter weg'],
     ['✏️ Zeichnen: Ziehen', 'zeichnen'], ['✏️ Zeichnen: Leertaste oder mittlere Maustaste + Ziehen', 'Plan verschieben'], ['Strg + Z', 'letzte Zeichnung rückgängig'], ['Entf', 'ausgewählte Zeichnung löschen'], ['Esc', 'Zeichnen beenden'],
     ['🗂 Scan ausrichten: Ziehen', 'Scan verschieben'], ['🗂 Scan ausrichten: Mausrad', 'Größe des Scans'], ['🗂 Scan ausrichten: Umschalt + Rad', 'Scan drehen']];
   const sheet = document.getElementById('sheet');
@@ -5595,7 +5597,6 @@ document.addEventListener('click', async (e) => {
     case 'flMove': return flUpdate(b.dataset.site, (st) => { const fl = floorsOf(st); const i = fl.findIndex(f => f.id === b.dataset.id), j = i + (+b.dataset.d); if (j < 0 || j >= fl.length) return; [fl[i], fl[j]] = [fl[j], fl[i]]; fl.forEach((f, k) => { f.order = k; }); st.etagen = fl; });
     case 'flDel': return flUpdate(b.dataset.site, (st) => { const f = floorsOf(st).find(x => x.id === b.dataset.id); st.etagen = floorsOf(st).filter(x => x.id !== b.dataset.id); [f?.map?.photoId || f?.map?.pdfId, ...(f?.map?.overlays || []).map(o => o.id)].forEach(id => { if (id && !planUses(st, id)) { closePdf(id); db.del('photos', id); } }); });
     case 'pvVisitT': return planSetVid(planCtx.vid ? null : planDefaultVid());
-    case 'pvRowOpen': { const v = await db.get('visits', planCtx.vid); return v && rowOpen(b.dataset.id, ensurePairs(v)); }
     case 'planGo': closeJump(); return location.hash.startsWith('#/plan/') ? location.replace(`#/plan/${b.dataset.site}/${b.dataset.id}${planSuffix()}`) : (location.hash = `#/plan/${b.dataset.site}/${b.dataset.id}`);
     case 'pvPlace': if (!PS) return; PS.place = !PS.place; PS.armed = null; if (!PS.place && PS.find) closeFind(); return setPlaceHint();
     case 'pvFindX': return closeFind();
