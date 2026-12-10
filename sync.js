@@ -35,7 +35,7 @@ export async function exportVisit(visitId) {
   const sites = await pick('sites', siteIds);
   sites.forEach(s => custIds.add(s.customerId));
   // Etagenpläne der Objekte mitschicken
-  sites.forEach(s => (s.etagen || []).forEach(f => { if (f.map?.photoId) photoIds.add(f.map.photoId); if (f.map?.pdfId) photoIds.add(f.map.pdfId); }));
+  sites.forEach(s => (s.etagen || []).forEach(f => { if (f.map?.photoId) photoIds.add(f.map.photoId); if (f.map?.pdfId) photoIds.add(f.map.pdfId); (f.map?.overlays || []).forEach(o => photoIds.add(o.id)); }));
   const customers = await pick('customers', custIds);
   // Angehängte Dateien von Termin, Kunden und Objekten kommen mit, damit sie vor Ort da sind
   fileIdsOf([visit, ...customers, ...sites]).forEach(id => photoIds.add(id));

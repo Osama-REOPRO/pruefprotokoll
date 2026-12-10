@@ -4172,6 +4172,13 @@ document.addEventListener('focusout', (e) => { if (e.target.matches?.('input[dat
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('input[data-date]')) dateFix(e.target); });
 document.addEventListener('focusout', (e) => { if (e.target.matches?.('input[data-learn]')) setTimeout(() => e.target.parentElement?.querySelector('.learn-sg')?.remove(), 150); });
 document.addEventListener('input', (e) => { if (e.target.matches?.('input[data-learn]')) learnShow(e.target); });
+// Deckung des Scans (Plan ↔ Scan), beim Ansehen und beim Ausrichten
+document.addEventListener('input', (e) => {
+  if (!e.target.matches?.('input[data-pvova]') || !PS) return;
+  const a = +e.target.value;
+  if (PS.ovEdit) PS.ovEdit.a = a; else { PS.ovA = a; planOvMem[PS.fid] = { id: PS.ov, a }; }
+  ovApply();
+});
 document.addEventListener('keydown', (e) => {
   const inp = e.target; if (!inp.matches?.('input[data-learn]')) return;
   const box = inp.parentElement.querySelector('.learn-sg'); if (!box) return;
@@ -4428,9 +4435,10 @@ let planCtl = null, planUrl = null, planCur = null, planPdf = null, MK = null;
 const FINE = matchMedia('(hover: hover) and (pointer: fine)');
 // Zurück vom Protokoll / von der Tür zum Plan: Ausschnitt, Drehung und gewählte Tür wie vorher
 let planMem = null, planRestore = null, planHashCur = '', protoFrom = '';
-function planClose() { MK = null; if (planCtl && PS) planMem = { hash: planHashCur, view: planCtl.view, sel: PS.sel, back: planBack }; planCtl?.destroy(); planCtl = null; planPdf?.destroy(); planPdf = null; planCur = null; PS = null; if (planUrl) { URL.revokeObjectURL(planUrl); planUrl = null; } document.documentElement.classList.remove('pv-open'); }
+function planClose() { MK = null; if (planCtl && PS) planMem = { hash: planHashCur, view: planCtl.view, sel: PS.sel, back: planBack }; planCtl?.destroy(); planCtl = null; planPdf?.destroy(); planPdf = null; planCur = null; PS = null; ovClear(); if (planUrl) { URL.revokeObjectURL(planUrl); planUrl = null; } document.documentElement.classList.remove('pv-open'); }
 // cam: direkt die Kamera öffnen (Handy / Tablet)
 const planUpBtn = (sid, fid, label, cls = 'chip', cam = false) => `<label class="${cls} plan-up">${label}<input type="file" accept="${cam ? 'image/*' : 'image/*,application/pdf,.pdf'}" ${cam ? 'capture="environment"' : ''} data-planup="${sid}:${fid}" hidden></label>`;
+const ovUpBtn = (sid, fid, label, cam = false) => `<label class="big-btn plan-up">${label}<input type="file" accept="${cam ? 'image/*' : 'image/*,application/pdf,.pdf'}" ${cam ? 'capture="environment"' : ''} data-ovup="${sid}:${fid}" hidden></label>`;
 // PDFs, die in diesem Objekt schon als Plan dienen (jede nur einmal gespeichert)
 const sitePdfs = (st) => { const m = new Map(); floorsOf(st).forEach(f => { if (f.map?.pdfId && !m.has(f.map.pdfId)) m.set(f.map.pdfId, { id: f.map.pdfId, name: f.map.name || 'PDF', pages: f.map.pages || 1 }); }); return [...m.values()]; };
 const pdfPickBtns = (st, fid, cls = 'big-btn') => sitePdfs(st).map(p => `<button class="${cls}" data-act="pdfPick" data-site="${st.id}" data-id="${fid}" data-pdf="${p.id}">📄 ${L('Seite aus', 'Page from')} ${esc(p.name)}</button>`).join('');
@@ -4478,11 +4486,12 @@ async function renderPlan(sid, fid) {
       ${xBtn('pv-b')}
     </header>
     <nav class="pv-ui pv-tabs" id="pvTabs">${tabs}</nav>
-    ${ph ? '<div class="pv-ui pv-vbar hidden" id="pvVbar"></div>' : ''}
+    ${ph ? '<div class="pv-ui pv-vbar hidden" id="pvVbar"></div><div class="pv-ui pv-vbar pv-obar hidden" id="pvObar"></div>' : ''}
     ${ph ? `<div class="pv-stage" id="pvStage"><div class="pv-world">${isPdf ? `<canvas id="pvImg" class="pv-pdf" style="width:${f.map.w}px;height:${f.map.h}px" aria-label="${L('Plan', 'Plan')} ${esc(f.name)}"></canvas>` : `<img id="pvImg" src="${planUrl}" width="${f.map.w}" height="${f.map.h}" alt="${L('Plan', 'Plan')} ${esc(f.name)}" draggable="false">`}</div><div class="pv-pins" id="pvPins"></div></div>
       ${ctrls}
       <p class="pv-ui pv-placehint hidden" id="pvPlaceHint"></p>
       <div class="pv-ui pv-draw hidden" id="pvDraw"></div>
+      <div class="pv-ui pv-ovedit hidden" id="pvOvEdit"></div>
       <div class="pv-ui pv-list" id="pvList"></div>
       <p class="pv-ui pv-hint" id="pvHint">${fine ? 'Doppelklick: Tür oder Tor setzen · Ziehen: verschieben · Mausrad: zoomen · Umschalt + Rad oder rechte Maustaste: drehen · Nummer ziehen: woanders hinlegen' : 'Ein Finger: verschieben<br>Zwei Finger: zoomen und drehen<br>Nummer lange drücken: woanders hinlegen<br>📍 tippen, um Türen zu setzen'}</p>`
     : `<div class="pv-empty"><p>${L(`Für <b>${esc(f.name)}</b> gibt es noch keinen Plan.`, `There is no plan for <b>${esc(f.name)}</b> yet.`)}</p><p class="muted small">Ein Foto, Bild oder eine PDF des Grundrisses wählen. Bei einer PDF mit mehreren Seiten lässt sich jede Seite einer Etage zuordnen, und sie bleibt bei jedem Zoom scharf. Der Plan bleibt auf diesem Gerät und wird mit Terminen mitgeschickt.</p>
@@ -4498,10 +4507,11 @@ async function renderPlan(sid, fid) {
     onRot: (r) => settings.set('planRot:' + f.id, Math.round(r * 10) / 10),
     onTap: (x, y, t) => planTap(x, y, t),
     onDbl: (x, y) => planTap(x, y, 'mouse', true),
-    tapMode: () => !!(PS && (PS.place || PS.armed || PS.find)),
+    tapMode: () => !!(PS && (PS.place || PS.armed || PS.find || PS.ovEdit?.pick)),
+    adjust: ovAdjust,
     draw: { on: () => !!PS?.draw, start: (x, y) => MK?.start(x, y), move: (x, y) => MK?.move(x, y), end: () => MK?.end(), cancel: () => MK?.cancel() },
     onChange: (v, fitS) => {
-      layoutPins(); planPdf?.changed();
+      layoutPins(); planPdf?.changed(); if (PS?.ovEdit?.pick) ovPts(document.getElementById('pvPins'));
       if (zEl) zEl.textContent = `${Math.round(v.s / fitS * 100)} %`;
       if (rEl) rEl.textContent = `${Math.round(v.r)}°`;
       if (cEl) { cEl.style.transform = `rotate(${v.r}deg)`; cEl.parentElement.classList.toggle('off', Math.abs(v.r) < 0.5); }
@@ -4519,11 +4529,14 @@ async function renderPlan(sid, fid) {
       planPdf.ready.catch(() => snack('Diese PDF-Seite lässt sich nicht zeichnen.'));
     }).catch(() => snack('Diese PDF lässt sich nicht öffnen.'));
   }
-  PS = { sid, fid: f.id, site: st, w: f.map.w, h: f.map.h, place: false, armed: null, sel: null };
+  const om = planOvMem[f.id], ovs = (f.map.overlays || []).map(o => ({ ...o }));
+  PS = { sid, fid: f.id, site: st, w: f.map.w, h: f.map.h, place: false, armed: null, sel: null, ovs, ov: ovs.some(o => o.id === om?.id) ? om.id : null, ovA: om?.a ?? 100, ovEdit: null };
   await planLoad(sid);
-  drawVbar(); drawTabs();
+  drawVbar(); drawTabs(); drawObar(); drawOv();
+  const ovNew = ovs.some(o => o.id === planOvEditNext) ? planOvEditNext : null; planOvEditNext = null;
   pinPointers(document.getElementById('pvPins')); listDrag();
   drawPins();
+  if (ovNew) return ovEditMode(ovNew);
   if (rs) { if (rs.sel && PS.gates.some(g => g.id === rs.sel)) setTimeout(() => openCard(rs.sel), 150); return; }
   if (planCtx.gid) {
     const g = PS.gates.find(x => x.id === planCtx.gid);
@@ -4574,6 +4587,200 @@ function mkMode(onOff) {
   }
 }
 function mkSet(k, v) { if (!MK) return; MK.st[k] = v; if (k === 'ink' && MK.st.tool === 'erase') MK.st.tool = 'pen'; settings.set('mkSt', { ...MK.st }); drawMkBar(); }
+
+// ---------- Scans über dem Plan (z. B. ein ausgedruckter Plan mit Notizen) ----------
+// etage.map.overlays = [{ id, name, w, h, x, y, s, r }]: das Bild liegt in "photos" (id, { planSite, planEtage, overlay: true })
+// und wird in Planpunkten aufgelegt: Planpunkt = (x, y) + Drehung(r) · s · Scanpunkt. Türen und Zeichnungen bleiben darüber.
+// Anzeige (ein/aus, welcher Scan, Deckung) gilt nur, solange die App offen ist.
+let planOvMem = {};
+const ovUrls = new Map();
+const ovCur = () => PS?.ovs?.find(o => o.id === (PS.ovEdit?.id || PS.ov)) || null;
+const ovRot = (x, y, d) => { const a = d * Math.PI / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; };
+async function ovUrlOf(id) {
+  if (!ovUrls.has(id)) { const ph = await db.get('photos', id); if (!ph?.blob) return null; ovUrls.set(id, URL.createObjectURL(ph.blob)); }
+  return ovUrls.get(id);
+}
+function ovClear() { ovUrls.forEach(u => URL.revokeObjectURL(u)); ovUrls.clear(); }
+// Lage und Deckung setzen (läuft bei jeder Geste, daher ohne Warten)
+function ovApply() {
+  const el = document.getElementById('pvOv'), o = ovCur(); if (!el || !o) return;
+  const E = PS.ovEdit, pk = E?.pick;
+  el.style.transform = `translate(${o.x}px, ${o.y}px) rotate(${o.r}deg) scale(${o.s})`;
+  el.style.opacity = pk ? (pk.pts.length % 2 ? 0 : 1) : (E ? E.a : PS.ovA) / 100;
+  el.classList.toggle('edit', !!E && !pk);
+}
+async function drawOv() {
+  if (!PS) return;
+  const world = document.querySelector('#pvStage .pv-world'), o = ovCur();
+  let el = document.getElementById('pvOv');
+  if (!world || !o) { el?.remove(); return; }
+  // Das Bild sofort anlegen (nicht erst nach dem Laden), sonst entstehen bei schnellem Umschalten zwei
+  if (!el) { el = document.createElement('img'); el.id = 'pvOv'; el.className = 'pv-ov'; el.alt = ''; el.draggable = false; world.appendChild(el); }
+  el.style.width = o.w + 'px'; el.style.height = o.h + 'px'; ovApply();
+  if (el.dataset.id === o.id) return;
+  el.dataset.id = o.id; el.removeAttribute('src');
+  const url = await ovUrlOf(o.id); if (!PS || ovCur() !== o || !el.isConnected) return;
+  if (!url) { el.remove(); return snack('Dieser Scan ist nicht mehr auf dem Gerät.'); }
+  el.src = url;
+}
+// Leiste unter den Etagen: Scan ein/aus, welcher Scan, Deckung, Ausrichten
+function drawObar() {
+  const el = document.getElementById('pvObar'); if (!el || !PS) return;
+  const n = PS.ovs.length, show = n && !PS.ovEdit;
+  el.classList.toggle('hidden', !show); el.closest('.pv')?.classList.toggle('has-obar', !!show);
+  if (!show) { el.innerHTML = ''; return; }
+  const o = PS.ovs.find(x => x.id === PS.ov), on = !!o;
+  el.innerHTML = `<button type="button" class="pv-vt ${on ? 'on' : ''}" data-act="ovT" role="switch" aria-checked="${on}" title="${on ? 'Scan ausblenden' : 'Scan über dem Plan zeigen'}"><span class="pv-sw"></span>Scan</button>`
+    + (on ? (n > 1 ? `<select class="pv-vsel" data-pvov aria-label="Scan wählen">${PS.ovs.map(x => `<option value="${x.id}" ${x.id === o.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : '')
+      + `<button type="button" class="pv-vgo" data-act="ovEdit" data-id="${o.id}">✎ Ausrichten</button>`
+      + `<label class="pv-ova" title="Wie stark der Scan den Plan verdeckt"><span>Plan</span><input type="range" min="0" max="100" step="5" value="${PS.ovA}" data-pvova aria-label="Deckung des Scans"><span>Scan</span></label>`
+      : `<span class="pv-voff">${cnt(n, 'Scan', 'Scans')}</span>`);
+}
+function ovShow(id) {
+  if (!PS) return;
+  PS.ov = id || null; planOvMem[PS.fid] = { id: PS.ov, a: PS.ovA };
+  drawObar(); drawOv();
+}
+// Ausrichten: Gesten bewegen den Scan (oder wahlweise den Plan); 2 Punkte: je zweimal Scan und Plan antippen
+function ovEditMode(id) {
+  if (!PS) return;
+  const o = PS.ovs.find(x => x.id === id); if (!o) return;
+  if (PS.draw) mkMode(false);
+  PS.place = false; PS.armed = null; if (PS.find) closeFind(); if (PS.sel) { PS.sel = null; closeCard(); drawPins(); } setPlaceHint();
+  PS.ovEdit = { id, orig: { ...o }, move: 'scan', a: 50, pick: null };
+  document.querySelector('.pv')?.classList.add('ov-edit');
+  drawObar(); drawOvEdit(); drawOv();
+}
+function ovEditEnd(save) {
+  const E = PS?.ovEdit; if (!E) return;
+  const o = PS.ovs.find(x => x.id === E.id);
+  if (!save && o) Object.assign(o, E.orig);
+  PS.ovEdit = null; document.querySelector('.pv')?.classList.remove('ov-edit');
+  document.getElementById('pvOvEdit')?.classList.add('hidden');
+  if (save) { ovSave(); PS.ov = E.id; planOvMem[PS.fid] = { id: PS.ov, a: PS.ovA }; }
+  drawObar(); drawOv(); ovPts(document.getElementById('pvPins'));
+}
+function drawOvEdit() {
+  const el = document.getElementById('pvOvEdit'), E = PS?.ovEdit; if (!el) return;
+  el.classList.toggle('hidden', !E); if (!E) { el.innerHTML = ''; return; }
+  const fine = FINE.matches, pk = E.pick, scan = E.move === 'scan';
+  if (pk) {
+    const n = pk.pts.length;
+    const msg = [L('Auf dem <b>Scan</b> einen gut erkennbaren Punkt antippen, z. B. eine Tür oder Ecke.', 'On the <b>scan</b>, tap a point that is easy to recognise, e.g. a door or corner.'),
+      L('Denselben Punkt jetzt auf dem <b>Plan</b> antippen.', 'Now tap the same point on the <b>plan</b>.'),
+      L('Einen zweiten Punkt auf dem <b>Scan</b> antippen, möglichst weit weg vom ersten.', 'Tap a second point on the <b>scan</b>, as far from the first as possible.'),
+      L('Denselben zweiten Punkt auf dem <b>Plan</b> antippen.', 'Tap the same second point on the <b>plan</b>.')][n];
+    el.innerHTML = `<div class="pv-ovh">📍 ${L(`2 Punkte · Schritt ${n + 1} von 4`, `2 points · step ${n + 1} of 4`)}</div><p class="pv-ovm">${msg}</p>
+      <p class="pv-ovm small">${fine ? 'Ziehen und Mausrad bewegen und zoomen dabei den Plan.' : 'Ziehen und zwei Finger bewegen und zoomen dabei den Plan.'}</p>
+      <div class="pv-ovr end"><button type="button" class="pv-b wide" data-act="ovPick" data-on="0">Abbrechen</button></div>`;
+    return;
+  }
+  const hint = scan ? (fine ? 'Ziehen: Scan verschieben · Mausrad: Größe · Umschalt + Rad oder rechte Maustaste: drehen' : 'Ein Finger: Scan verschieben · Zwei Finger: Größe und Drehung')
+    : (fine ? 'Ziehen, Mausrad: Plan verschieben und zoomen, um genau hinzusehen' : 'Finger: Plan verschieben und zoomen, um genau hinzusehen');
+  el.innerHTML = `<div class="pv-ovh">🗂 Scan ausrichten</div>
+    <p class="pv-ovm">${hint}${fine ? '<br>Den Scan so legen, dass die Türen auf ihren Punkten liegen.' : ''}</p>
+    <div class="pv-ovr"><span class="pv-seg"><button type="button" class="${scan ? 'on' : ''}" data-act="ovMove" data-m="scan" aria-pressed="${scan}">Scan bewegen</button><button type="button" class="${scan ? '' : 'on'}" data-act="ovMove" data-m="plan" aria-pressed="${!scan}">Plan bewegen</button></span>
+      <button type="button" class="pv-b wide" data-act="ovR90" title="Scan um 90° drehen">↻ 90°</button>
+      <button type="button" class="pv-b wide" data-act="ovPick" data-on="1" title="Zweimal je einen Punkt auf dem Scan und auf dem Plan antippen; der Scan wird danach passend gelegt">📍 2 Punkte</button></div>
+    <div class="pv-ovr"><label class="pv-ova"><span>Plan</span><input type="range" min="0" max="100" step="5" value="${E.a}" data-pvova aria-label="Deckung des Scans"><span>Scan</span></label></div>
+    <div class="pv-ovr end"><button type="button" class="pv-b wide" data-act="ovEditEnd" data-save="0">Abbrechen</button><button type="button" class="pv-b wide mk-done" data-act="ovEditEnd" data-save="1">✓ Fertig</button></div>`;
+}
+// Gesten beim Ausrichten (Planpunkte)
+const ovAdjust = {
+  on: () => !!(PS?.ovEdit && PS.ovEdit.move === 'scan' && !PS.ovEdit.pick),
+  pan: (dx, dy) => { const o = ovCur(); if (!o) return; o.x += dx; o.y += dy; ovApply(); },
+  zoom: (k, px, py) => { const o = ovCur(); if (!o) return; const ns = Math.min(Math.max(o.s * k, 0.01), 100); k = ns / o.s; o.x = px + (o.x - px) * k; o.y = py + (o.y - py) * k; o.s = ns; ovApply(); },
+  rotate: (d, px, py) => { const o = ovCur(); if (!o) return; const [dx, dy] = ovRot(o.x - px, o.y - py, d); o.x = px + dx; o.y = py + dy; o.r = ((o.r + d) % 360 + 540) % 360 - 180; ovApply(); },
+};
+function ovR90() {
+  const o = ovCur(); if (!o) return;
+  const [cx, cy] = ovRot(o.w / 2 * o.s, o.h / 2 * o.s, o.r);
+  ovAdjust.rotate(90, o.x + cx, o.y + cy);
+}
+function ovPick(on) {
+  const E = PS?.ovEdit; if (!E) return;
+  E.pick = on ? { pts: [], q: [] } : null;
+  drawOvEdit(); ovApply(); ovPts(document.getElementById('pvPins'));
+}
+// Ein Tipp beim Verfahren mit 2 Punkten: abwechselnd Scan und Plan
+function ovPickTap(sx, sy) {
+  const E = PS.ovEdit, pk = E.pick, o = ovCur(); if (!o) return;
+  const [px, py] = planCtl.toImage(sx, sy);
+  if (pk.pts.length % 2 === 0) { const [qx, qy] = ovRot(px - o.x, py - o.y, -o.r); pk.q.push([qx / o.s, qy / o.s]); }
+  pk.pts.push([px, py]);
+  if (pk.pts.length < 4) { drawOvEdit(); ovApply(); ovPts(document.getElementById('pvPins')); return; }
+  const [qa, qb] = pk.q, pa = pk.pts[1], pb = pk.pts[3];
+  const dq = Math.hypot(qb[0] - qa[0], qb[1] - qa[1]), dp = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+  E.pick = null;
+  if (dq < 1 || dp < 1) snack('Die beiden Punkte liegen zu nah beieinander. Bitte zwei Punkte weiter auseinander wählen.');
+  else {
+    const s = dp / dq, r = (Math.atan2(pb[1] - pa[1], pb[0] - pa[0]) - Math.atan2(qb[1] - qa[1], qb[0] - qa[0])) * 180 / Math.PI;
+    const [tx, ty] = ovRot(qa[0] * s, qa[1] * s, r);
+    Object.assign(o, { s, r: ((r % 360) + 540) % 360 - 180, x: pa[0] - tx, y: pa[1] - ty });
+    snack('Scan liegt jetzt auf den beiden Punkten. Mit halber Deckung prüfen, dann „Fertig“.');
+  }
+  drawOvEdit(); ovApply(); ovPts(document.getElementById('pvPins'));
+}
+// Markierungen der getippten Punkte (1, 2) beim Verfahren mit 2 Punkten
+function ovPts(box) {
+  box.querySelectorAll('.pv-ovpt').forEach(e => e.remove());
+  const pk = PS?.ovEdit?.pick; if (!pk) return;
+  pk.pts.forEach(([x, y], i) => {
+    const [sx, sy] = planCtl.toScreen(x, y);
+    box.insertAdjacentHTML('beforeend', `<span class="pv-ovpt ${i % 2 ? 'pl' : 'sc'}" style="transform:translate(${sx}px, ${sy}px) translate(-50%, -50%)">${(i >> 1) + 1}</span>`);
+  });
+}
+function ovSave() {
+  if (!PS) return;
+  const { sid, fid } = PS, list = PS.ovs.map(o => ({ ...o }));
+  flChain = flChain.then(async () => {
+    const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f?.map) return;
+    if (list.length) f.map.overlays = list; else delete f.map.overlays;
+    await db.put('sites', st);
+  }).catch(() => snack('Scan konnte nicht gespeichert werden.'));
+  return flChain;
+}
+// Neuer Scan: Bild oder erste Seite einer PDF; zuerst passend auf den Plan gelegt, dann gleich ausrichten
+async function ovUpload(input) {
+  const [sid, fid] = input.dataset.ovup.split(':'), file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  closeJump();
+  snack('Scan wird gespeichert …');
+  let img;
+  try {
+    if (isPdfFile(file)) {
+      const tmp = 'ov-' + uid(), doc = await openPdf(tmp, file);
+      const c = await renderThumb(doc, 1, 3000); closePdf(tmp);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
+      img = { blob, w: c.width, h: c.height };
+    } else img = await preparePlanImage(file, 3000);
+  } catch { return snack('Diese Datei lässt sich nicht öffnen. Bitte ein JPG, PNG oder eine PDF wählen.'); }
+  await flChain; await ckChain;
+  const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f?.map) return;
+  const ph = { id: uid(), blob: img.blob, planSite: sid, planEtage: fid, overlay: true };
+  await db.put('photos', ph);
+  const s = Math.min(f.map.w / img.w, f.map.h / img.h);
+  const name = (file.name || '').replace(/\.[^.]+$/, '') || L(`Scan ${(f.map.overlays?.length || 0) + 1}`, `Scan ${(f.map.overlays?.length || 0) + 1}`);
+  f.map.overlays = [...(f.map.overlays || []), { id: ph.id, name, w: img.w, h: img.h, s, r: 0, x: (f.map.w - img.w * s) / 2, y: (f.map.h - img.h * s) / 2 }];
+  await db.put('sites', st);
+  document.getElementById('snack').classList.remove('show');
+  planOvMem[fid] = { id: ph.id, a: planOvMem[fid]?.a ?? 100 };
+  planOvEditNext = ph.id;
+  const h = `#/plan/${sid}/${fid}`;
+  if (location.hash.startsWith(h)) return route();
+  location.hash = h;
+}
+let planOvEditNext = null;
+async function ovRemove(sid, fid, id) {
+  await flChain;
+  const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f?.map) return;
+  f.map.overlays = (f.map.overlays || []).filter(o => o.id !== id); if (!f.map.overlays.length) delete f.map.overlays;
+  await db.put('sites', st);
+  await planGc(st, [id]);
+  if (planOvMem[fid]?.id === id) planOvMem[fid].id = null;
+  closeJump(); route();
+}
 
 // ---------- Türen und Tore auf dem Plan ----------
 // gate.pos = { etageId, x, y } in Bildpixeln. Markierungen liegen über dem Bild und bleiben beim Zoomen und Drehen
@@ -4837,6 +5044,7 @@ async function savePos(g, pos) {
 // Finger: im Platzier-Modus (📍) setzt jeder Tipp.
 function planTap(sx, sy, ptype, dbl = false) {
   if (!PS) return;
+  if (PS.ovEdit) { if (PS.ovEdit.pick) ovPickTap(sx, sy); return; }
   if (PS.find && !dbl) return closeFind();
   if (PS.find) closeFind();
   if (PS.sel) { PS.sel = null; closeCard(); drawPins(); if (!PS.armed && !dbl) return; }
@@ -5035,11 +5243,11 @@ async function planUpload(input) {
 async function planRemove(sid, fid) {
   const st = await db.get('sites', sid), f = st?.etagen?.find(x => x.id === fid); if (!f?.map) return;
   const old = f.map; delete f.map; await db.put('sites', st);
-  await planGc(st, [old.photoId, old.pdfId]);
+  await planGc(st, [old.photoId, old.pdfId, ...(old.overlays || []).map(o => o.id)]);
   closeJump(); route();
 }
 // Gespeichertes Bild / PDF löschen, sobald keine Etage des Objekts mehr darauf zeigt
-const planUses = (st, id) => floorsOf(st).some(f => f.map && (f.map.photoId === id || f.map.pdfId === id));
+const planUses = (st, id) => floorsOf(st).some(f => f.map && (f.map.photoId === id || f.map.pdfId === id || (f.map.overlays || []).some(o => o.id === id)));
 async function planGc(st, ids) { for (const id of ids) if (id && !planUses(st, id)) { closePdf(id); await db.del('photos', id); } }
 // Neue Quelle (Bild, PDF-Seite, Ausschnitt) für eine Etage. Gesetzte Türen wandern mit:
 // gleicher PDF-Seite, anderer Ausschnitt: um den Versatz verschoben; andere Quelle: im Verhältnis der Größe.
@@ -5051,6 +5259,10 @@ async function planSetMap(sid, fid, map) {
   // Zeichnungen wandern mit wie die Türen
   if (old?.marks?.length) { const oc = old.crop || { x: 0, y: 0 }, nc = map.crop || { x: 0, y: 0 }, kx = map.w / old.w, ky = map.h / old.h;
     map.marks = same ? moveMarks(old.marks, (x, y) => [x + (oc.x - nc.x) * PDF_U, y + (oc.y - nc.y) * PDF_U]) : moveMarks(old.marks, (x, y) => [x * kx, y * ky], Math.sqrt(kx * ky)); }
+  // Scans ebenso (bei anderer Quelle bleibt die Lage nur ungefähr; dann neu ausrichten)
+  if (old?.overlays?.length) { const oc = old.crop || { x: 0, y: 0 }, nc = map.crop || { x: 0, y: 0 }, kx = map.w / old.w, ky = map.h / old.h;
+    map.overlays = old.overlays.map(o => same ? { ...o, x: o.x + (oc.x - nc.x) * PDF_U, y: o.y + (oc.y - nc.y) * PDF_U } : { ...o, x: o.x * kx, y: o.y * ky, s: o.s * Math.sqrt(kx * ky) }); }
+  else delete map.overlays;
   f.map = map; await db.put('sites', st);
   if (!old) return settings.set('planRot:' + fid, 0);
   if (!same) settings.set('planRot:' + fid, 0);
@@ -5175,7 +5387,7 @@ async function pvCropSet(rc) {
   await planSetMap(sid, fid, map);
   route();
 }
-async function planMenu(sid, fid, confirm = false) {
+async function planMenu(sid, fid, confirm = false, ovDel = null) {
   const st = await db.get('sites', sid), m = st?.etagen?.find(x => x.id === fid)?.map;
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
@@ -5189,13 +5401,20 @@ async function planMenu(sid, fid, confirm = false) {
     ${FINE.matches ? planUpBtn(sid, fid, '🖼 Anderes Bild oder andere PDF wählen', 'big-btn') : `${planUpBtn(sid, fid, '📷 Neues Foto aufnehmen', 'big-btn', true)}${planUpBtn(sid, fid, '🖼 Anderes Bild oder andere PDF wählen', 'big-btn')}`}
     ${confirm ? `<p class="muted">Der Plan wird von diesem Gerät gelöscht. Die Etage und ihre Türen bleiben.</p><button class="big-btn danger solid" data-act="planDel" data-site="${sid}" data-id="${fid}">🗑 Plan endgültig entfernen</button>`
       : `<button class="big-btn danger-row" data-act="planDelAsk" data-site="${sid}" data-id="${fid}">🗑 Plan entfernen</button>`}
+    <h3 class="sheet-sub">🗂 Scans über dem Plan</h3>
+    <p class="muted small">Zum Beispiel ein ausgedruckter Plan mit Notizen. Er liegt über diesem Plan, lässt sich ein- und ausschalten und ersetzt ihn nicht.</p>
+    ${(m?.overlays || []).map(o => `<div class="ov-row"><span class="ov-nm">${esc(o.name)}</span><button class="big-btn" data-act="ovEdit" data-id="${o.id}">✎ Ausrichten</button>${ovDel === o.id
+      ? `<button class="big-btn danger solid" data-act="ovDel" data-site="${sid}" data-id="${fid}" data-ov="${o.id}">🗑 Wirklich entfernen</button>`
+      : `<button class="big-btn danger-row" data-act="ovDelAsk" data-site="${sid}" data-id="${fid}" data-ov="${o.id}" aria-label="Scan entfernen" title="Scan entfernen">🗑</button>`}</div>`).join('')}
+    ${FINE.matches ? ovUpBtn(sid, fid, '🗂 Scan hinzufügen (Bild oder PDF)') : `${ovUpBtn(sid, fid, '📷 Scan abfotografieren', true)}${ovUpBtn(sid, fid, '🗂 Scan hinzufügen (Bild oder PDF)')}`}
     <button class="big-btn" data-act="cancelDel">Abbrechen</button>
   </div>`;
   sheet.classList.add('show');
 }
 function planKeys() {
   const K = [['Ziehen', 'Plan verschieben'], ['Mausrad', 'zoomen (an der Mausposition)'], ['Umschalt + Rad', 'drehen'], ['Rechte Maustaste ziehen', 'drehen'], ['Doppelklick', 'Tür oder Tor hier setzen'], ['Punkt ziehen', 'Tür verschieben'], ['Nummer ziehen', 'Nummer woanders hinlegen (bleibt gespeichert)'], ['Umschalt + Doppelklick', 'weiter weg'],
-    ['✏️ Zeichnen: Ziehen', 'zeichnen'], ['✏️ Zeichnen: Leertaste oder mittlere Maustaste + Ziehen', 'Plan verschieben'], ['Strg + Z', 'letzte Zeichnung rückgängig'], ['Esc', 'Zeichnen beenden']];
+    ['✏️ Zeichnen: Ziehen', 'zeichnen'], ['✏️ Zeichnen: Leertaste oder mittlere Maustaste + Ziehen', 'Plan verschieben'], ['Strg + Z', 'letzte Zeichnung rückgängig'], ['Esc', 'Zeichnen beenden'],
+    ['🗂 Scan ausrichten: Ziehen', 'Scan verschieben'], ['🗂 Scan ausrichten: Mausrad', 'Größe des Scans'], ['🗂 Scan ausrichten: Umschalt + Rad', 'Scan drehen']];
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner keys"><div class="sheet-grab"></div><h2 class="sheet-h">Plan: Maus</h2>
     <table class="keys-t">${K.map(([k, d]) => `<tr><td>${esc(k)}</td><td>${esc(d)}</td></tr>`).join('')}</table>
@@ -5345,7 +5564,7 @@ document.addEventListener('click', async (e) => {
     case 'flAddAsk': { const name = (document.querySelector('.fl-new')?.value) || ''; if (name) return flUpdate(b.dataset.site, (st) => addFloor(st, name));
       const box = b.closest('.chips'); box.insertAdjacentHTML('afterend', `<div class="fl-row"><input class="field sm fl-new" placeholder="Name der Etage" autocomplete="off"><button class="mini-x" data-act="flAddAsk" data-site="${b.dataset.site}">＋</button></div>`); box.nextElementSibling.querySelector('input').focus(); return; }
     case 'flMove': return flUpdate(b.dataset.site, (st) => { const fl = floorsOf(st); const i = fl.findIndex(f => f.id === b.dataset.id), j = i + (+b.dataset.d); if (j < 0 || j >= fl.length) return; [fl[i], fl[j]] = [fl[j], fl[i]]; fl.forEach((f, k) => { f.order = k; }); st.etagen = fl; });
-    case 'flDel': return flUpdate(b.dataset.site, (st) => { const f = floorsOf(st).find(x => x.id === b.dataset.id); st.etagen = floorsOf(st).filter(x => x.id !== b.dataset.id); const id = f?.map?.photoId || f?.map?.pdfId; if (id && !planUses(st, id)) { closePdf(id); db.del('photos', id); } });
+    case 'flDel': return flUpdate(b.dataset.site, (st) => { const f = floorsOf(st).find(x => x.id === b.dataset.id); st.etagen = floorsOf(st).filter(x => x.id !== b.dataset.id); [f?.map?.photoId || f?.map?.pdfId, ...(f?.map?.overlays || []).map(o => o.id)].forEach(id => { if (id && !planUses(st, id)) { closePdf(id); db.del('photos', id); } }); });
     case 'pvVisitT': return planSetVid(planCtx.vid ? null : planDefaultVid());
     case 'pvRowOpen': { const v = await db.get('visits', planCtx.vid); return v && rowOpen(b.dataset.id, ensurePairs(v)); }
     case 'planGo': closeJump(); return location.hash.startsWith('#/plan/') ? location.replace(`#/plan/${b.dataset.site}/${b.dataset.id}${planSuffix()}`) : (location.hash = `#/plan/${b.dataset.site}/${b.dataset.id}`);
@@ -5384,6 +5603,14 @@ document.addEventListener('click', async (e) => {
     case 'pvFit': return planCtl?.fit();
     case 'mkOn': return mkMode(!PS?.draw);
     case 'mkOff': return mkMode(false);
+    case 'ovT': return ovShow(PS?.ov ? null : (planOvMem[PS?.fid]?.id && PS.ovs.some(o => o.id === planOvMem[PS.fid].id) ? planOvMem[PS.fid].id : PS?.ovs[0]?.id));
+    case 'ovEdit': closeJump(); return ovEditMode(b.dataset.id);
+    case 'ovEditEnd': return ovEditEnd(b.dataset.save === '1');
+    case 'ovMove': if (PS?.ovEdit) { PS.ovEdit.move = b.dataset.m; drawOvEdit(); } return;
+    case 'ovPick': return ovPick(b.dataset.on === '1');
+    case 'ovR90': return ovR90();
+    case 'ovDelAsk': return planMenu(b.dataset.site, b.dataset.id, false, b.dataset.ov);
+    case 'ovDel': return ovRemove(b.dataset.site, b.dataset.id, b.dataset.ov);
     case 'mkTool': return mkSet('tool', b.dataset.t);
     case 'mkInk': return mkSet('ink', b.dataset.c);
     case 'mkW': return mkSet('wi', +b.dataset.i);
@@ -5710,6 +5937,7 @@ document.addEventListener('input', (e) => {
 let ckChain = Promise.resolve();
 document.addEventListener('change', (e) => {
   if (e.target.matches?.('select[data-pvvisit]')) return planSetVid(e.target.value);
+  if (e.target.matches?.('select[data-pvov]')) return ovShow(e.target.value);
   if (e.target.matches?.('select[data-pvfk]') && PS) { PS.pfAdd = e.target.value; drawList(); return document.querySelector('#pvList [data-pvfv]')?.focus(); }
   if (e.target.matches?.('select[data-pvfv]') && PS) {
     const fs = pfList(), k = PS.pfAdd, i = fs.findIndex(f => f.k === k);
@@ -5746,6 +5974,7 @@ document.addEventListener('change', (e) => {
   if (e.target.dataset?.vgroup !== undefined) { settings.set('visitGroup', e.target.value); return renderVisit(); }
   if (e.target.dataset?.sortSel !== undefined) { settings.set('visitSort', { k: e.target.value, d: 1 }); return renderVisit(); }
   if (e.target.dataset?.planup) return planUpload(e.target);
+  if (e.target.dataset?.ovup) return ovUpload(e.target);
   if (e.target.dataset?.pdfpg) return pdfSet(e.target.dataset.pdfpg, e.target.value);
   const f = e.target.dataset?.photoFor;
   if (f && e.target.files?.[0]) { addPhoto(f, e.target.files[0]); e.target.value = ''; return; }
