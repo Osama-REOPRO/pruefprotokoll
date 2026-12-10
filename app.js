@@ -434,6 +434,7 @@ async function routeInner() {
     releaseAwake();
     if (parts[0] === 'druck') {
       const r = await db.get('inspections', parts[1]);
+      rememberProto(r);
       return renderPrint([parts[1]], `#/p/${parts[1]}/${(TEMPLATES[r?.templateId]?.sections.length ?? 0) + 1}`);
     }
     // Termin drucken: je Wartung das neueste Protokoll ihrer Tür (so wie es in der Liste steht).
@@ -500,6 +501,8 @@ async function routeInner() {
       await loadTodos();
       await loadCtxNotes();
       loadLearn();
+      await loadLikeSrc(insp);
+      rememberProto(insp);
       // Anzahl der Flügel steht jetzt unter Grunddaten Tür (früher bei Tür)
       if (insp.header?.tuer?.fluegel && !insp.header.grund?.fluegel) { (insp.header.grund ||= {}).fluegel = insp.header.tuer.fluegel; delete insp.header.tuer.fluegel; }
       // Name des Kunden-Unterzeichners vom letzten Tor dieses Termins vorschlagen
@@ -822,7 +825,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     lastStep: startStep, own: {}, ownInit: true,
   };
   await db.put('inspections', rec);
-  if (open) { insp = rec; tpl = tplNew; await loadCtxNotes(); location.hash = `#/p/${rec.id}/${startStep}`; }
+  if (open) { insp = rec; tpl = tplNew; await loadCtxNotes(); await loadLikeSrc(rec); location.hash = `#/p/${rec.id}/${startStep}`; }
   return rec;
 }
 
@@ -1051,6 +1054,7 @@ function renderHeader() {
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
         </section>
         <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.live !== false && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">${L(`Daten ${unitOf(insp).noun === 'Tor' ? 'des Tors' : 'der ' + esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.`, `${esc(T(unitOf(insp).noun))} data taken over. Only check what has changed.`)}</p>` : '')}
+      ${likeLastCard()}
       ${todoListCard()}
       ${takeDoorBox()}
       <div id="dupWarn" class="dup-warn"></div>
@@ -1272,7 +1276,8 @@ function renderSection(sec) {
     </button>
     ${insp.prev && nothingYet ? `<section class="card copy-last">
       <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b></p>
-      <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button></section>` : ''}` : '';
+      <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button></section>` : ''}
+    ${likeLastCard()}` : '';
   if (paint(`${topBar()}
     <main class="step">
       ${summary}
@@ -1550,6 +1555,7 @@ async function syncMaster(i) {
 async function leaveInsp() {
   if (!insp) return;
   await saveNow();
+  rememberProto(insp);
   if (ctxVid() && insp.sig?.ag?.name) { const v = await db.get('visits', ctxVid()); if (v && v.agName !== insp.sig.ag.name) { v.agName = insp.sig.ag.name; await db.put('visits', v); } }
   await syncMaster(insp);
 }
@@ -1661,6 +1667,56 @@ async function fromGate(gateId) {
   const v = vid && await db.get('visits', vid);
   if (v && (await todosOf(v.id)).some(t => t.gateId === gateId)) { const rec = await newProtoFor(gateId, v); return (location.hash = `#/p/${rec.id}/1`); }
   await newInspection(await prefillFromGate(gateId));
+}
+
+// „Wie zuletzt“: das zuletzt angelegte oder angesehene Protokoll (mit Häkchen) wird gemerkt, egal an welcher Tür.
+// Ein neues, noch leeres Protokoll derselben Art (Tür → Tür, Tor → Tor) bietet an, dessen Häkchen zu übernehmen.
+// Übernommen werden nur o.B./B./n.v. und Auswahl-Kästchen, nie Türdaten, Notizen, Freitext oder Fotos.
+const hasMarks = (i) => Object.values(i?.answers || {}).some(a => a?.s);
+function rememberProto(i) { if (i?.id && hasMarks(i)) settings.set('likeLast', i.id); }
+let likeSrc = null;
+async function loadLikeSrc(i) {
+  likeSrc = null;
+  const id = settings.get('likeLast', null);
+  if (!id || !i || id === i.id || hasMarks(i)) return;
+  const src = await db.get('inspections', id);
+  // Ist es das letzte Protokoll derselben Tür, macht das „Alles wie letztes Mal“ schon
+  if (src && src.templateId === i.templateId && hasMarks(src) && src.id !== i.prevId) likeSrc = src;
+}
+function likeLastCard() {
+  const src = likeSrc;
+  if (!src || src.templateId !== insp.templateId || hasMarks(insp)) return '';
+  const u = unitOf(src), what = [u.nr && `${u.nrLabel} ${u.nr}`, u.standort].filter(Boolean).join(' ');
+  const name = [what, inspTitle(src)].filter(Boolean).join(' · ');
+  return `<section class="card copy-last like-last">
+    <p><b>${L('Wie zuletzt?', 'Like the last one?')}</b><br>${L(`Häkchen wie im Protokoll ${esc(name)} vom ${esc(src.datum || '')} setzen. ${esc(u.noun)}daten, Notizen und Fotos bleiben, wie sie sind.`, `Tick the boxes like in the report ${esc(name)} of ${esc(src.datum || '')}. ${esc(T(u.noun))} data, notes and photos stay as they are.`)}</p>
+    <button class="big-btn ${insp.prev ? '' : 'primary'}" data-act="likeLast">↺ Wie zuletzt ausfüllen</button>
+  </section>`;
+}
+function copyLikeLast() {
+  const src = likeSrc; if (!src || hasMarks(insp)) return;
+  const before = { answers: structuredClone(insp.answers), secOn: structuredClone(insp.secOn || {}) };
+  let n = 0;
+  insp.secOn ||= {};
+  for (const sec of tpl.sections) {
+    // Abschnitte, die dort ausgefüllt waren, einschalten; ausgeschaltet wird hier nichts
+    if (src.secOn?.[sec.id] !== false && sec.items.some(it => src.answers?.[it.id]?.s)) insp.secOn[sec.id] = true;
+    for (const it of sec.items) {
+      const p = it.id && src.answers?.[it.id]; if (!p) continue;
+      const a = { ...(insp.answers[it.id] || {}) };
+      const pick = it.choice || it.extra?.type === 'single' || it.extra?.type === 'multi';
+      if (p.s && isCheck(it)) { a.s = p.s; n++; }
+      if (pick && !blank(p.x) && !(Array.isArray(p.x) && !p.x.length) && (blank(a.x) || (Array.isArray(a.x) && !a.x.length))) a.x = structuredClone(p.x);
+      if (Object.keys(a).length) insp.answers[it.id] = a;
+    }
+  }
+  buzz([20, 60, 20]);
+  saveNow();
+  if (step === 0 && !DESK) go(1); else renderStepKeepScroll();
+  setTimeout(() => snackUndo(L(`${cnt(n, 'Punkt', 'Punkte')} wie im Protokoll vom ${src.datum || ''} gesetzt. Bitte prüfen.`, `${cnt(n, 'Punkt', 'Punkte')} set like the report of ${src.datum || ''}. Please check.`), () => {
+    insp.answers = before.answers; insp.secOn = before.secOn;
+    saveNow(); renderStepKeepScroll();
+  }), 150);
 }
 
 // Ganze letzte Prüfung übernehmen (Fotos nicht, die gehören zur alten Prüfung)
@@ -3308,7 +3364,7 @@ async function saveGate(g, { last = false } = {}) {
   Object.assign(g, {
     standort: u.standort || '',
     label: `${site.name || site.strasse || cust.name || ''} · ${u.standort || (u.nr ? `${u.nrLabel} ${u.nr}` : '')}`,
-    sub: [unitSub(u), g.lastInspected && `zuletzt ${g.lastInspected}`].filter(Boolean).join(' · '),
+    sub: [unitSub(u), g.lastInspected && `zuletzt ${g.lastInspected}`].filter(Boolean).join(' · '), // i18n-ok: gespeicherter Wert, beim Anzeigen übersetzt (SUBS)
     search: [cust.name, site.name, site.strasse, site.plzOrt, u.standort, u.nr, u.typ].join(' '),
   });
   return db.put('gates', g);
@@ -6200,6 +6256,7 @@ document.addEventListener('click', async (e) => {
     case 'useSig': insp.sig.an.img = settings.get('techSig', null); saveNow(); rememberTech(); return renderFinish();
     case 'protoDone': return protoDone();
     case 'copyAll': return copyAllFromLast();
+    case 'likeLast': return copyLikeLast();
     case 'newVisit': { const v = await newVisit(); return (location.hash = `#/t/${v.id}/edit`); }
     case 'rowOpen': return rowOpen(b.dataset.id);
     case 'todoTick': {
