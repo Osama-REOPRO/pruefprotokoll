@@ -1729,11 +1729,11 @@ async function visitRows(v, pre = null) {
     }
     doors.get(g.id).todos.push(t);
   }
-  // Mehr als eine Aufgabe: die Tür wird zur Gruppe mit eigenem Häkchen „Tür fertig“ (v.doorDone[gateId]).
-  // Alle Häkchen sind von Hand und unabhängig: das der Tür hakt keine Aufgabe ab, und umgekehrt.
+  // Jede Tür ist eine Gruppe mit eigenem Häkchen „Tür fertig“ (v.doorDone[gateId]) und ihren Aufgaben darunter,
+  // auch mit nur einer Wartung. Alle Häkchen sind von Hand und unabhängig: das der Tür hakt keine Aufgabe ab, und umgekehrt.
   for (const d of doors.values()) {
     d.wartung = d.todos.find(t => t.typ === 'wartung') || null; d.others = d.todos.filter(t => t !== d.wartung);
-    d.group = d.todos.length > 1; d.doorDone = !!v.doorDone?.[d.id]; d.doorDoneAt = v.doorDone?.[d.id] || null;
+    d.group = true; d.doorDone = !!v.doorDone?.[d.id]; d.doorDoneAt = v.doorDone?.[d.id] || null;
   }
   return { doors: [...doors.values()], loose, todos };
 }
@@ -1746,7 +1746,7 @@ async function visitInfos() {
     // Nur was rowState braucht, ohne die Kopfdaten zu kopieren (die Übersicht rechnet das für alle Termine)
     const dm = new Map(), loose = [];
     for (const t of ts) { if (!t.gateId || !gById.has(t.gateId)) { loose.push(t); continue; } if (!dm.has(t.gateId)) dm.set(t.gateId, { id: t.gateId, todos: [] }); dm.get(t.gateId).todos.push(t); }
-    const ds = [...dm.values()].map(r => ({ ...r, gate: gById.get(r.id), group: r.todos.length > 1, doorDone: !!v.doorDone?.[r.id], proto: r.todos.some(t => t.typ === 'wartung') ? latestProtoOf(byG.get(r.id), v.datum) : null }));
+    const ds = [...dm.values()].map(r => ({ ...r, gate: gById.get(r.id), group: true, doorDone: !!v.doorDone?.[r.id], proto: r.todos.some(t => t.typ === 'wartung') ? latestProtoOf(byG.get(r.id), v.datum) : null }));
     const P = progOf(ds, loose);
     const def = ts.filter(t => t.typ === 'wartung' && t.done && t.gateId && (() => { const p = latestProtoOf(byG.get(t.gateId), v.datum); return p && hasDefects(p); })()).length;
     return { v, n: P.n, d: P.d, def, tore: kinds('tor'), tueren: kinds('tuer') };
@@ -1769,7 +1769,7 @@ const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pi
 // Stand einer Zeile im Termin: abgehakt = fertig (rot, wenn das Protokoll Mängel hat), sonst nach dem Protokoll
 function rowState(r) {
   const p = r.proto, m = p ? defectCount(p) : 0;
-  if (r.group ? r.doorDone : r.todos.length && r.todos.every(t => t.done)) return [m ? 'maengel' : 'fertig', 'erledigt'];
+  if (r.doorDone) return [m ? 'maengel' : 'fertig', 'erledigt'];
   if (p && Object.values(p.answers || {}).some(a => a.s)) return ['arbeit', 'in Arbeit'];
   return ['offen', 'offen'];
 }
@@ -1872,6 +1872,22 @@ async function repointTodos(fromGid, toGid) {
 // zur Tür. Jedes Protokoll im Termin wird eine Wartung für seine Tür; abgehakt ist sie, wenn das Protokoll unterschrieben
 // und nicht älter als der Termin ist. Die id der Aufgabe hängt am Protokoll, damit zwei Geräte dieselbe Aufgabe anlegen.
 // Läuft beim Start, nach dem Einspielen und nach „Termin empfangen“; doppelt schadet nicht.
+// Umstellung (v157): Bis v156 hatte eine Tür mit nur einer Aufgabe kein eigenes Häkchen, sie war mit ihrer Aufgabe fertig.
+// Jetzt hat jede Tür eines: einmal je Termin bekommen solche Türen, deren eine Aufgabe abgehakt ist, das Häkchen der Tür
+// mit derselben Zeit, damit fertige Termine fertig bleiben. Danach nie wieder (v.doorMig), auch nicht nach Abwählen.
+async function migrateDoorDone() {
+  const todos = await db.all('aufgaben');
+  for (const v of await db.all('visits')) {
+    if (v.doorMig) continue;
+    const by = new Map();
+    for (const t of todos) if (t.visitId === v.id && t.gateId) by.set(t.gateId, [...(by.get(t.gateId) || []), t]);
+    const dd = { ...(v.doorDone || {}) };
+    for (const [gid, ts] of by) if (ts.length === 1 && ts[0].done && !dd[gid]) dd[gid] = ts[0].doneAt || v.updatedAt || new Date().toISOString();
+    v.doorDone = dd; v.doorMig = 1;
+    await db.put('visits', v);
+    if (visit?.id === v.id) { visit.doorDone = dd; visit.doorMig = 1; }
+  }
+}
 async function migrateTodos() {
   const its = await db.all('inspections');
   if (!its.some(i => 'visitId' in i || 'pairId' in i || 'nachgetragen' in i || 'fromVisit' in i)) return;
@@ -2587,24 +2603,25 @@ const doorCb = (r, u, vid) => {
 };
 // Aufgaben einer Gruppe: Wartung zuerst (mit Stand des Protokolls, öffnet es), dann die übrigen
 const wartLine = (r) => { const w = r.wartung, [pc, pl] = protoLabel(r.proto); return `<div class="vt-sub"><a class="vt-txt ${w.done ? 'done' : ''}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}"><b>${TYPEN.wartung}</b> · <span class="pill ${pc}">${esc(pl)}</span>${whenTag(w.done, w.doneAt)}</a>${cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`${TYPEN.wartung} erledigt`, `${T(TYPEN.wartung)} done`), w.doneAt)}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${w.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`; };
-// Fertige Tür mit lauter abgehakten Aufgaben: Aufgaben zugeklappt, bis man sie aufklappt
-const vtOpen = new Set();
-const groupFolded = (r) => r.group && r.doorDone && r.todos.every(t => t.done) && !vtOpen.has(r.id);
-const foldBtn = (r) => `<button class="vt-fold mini-link" data-act="vtFold" data-id="${r.id}" aria-expanded="${vtOpen.has(r.id)}">${vtOpen.has(r.id) ? '▾' : '▸'} ${cnt(r.todos.length, 'Aufgabe', 'Aufgaben')}</button>`;
-// Eine Tür im Termin. Nur eine Aufgabe: ihr Häkchen steht in der Zeile der Tür (wie bisher).
-// Mehrere Aufgaben: die Tür ist die Kopfzeile mit eigenem Häkchen, jede Aufgabe eine eingerückte Zeile darunter.
+// Aufgaben einer Tür auf- und zuklappen (immer erreichbar). Von selbst zu, wenn die Tür nur eine Wartung hat (ihr Stand
+// steht dann in der Kopfzeile) oder Tür und alle Aufgaben abgehakt sind; sonst offen. Was man selbst auf- oder zuklappt,
+// bleibt bis zum Neuladen so.
+const vtOpen = new Map();
+const tasksOpen = (r) => vtOpen.has(r.id) ? vtOpen.get(r.id) : (r.todos.length > 1 || !r.wartung) && !(r.doorDone && r.todos.every(t => t.done));
+const foldBtn = (r) => { const o = tasksOpen(r), n = r.todos.filter(t => !t.done).length;
+  return `<button class="vt-fold mini-link" data-act="vtFold" data-id="${r.id}" aria-expanded="${o}">${o ? '▾' : '▸'} ${cnt(r.todos.length, 'Aufgabe', 'Aufgaben')}${!o && n ? `<span class="vt-fold-n">${L(` · ${n} offen`, ` · ${n} open`)}</span>` : ''}</button>`; };
+// Eine Tür im Termin: Kopfzeile mit eigenem Häkchen „Tür fertig“, darunter (aufklappbar) jede Aufgabe mit eigenem Häkchen.
 function vDoorRow(r, dup = false, pin = false) {
   const [cls] = rowState(r), u = unitOf(r), w = r.wartung, [pc, pl] = protoLabel(r.proto), G = r.group;
   const pins = (r.gate.todos || []).filter(t => !t.done);
-  const folded = groupFolded(r);
   const at = G ? whenTag(r.doorDone, r.doorDoneAt) : r.todos.length === 1 ? whenTag(r.todos[0].done, r.todos[0].doneAt) : '';
+  const open = !G || tasksOpen(r);
   const tasks = !G ? r.others.map(todoLine).join('')
-    : folded ? `<div class="vt-sub vt-foldrow">${foldBtn(r)}</div>`
-    : `<div class="vt-tree">${w ? wartLine(r) : ''}${r.others.map(todoLine).join('')}${r.doorDone && r.todos.every(t => t.done) ? `<div class="vt-sub vt-foldrow">${foldBtn(r)}</div>` : ''}</div>`;
+    : `<div class="vt-sub vt-foldrow">${foldBtn(r)}</div>${open ? `<div class="vt-tree">${w ? wartLine(r) : ''}${r.others.map(todoLine).join('')}</div>` : ''}`;
   return `<div class="vt-item vt-card st-${cls} ${G ? 'vt-group' : ''}"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
     <a class="gate-row vt-main lk st-${cls}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}">
     <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b>${u.nr ? `<span class="vt-nr">${L(`${esc(u.nrLabel)} ${esc(u.nr)}`, `${esc(T(u.nrLabel))} ${esc(u.nr)}`)}</span>` : ''}${at}<br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}
-    ${w && !G ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="${L(`Neuestes Protokoll ${u.noun === 'Tor' ? 'dieses Tors' : 'dieser ' + esc(u.noun)}`, `Latest report of this ${esc(lc(u.noun))}`)}">${esc(pl)}</span></span>` : ''}</span>
+    ${w && !open ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="${L(`Neuestes Protokoll ${u.noun === 'Tor' ? 'dieses Tors' : 'dieser ' + esc(u.noun)}`, `Latest report of this ${esc(lc(u.noun))}`)}">${esc(pl)}</span></span>` : ''}</span>
     ${dup ? dupPill : ''}</a>
     ${G ? doorCb(r, u, visit?.id) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`), w.doneAt) : '<span class="vt-cb none"></span>'}
     ${pin ? pinBtnRow(r.id) : ''}<button class="dup-btn" data-act="menu" data-for="vdoor" data-id="${r.id}" aria-label="Mehr zu ${esc(u.noun)}">⋯</button></div>
@@ -6197,7 +6214,7 @@ document.addEventListener('click', async (e) => {
       b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.textContent = on ? '✓' : '';
       await doorTick(b.dataset.vid, b.dataset.id, on); if (/^#\/t\//.test(location.hash)) return rerenderVisitKeep(); if (PS && /^#\/plan\//.test(location.hash)) return planRefresh(); return;
     }
-    case 'vtFold': { const id = b.dataset.id; if (vtOpen.has(id)) vtOpen.delete(id); else vtOpen.add(id); return rerenderVisitKeep(); }
+    case 'vtFold': { vtOpen.set(b.dataset.id, b.getAttribute('aria-expanded') !== 'true'); return rerenderVisitKeep(); }
     case 'pinTick': { if (b.classList.contains('on')) return; b.classList.add('on'); b.textContent = '✓'; return todoSetDone(b.dataset.id, true, b.dataset.gid); }
     case 'todoEdit': { closeJump(); const t = await db.get('aufgaben', b.dataset.id); return t && todoSheet(t.visitId, { id: t.id }); }
     case 'vTodoNew': { closeJump(); if (visit) await saveVisit(); return todoSheet(b.dataset.id || visit?.id); }
@@ -6618,13 +6635,13 @@ async function renderVisitDesk() {
     const td = {
       nr0: () => `<td class="num muted">${n}</td>`,
       kind: () => `<td><span class="kind-tag ${TEMPLATES[r.templateId]?.kind}">${esc(u.noun)}</span></td>`,
-      standort: () => `<td><b>${esc(u.standort || '–')}</b>${G ? ` <span class="muted">· ${cnt(r.todos.length, 'Aufgabe', 'Aufgaben')}</span>` : ''}${G ? whenTag(r.doorDone, r.doorDoneAt) : r.todos.length === 1 ? whenTag(r.todos[0].done, r.todos[0].doneAt) : ''}${dups.has(r.id) ? ' ' + dupPill : ''}${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}</td>`,
+      standort: () => `<td><b>${esc(u.standort || '–')}</b>${G ? ` ${foldBtn(r)}` : ''}${G ? whenTag(r.doorDone, r.doorDoneAt) : r.todos.length === 1 ? whenTag(r.todos[0].done, r.todos[0].doneAt) : ''}${dups.has(r.id) ? ' ' + dupPill : ''}${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}</td>`,
       nr: () => `<td>${esc(u.nr || '')}</td>`,
       typ: () => `<td>${esc(u.typ || '')}</td>`,
       hersteller: () => `<td>${esc(g.hersteller || '')}</td>`,
       bj: () => `<td class="num">${esc(g.bj || '')}</td>`,
       pair: () => `<td class="muted">${esc(pairLabel(pairById(v, r.pairId) || {}))}</td>`,
-      status: () => `<td>${w && !G ? `<span class="pill ${pc}">${esc(pl)}</span>` : G ? '' : '<span class="muted">–</span>'}</td>`,
+      status: () => `<td>${w && !(G && tasksOpen(r)) ? `<span class="pill ${pc}">${esc(pl)}</span>` : G ? '' : '<span class="muted">–</span>'}</td>`,
       wartung: () => `<td class="wcb">${G ? doorCb(r, u, v.id) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`), w.doneAt) : ''}</td>`,
       maengel: () => `<td class="num">${m ? `${m}` : ''}</td>`,
       weitere: () => `<td class="vt-subs">${subs}</td>`,
@@ -6637,12 +6654,11 @@ async function renderVisitDesk() {
   // Aufgaben einer Tür als eingerückte Zeilen unter ihr: Häkchen in der ✓-Spalte (rechts fest), sonst am Ende des Texts.
   // Nur eine Wartung: keine Unterzeile (ihr Häkchen steht in der Zeile der Tür).
   const subRows = (r, cls) => {
-    const list = r.group ? [r.wartung, ...r.others].filter(Boolean) : r.others;
+    const list = r.group ? (tasksOpen(r) ? [r.wartung, ...r.others].filter(Boolean) : []) : r.others;
     if (!list.length) return '';
     const hasW = cols.some(([k]) => k === 'wartung'), span = cols.length - (hasW ? 1 : 0);
     const [pc, pl] = protoLabel(r.proto);
     const row = (inner, cb, acts, attrs, last) => `<tr class="dt-click vsub st-${cls} ${last ? 'last' : ''}" ${attrs}><td class="cb"></td><td colspan="${span}"><span class="vt-tree-t">${inner}${hasW ? '' : cb}</span></td>${hasW ? `<td class="wcb">${cb}</td>` : ''}<td class="acts">${acts}</td></tr>`;
-    if (groupFolded(r)) return row(foldBtn(r), '', '', '', true);
     const more = (t) => `<button class="ib" data-act="menu" data-for="todo" data-id="${t.id}" title="Mehr">⋯</button>`;
     const out = list.map((t, i) => {
       const last = i === list.length - 1, ck = cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`), t.doneAt);
@@ -6650,7 +6666,7 @@ async function renderVisitDesk() {
         ? row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN.wartung}</b></span> <span class="pill ${pc}">${esc(pl)}</span>${whenTag(t.done, t.doneAt)}`, ck, `${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}${more(t)}`, `data-act="rowOpen" data-id="${r.id}" data-link="${vRowHref(r, v)}"`, last)
         : row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}</span>${whenTag(t.done, t.doneAt)}`, ck, more(t), `data-act="todoEdit" data-id="${t.id}"`, last);
     }).join('');
-    return out + (r.group && r.doorDone && r.todos.every(t => t.done) ? row(foldBtn(r), '', '', '', true) : '');
+    return out;
   };
   const hidden = getVColsHidden();
   const cols0 = VCOLS.filter(([k]) => (k !== 'pair' || showAll) && !hidden.includes(k));
@@ -6818,7 +6834,7 @@ async function confirmRestore() {
     const mm = await mergeMemory();
     const r = await restoreAll(data);
     await reconcileMerges(mm);
-    await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm();
+    await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); await migrateDoorDone();
     insp = null; tpl = null; visit = null;
     buzz([20, 40, 20]);
     if (location.hash === '#/' || !location.hash) await route(); else location.hash = '#/';
@@ -6851,7 +6867,7 @@ async function receiveFile(file) {
     const mm = await mergeMemory();
     const r = await importFile(file);
     await reconcileMerges(mm);
-    await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm();
+    await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); await migrateDoorDone();
     insp = null; tpl = null;
     const parts = [];
     if (r.isNew) parts.push('Neuer Termin übernommen.');
@@ -6925,7 +6941,7 @@ async function showVersion() {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
   showVersion();
-  try { await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); } catch (e) { console.warn('Umstellung', e); }
+  try { await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); await migrateDoorDone(); } catch (e) { console.warn('Umstellung', e); }
   try { const n = await migrateRestoreLost(); if (n) setTimeout(() => snack(L(`${n} verlorene Angaben an Türen/Toren wiederhergestellt (siehe „Änderungen“ der Tür).`, `${n} lost values restored on doors/gates (see the door's “Changes”).`)), 800); } catch (e) { console.warn('Reparatur', e); }
   // Nach Unterbrechung direkt dort weitermachen, wo man war (innerhalb von 12 Stunden)
   const last = settings.get('last', null);
