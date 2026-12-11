@@ -6999,7 +6999,8 @@ async function renderVisitDesk() {
     const hasW = cols.some(([k]) => k === 'wartung'), span = cols.length - (hasW ? 1 : 0);
     const [pc, pl] = protoLabel(r.proto);
     const row = (inner, cb, acts, attrs, last) => `<tr class="dt-click vsub st-${cls} ${last ? 'last' : ''}" ${attrs}><td class="cb"></td><td colspan="${span}"><span class="vt-tree-t">${inner}${hasW ? '' : cb}</span></td>${hasW ? `<td class="wcb">${cb}</td>` : ''}<td class="acts">${acts}</td></tr>`;
-    const more = (t) => `<button class="ib" data-act="menu" data-for="todo" data-id="${t.id}" title="Mehr">⋯</button>`;
+    // Jede Aufgabe: 🗑 zum Löschen (mit Nachfrage) direkt in der rechts festen Spalte, dann ⋯
+    const more = (t) => `<button class="ib del" data-act="askDel" data-kind="todo" data-id="${t.id}" title="Aufgabe löschen" aria-label="Aufgabe löschen">🗑</button><button class="ib" data-act="menu" data-for="todo" data-id="${t.id}" title="Mehr">⋯</button>`;
     const out = list.map((t, i) => {
       const last = i === list.length - 1, ck = cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`), t.doneAt);
       return t === r.wartung
