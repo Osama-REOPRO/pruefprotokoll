@@ -877,7 +877,7 @@ function topBar() {
         <span class="t"><span class="t-main">${insp.vorlage ? `<b class="${insp.name ? 'notr' : ''}">${esc(insp.name || 'Vorlage ohne Namen')}</b>` : unitHead(unitOf(insp))}</span> <span class="caret">▾</span></span>
       </button>
       <span id="saved" class="saved ok">✓ gespeichert</span>
-      ${DESK && !insp.vorlage ? `<button class="tb-btn sm vl-top" data-act="vlApplyAsk" title="Vorlage anwenden: Häkchen, Notizen und Bemerkungen einer Vorlage setzen">📋 Vorlage${presetsFor(insp.templateId).length ? ` <span class="muted">${presetsFor(insp.templateId).length}</span>` : ''}</button>${doorBtnTop('tb-btn', true)}<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
+      ${DESK && !insp.vorlage ? `${doorBtnTop('tb-btn', true)}<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
       <button class="icon-btn danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}" aria-label="Dieses Protokoll löschen" title="Dieses Protokoll löschen">🗑</button>` : ''}
       <button class="icon-btn" data-act="menu" data-for="${insp.vorlage ? 'vl' : 'insp'}" data-id="${insp.id}" aria-label="Mehr">⋯</button>
       ${xBtn()}
@@ -1063,13 +1063,13 @@ function renderHeader() {
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
         </section>
         <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.live !== false && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">${L(`Daten ${unitOf(insp).noun === 'Tor' ? 'des Tors' : 'der ' + esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.`, `${esc(T(unitOf(insp).noun))} data taken over. Only check what has changed.`)}</p>` : '')}
-      ${insp.vorlage ? '' : presetCard()}
       ${todoListCard()}
       ${takeDoorBox()}
       <div id="dupWarn" class="dup-warn"></div>
       ${fromDoor ? `<button class="hint pair-line" data-act="${insp.gateId ? 'openDoor' : 'openSite'}" data-id="${insp.gateId || insp.siteId}"><span>${L(`Kunde und Objekt kommen ${unitOf(insp).noun === 'Tor' ? 'vom Tor' : 'von der ' + esc(unitOf(insp).noun)}:`, `Customer and site come from the ${esc(lc(unitOf(insp).noun))}:`)}</span> <b>${esc(pairLabel({ objekt: insp.header.objekt, kunde: insp.header.kunde }))}</b> <span class="link-ish">ändern ›</span></button>` : ''}
       ${groups}
       ${checkBtn()}
+      ${presetBar()}
     </main>
     ${bottomBar('Weiter ›')}`)) return;
   checkDupes();
@@ -1286,7 +1286,7 @@ function renderSection(sec) {
     ${insp.prev && nothingYet ? `<section class="card copy-last">
       <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b></p>
       <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button></section>` : ''}
-    ${presetCard()}` : '';
+    ` : '';
   if (paint(`${topBar()}
     <main class="step">
       ${summary}
@@ -1797,26 +1797,11 @@ async function presetDel(id) {
     if (/^#\/vorlagen/.test(location.hash)) renderPresets();
   }), 150);
 }
-function presetApplyAsk() {
-  if (!insp || insp.vorlage) return;
-  const list = presetsFor(insp.templateId), noun = unitOf(insp).noun;
-  const sheet = document.getElementById('sheet');
-  sheet.innerHTML = `<div class="sheet-inner">
-    <div class="sheet-grab"></div>
-    <h2 class="sheet-h">📋 Vorlage anwenden</h2>
-    ${list.length ? `<p class="muted small">${hasMarks(insp) || (insp.remarks || '').trim() ? 'Überschreibt Häkchen, Auswahl, Notizen, Abschnitte und Bemerkungen dieses Protokolls (mit Rückgängig). Daten und Fotos bleiben.' : 'Setzt Häkchen, Auswahl, Notizen, Abschnitte und Bemerkungen. Daten und Fotos bleiben.'}</p>
-      ${list.map(v => `<button class="big-btn" data-act="vlApply" data-id="${v.id}"><span class="${v.name ? 'notr' : ''}">${esc(v.name || 'Vorlage ohne Namen')}</span><span class="small muted vl-n">${esc(cnt(Object.values(v.answers || {}).filter(a => a.s).length, 'Punkt', 'Punkte'))}</span></button>`).join('')}`
-      : `<p class="muted">${L(`Noch keine Vorlagen für ${noun === 'Tor' ? 'Tore' : 'Türen'}. Ein ausgefülltes Protokoll über ⋯ „Als Vorlage speichern“.`, `No presets for ${noun === 'Tor' ? 'gates' : 'doors'} yet. Save a filled-in report via ⋯ “Save as preset”.`)}</p>`}
-    <a class="big-btn lk" href="#/vorlagen" data-act="menuGo" data-href="#/vorlagen">Vorlagen verwalten ›</a>
-    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
-  </div>`;
-  sheet.classList.add('show');
-}
 async function presetApply(id) {
   closeJump();
   const v = presets.find(x => x.id === id) || await db.get('vorlagen', id);
   if (!v || !insp || insp.vorlage || v.templateId !== insp.templateId) return;
-  const before = { answers: structuredClone(insp.answers), secOn: structuredClone(insp.secOn || {}), remarks: insp.remarks };
+  const before = protoSnap();
   let n = 0;
   insp.secOn ||= {};
   for (const sec of tpl.sections) {
@@ -1836,22 +1821,48 @@ async function presetApply(id) {
   openNotes.clear();
   buzz([20, 60, 20]);
   saveNow();
-  if (step === 0 && !DESK) go(1); else renderStepKeepScroll();
-  setTimeout(() => snackUndo(L(`Vorlage „${v.name}“ angewendet: ${cnt(n, 'Punkt', 'Punkte')}. Bitte prüfen.`, `Preset “${v.name}” applied: ${cnt(n, 'Punkt', 'Punkte')}. Please check.`), () => {
-    insp.answers = before.answers; insp.secOn = before.secOn; insp.remarks = before.remarks;
-    saveNow(); renderStepKeepScroll();
-  }), 150);
+  renderStepKeepScroll();
+  setTimeout(() => snackUndo(L(`Vorlage „${v.name}“ angewendet: ${cnt(n, 'Punkt', 'Punkte')}. Bitte prüfen.`, `Preset “${v.name}” applied: ${cnt(n, 'Punkt', 'Punkte')}. Please check.`), protoUndo), 150);
 }
-// Leeres Protokoll: Vorlagen derselben Art direkt anbieten
-function presetCard() {
-  if (DESK || !insp || insp.vorlage || hasMarks(insp)) return ''; // PC: klein oben rechts („📋 Vorlage“)
-  const list = presetsFor(insp.templateId); if (!list.length) return '';
-  const shown = list.slice(0, 4);
-  return `<section class="card copy-last vl-card">
-    <p><b>📋 ${L('Mit Vorlage ausfüllen?', 'Fill from a preset?')}</b><br><span class="muted small">Häkchen, Notizen und Bemerkungen der Vorlage setzen. Daten und Fotos bleiben.</span></p>
-    <div class="vl-btns">${shown.map(v => `<button class="big-btn ${insp.prev ? '' : 'primary'}" data-act="vlApply" data-id="${v.id}"><span class="${v.name ? 'notr' : ''}">${esc(v.name || 'Vorlage ohne Namen')}</span></button>`).join('')}
-    ${list.length > shown.length ? `<button class="big-btn" data-act="vlApplyAsk">${L(`Alle ${list.length} Vorlagen …`, `All ${list.length} presets …`)}</button>` : ''}</div>
-  </section>`;
+// Rückgängig für „Vorlage anwenden“ und „Protokoll leeren“ (letzter Schritt, nur dieses Protokoll)
+let vlUndo = null;
+function protoSnap() {
+  const s = { id: insp.id, answers: structuredClone(insp.answers), secOn: structuredClone(insp.secOn || {}), remarks: insp.remarks, checked: structuredClone(insp.checked || {}) };
+  vlUndo = s; return s;
+}
+function protoUndo() {
+  const s = vlUndo; if (!s || !insp || s.id !== insp.id) return;
+  vlUndo = null;
+  insp.answers = s.answers; insp.secOn = s.secOn; insp.remarks = s.remarks; insp.checked = s.checked;
+  saveNow(); renderStepKeepScroll();
+  snack(L('Rückgängig gemacht.', 'Undone.'));
+}
+const protoHasData = () => tpl.sections.some((x, k) => secHasData(k + 1)) || !!(insp.remarks || '').trim();
+// Ganzes Protokoll leeren: wie „Leeren“ je Abschnitt (Häkchen, Notizen, Fotos, „✓ Geprüft“), dazu die Bemerkungen.
+// Daten der Tür, Abschnitts-Schalter und Unterschriften bleiben.
+function protoClear() {
+  if (!insp || insp.vorlage) return;
+  protoSnap();
+  tpl.sections.forEach((sec, k) => { for (const it of sec.items) { delete insp.answers[it.id]; openNotes.delete(it.id); } setMarked(k + 1, null); });
+  insp.remarks = '';
+  buzz(20); saveNow(); renderStepKeepScroll();
+  setTimeout(() => snackUndo(L('Protokoll geleert (Häkchen, Notizen, Fotos, Bemerkungen).', 'Report cleared (ticks, notes, photos, remarks).'), protoUndo), 150);
+}
+// PC: Leiste unter den Türdaten, direkt über dem ersten Abschnitt (dem, was sie ändert)
+let vlPick = null;
+function presetBar() {
+  if (insp.vorlage) return '';
+  const list = presetsFor(insp.templateId), sel = list.some(v => v.id === vlPick) ? vlPick : list[0]?.id;
+  return `<div class="vl-bar">
+    <span class="vl-bar-l">📋 Vorlage</span>
+    ${list.length ? `<select class="field sm" id="vlPick" aria-label="Vorlage">${list.map(v => `<option value="${v.id}" class="${v.name ? 'notr' : ''}" ${v.id === sel ? 'selected' : ''}>${esc(v.name || 'Vorlage ohne Namen')}</option>`).join('')}</select>
+    <button class="tb-btn sm primary" data-act="vlApplySel" title="Häkchen, Notizen, Abschnitte und Bemerkungen der Vorlage setzen (überschreibt)">Anwenden</button>`
+      : `<a class="muted small" href="#/vorlagen">Noch keine Vorlagen</a>`}
+    <button class="tb-btn sm" data-act="vlUndo" ${vlUndo?.id === insp.id ? '' : 'disabled'}>↶ Rückgängig</button>
+    <button class="tb-btn sm" data-act="protoClear" ${protoHasData() ? '' : 'disabled'} title="Alle Häkchen, Notizen, Fotos und Bemerkungen dieses Protokolls entfernen">⌫ Protokoll leeren</button>
+    <button class="tb-btn sm" data-act="vlSaveAsk" data-id="${insp.id}">＋ Als Vorlage speichern</button>
+    <a class="tb-btn sm lk" href="#/vorlagen" title="Vorlagen verwalten">Verwalten ›</a>
+  </div>`;
 }
 // Vorlage bearbeiten, Schritt 0: Name statt Türdaten
 function renderPresetHead() {
@@ -2722,8 +2733,6 @@ async function openMenu(forWhat, id) {
       ...(gate && !(DESK && insp?.id === i.id) ? [go(`#/d/${gate.id}`, `🚪 ${L(`${zuDer(u.noun)} (Daten und alle Protokolle)`, `To ${lc(u.noun)} (data and all reports)`)}`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
       ...(gate ? [btn('duplicate', i.id, `⧉ ${u.noun} duplizieren`)] : []),
-      ...(forWhat === 'insp' && !viewMode && insp?.id === i.id ? [btn('vlApplyAsk', i.id, '📋 Vorlage anwenden')] : []),
-      btn('vlSaveAsk', i.id, '＋ Als Vorlage speichern'),
       go(`#/druck/${i.id}`, '🖨 Drucken / PDF'),
       del('inspection', i.id, 'Protokoll löschen'),
       ...(gate ? [del('gate', gate.id, `${u.noun} löschen (aus dem Register)`)] : []),
@@ -6474,8 +6483,10 @@ document.addEventListener('click', async (e) => {
     case 'protoDone': return protoDone();
     case 'sigToggle': return sigToggle();
     case 'copyAll': return copyAllFromLast();
-    case 'vlApplyAsk': return presetApplyAsk();
     case 'vlApply': return presetApply(b.dataset.id);
+    case 'vlApplySel': { const el = document.getElementById('vlPick'); if (!el) return; vlPick = el.value; return presetApply(el.value); }
+    case 'vlUndo': return protoUndo();
+    case 'protoClear': return protoClear();
     case 'vlSaveAsk': return presetSaveAsk(b.dataset.id);
     case 'vlSave': return presetSave(b.dataset.id);
     case 'vlNew': return presetNew(b.dataset.kind);
