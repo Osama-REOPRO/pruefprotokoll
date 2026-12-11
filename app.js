@@ -876,7 +876,7 @@ function topBar() {
         <span class="t"><span class="t-main">${insp.vorlage ? `<b class="${insp.name ? 'notr' : ''}">${esc(insp.name || 'Vorlage ohne Namen')}</b>` : unitHead(unitOf(insp))}</span> <span class="caret">▾</span></span>
       </button>
       <span id="saved" class="saved ok">✓ gespeichert</span>
-      ${DESK && !insp.vorlage ? `${doorBtnTop('tb-btn', true)}<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
+      ${DESK && !insp.vorlage ? `<button class="tb-btn sm vl-top" data-act="vlApplyAsk" title="Vorlage anwenden: Häkchen, Notizen und Bemerkungen einer Vorlage setzen">📋 Vorlage${presetsFor(insp.templateId).length ? ` <span class="muted">${presetsFor(insp.templateId).length}</span>` : ''}</button>${doorBtnTop('tb-btn', true)}<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
       <button class="icon-btn danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}" aria-label="Dieses Protokoll löschen" title="Dieses Protokoll löschen">🗑</button>` : ''}
       <button class="icon-btn" data-act="menu" data-for="${insp.vorlage ? 'vl' : 'insp'}" data-id="${insp.id}" aria-label="Mehr">⋯</button>
       ${xBtn()}
@@ -1792,7 +1792,7 @@ function presetApplyAsk() {
     <div class="sheet-grab"></div>
     <h2 class="sheet-h">📋 Vorlage anwenden</h2>
     ${list.length ? `<p class="muted small">${hasMarks(insp) || (insp.remarks || '').trim() ? 'Überschreibt Häkchen, Auswahl, Notizen, Abschnitte und Bemerkungen dieses Protokolls (mit Rückgängig). Daten und Fotos bleiben.' : 'Setzt Häkchen, Auswahl, Notizen, Abschnitte und Bemerkungen. Daten und Fotos bleiben.'}</p>
-      ${list.map(v => `<button class="big-btn" data-act="vlApply" data-id="${v.id}"><span class="${v.name ? 'notr' : ''}">${esc(v.name || 'Vorlage ohne Namen')}</span><br><span class="small muted">${esc(cnt(Object.values(v.answers || {}).filter(a => a.s).length, 'Punkt', 'Punkte'))}</span></button>`).join('')}`
+      ${list.map(v => `<button class="big-btn" data-act="vlApply" data-id="${v.id}"><span class="${v.name ? 'notr' : ''}">${esc(v.name || 'Vorlage ohne Namen')}</span><span class="small muted vl-n">${esc(cnt(Object.values(v.answers || {}).filter(a => a.s).length, 'Punkt', 'Punkte'))}</span></button>`).join('')}`
       : `<p class="muted">${L(`Noch keine Vorlagen für ${noun === 'Tor' ? 'Tore' : 'Türen'}. Ein ausgefülltes Protokoll über ⋯ „Als Vorlage speichern“.`, `No presets for ${noun === 'Tor' ? 'gates' : 'doors'} yet. Save a filled-in report via ⋯ “Save as preset”.`)}</p>`}
     <a class="big-btn lk" href="#/vorlagen" data-act="menuGo" data-href="#/vorlagen">Vorlagen verwalten ›</a>
     <button class="big-btn" data-act="cancelDel">Abbrechen</button>
@@ -1831,7 +1831,7 @@ async function presetApply(id) {
 }
 // Leeres Protokoll: Vorlagen derselben Art direkt anbieten
 function presetCard() {
-  if (!insp || insp.vorlage || hasMarks(insp)) return '';
+  if (DESK || !insp || insp.vorlage || hasMarks(insp)) return ''; // PC: klein oben rechts („📋 Vorlage“)
   const list = presetsFor(insp.templateId); if (!list.length) return '';
   const shown = list.slice(0, 4);
   return `<section class="card copy-last vl-card">
