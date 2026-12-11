@@ -500,3 +500,4 @@ html.desk .dt tr.vsub .vt-fold { font-size: 12px; }
 /* Vorlagen-Seite */
 html.desk .dk-panel .vl-empty { margin: 0; padding: 10px 14px 0; }
 html.desk .dk-panel .vl-foot { padding: 10px 14px 12px; }
+html.desk .vl-n { display: inline; margin-left: 10px; }
