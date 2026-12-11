@@ -1752,6 +1752,8 @@ async function presetSave(id) {
   const rec = presetRec(TEMPLATES[i.templateId], name, i);
   await db.put('vorlagen', rec); await loadPresets();
   closeJump();
+  vlPick = rec.id; // neue Vorlage gleich in der Auswahl der Leiste
+  if (insp?.id === id) renderStepKeepScroll();
   snack(L(`Vorlage „${name}“ gespeichert.`, `Preset “${name}” saved.`));
 }
 // Gewählte Vorlage mit dem Stand dieses Protokolls überschreiben (Name bleibt), mit Rückgängig
