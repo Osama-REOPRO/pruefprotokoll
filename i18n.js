@@ -282,6 +282,7 @@ export const EN = {
   // Ergänzt (vollständige Übersetzung, v119)
   'Menü': 'Menu', 'Weitere Knöpfe': 'More buttons', 'Hat diese Tür das nicht? Ausschalten': 'Does this door not have it? Switch off',
   'Wieder einschalten': 'Switch back on', 'an': 'on', 'aus': 'off',
+  'Unterschriften an': 'Signatures on', 'Unterschriften aus': 'Signatures off', 'Datum eingetragen': 'date entered',
   'Diese Nummer gibt es in diesem Termin mehrmals': 'This number appears more than once in this appointment', 'Suche leeren': 'Clear search',
   'Tür suchen': 'Find door', 'Tür suchen (Strg + F)': 'Find door (Ctrl + F)', 'Tür suchen: Nr., Standort, Typ …': 'Find door: no., location, type …', 'Suche schließen': 'Close search', 'Von anderen Etagen': 'From other floors', 'dieser Etage': 'this floor', 'Strg + F oder /': 'Ctrl + F or /',
   'auf diesem Plan': 'on this plan', 'nicht auf dem Plan': 'not on the plan',
