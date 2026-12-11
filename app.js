@@ -5595,6 +5595,7 @@ function drawPins() {
     + gs.map(g => `<button type="button" class="pv-pin ${cls(g)}" data-gid="${g.id}" title="${tip(g)}" aria-label="${tip(g)}"></button>`).join('')
     + gs.map(g => `<button type="button" class="pv-lbl ${cls(g)}" data-gid="${g.id}" title="${tip(g)}">${pinStatus(g) === 'fertig' ? '✓ ' : ''}${esc(gateUnit(g).nr || '?')}</button>`).join('')
     + (PS.temp ? '<span class="pv-pin temp"></span>' : '');
+  box.classList.toggle('has-sel', !!PS.sel && gs.some(g => g.id === PS.sel));
   box.querySelectorAll('.pv-lbl').forEach(el => { el._w = el.offsetWidth; el._h = el.offsetHeight; });
   drawList();
   layoutPins();
