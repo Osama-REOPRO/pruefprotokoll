@@ -1754,6 +1754,21 @@ async function presetSave(id) {
   closeJump();
   snack(L(`Vorlage „${name}“ gespeichert.`, `Preset “${name}” saved.`));
 }
+// Gewählte Vorlage mit dem Stand dieses Protokolls überschreiben (Name bleibt), mit Rückgängig
+async function presetUpdate(id) {
+  if (!insp || insp.vorlage) return;
+  await saveNow();
+  const old = await db.get('vorlagen', id); if (!old || old.templateId !== insp.templateId) return;
+  const fresh = presetRec(tpl, old.name, insp);
+  const rec = { ...old, answers: fresh.answers, secOn: fresh.secOn, remarks: fresh.remarks, templateVersion: fresh.templateVersion };
+  const keep = structuredClone(old);
+  await db.put('vorlagen', rec); await loadPresets();
+  renderStepKeepScroll();
+  snackUndo(L(`Vorlage „${old.name}“ mit diesem Protokoll aktualisiert.`, `Preset “${old.name}” updated from this report.`), async () => {
+    await db.putRaw('vorlagen', keep); await loadPresets();
+    snack(L(`Vorlage „${old.name}“ wiederhergestellt.`, `Preset “${old.name}” restored.`));
+  });
+}
 async function presetNew(kind) {
   presetNameSheet(L(`Neue Vorlage (${BY_KIND[kind].unit.noun})`, `New preset (${lc(BY_KIND[kind].unit.noun)})`), 'vlCreate', kind);
 }
@@ -1856,7 +1871,8 @@ function presetBar() {
   return `<div class="vl-bar">
     <span class="vl-bar-l">📋 Vorlage</span>
     ${list.length ? `<select class="field sm" id="vlPick" aria-label="Vorlage">${list.map(v => `<option value="${v.id}" class="${v.name ? 'notr' : ''}" ${v.id === sel ? 'selected' : ''}>${esc(v.name || 'Vorlage ohne Namen')}</option>`).join('')}</select>
-    <button class="tb-btn sm primary" data-act="vlApplySel" title="Häkchen, Notizen, Abschnitte und Bemerkungen der Vorlage setzen (überschreibt)">Anwenden</button>`
+    <button class="tb-btn sm primary" data-act="vlApplySel" title="Häkchen, Notizen, Abschnitte und Bemerkungen der Vorlage setzen (überschreibt)">Anwenden</button>
+    <button class="tb-btn sm" data-act="vlUpdateSel" title="Die gewählte Vorlage mit Häkchen, Notizen, Abschnitten und Bemerkungen dieses Protokolls überschreiben">⟳ Vorlage aktualisieren</button>`
       : `<a class="muted small" href="#/vorlagen">Noch keine Vorlagen</a>`}
     <button class="tb-btn sm" data-act="vlUndo" ${vlUndo?.id === insp.id ? '' : 'disabled'}>↶ Rückgängig</button>
     <button class="tb-btn sm" data-act="protoClear" ${protoHasData() ? '' : 'disabled'} title="Alle Häkchen, Notizen, Fotos und Bemerkungen dieses Protokolls entfernen">⌫ Protokoll leeren</button>
@@ -6526,6 +6542,7 @@ document.addEventListener('click', async (e) => {
     case 'vlApply': return presetApply(b.dataset.id);
     case 'vlApplySel': { const el = document.getElementById('vlPick'); if (!el) return; vlPick = el.value; return presetApply(el.value); }
     case 'vlUndo': return protoUndo();
+    case 'vlUpdateSel': { const el = document.getElementById('vlPick'); if (!el) return; vlPick = el.value; return presetUpdate(el.value); }
     case 'protoClear': return protoClear();
     case 'vlSaveAsk': return presetSaveAsk(b.dataset.id);
     case 'vlSave': return presetSave(b.dataset.id);
