@@ -1,15 +1,16 @@
 // Lokale Datenbank (IndexedDB). Alles bleibt auf dem Handy, auch ohne Netz.
 // Getrennte Tabellen, damit später ein Server/Sync dazukommen kann:
 //   customers, sites, gates, inspections, photos (Fotos als Blob, getrennt von der Prüfung),
-//   visits (Termin: Datum und Paare aus Kunde + Objekt), aufgaben (die To-dos eines Termins: Wartung, Reparatur, Sonstiges)
+//   visits (Termin: Datum und Paare aus Kunde + Objekt), aufgaben (die To-dos eines Termins: Wartung, Reparatur, Sonstiges),
+//   vorlagen (benannte Vorlagen: Häkchen, Auswahl, Notizen und Bemerkungen eines Protokolls, ohne Tür)
 // Protokolle (inspections) gehören zur Tür, nicht zum Termin.
 // Jeder Datensatz hat id, createdAt, updatedAt (für späteren Abgleich).
 
 import { merge3, fillMerge, assignInPlace, same } from './merge.js';
 
 const DB_NAME = 'hotz-protokoll';
-const DB_VERSION = 4;
-const STORES = ['customers', 'sites', 'gates', 'inspections', 'photos', 'visits', 'aufgaben'];
+const DB_VERSION = 5;
+const STORES = ['customers', 'sites', 'gates', 'inspections', 'photos', 'visits', 'aufgaben', 'vorlagen'];
 
 let dbPromise;
 function open() {
