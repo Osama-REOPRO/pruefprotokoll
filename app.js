@@ -6603,6 +6603,9 @@ document.addEventListener('click', async (e) => {
     case 'lang': { const y = scrollY; if (insp) await saveNow(); setLang(LANG === 'en' ? 'de' : 'en'); await route(); return window.scrollTo(0, y); }
     case 'menuGo': { closeJump(); return (location.hash = b.dataset.href); }
     case 'askDel': {
+      // Aufgabe einer Tür löschen: ihre Liste ist gerade offen (sonst sähe man die Aufgabe nicht) und bleibt es,
+      // auch wenn danach nur noch eine Wartung übrig ist (die sonst von selbst zugeklappt wäre)
+      if (b.dataset.kind === 'todo') { const t = await db.get('aufgaben', b.dataset.id); if (t?.gateId && !vtOpen.has(t.gateId)) vtOpen.set(t.gateId, true); }
       if (b.dataset.quick) { const p = await deletePlan(b.dataset.kind || 'inspection', b.dataset.id); await runDelete(p); const y = scrollY; await rerenderAfterDelete(p); return window.scrollTo(0, y); }
       return askDelete(b.dataset.kind, b.dataset.id);
     }
