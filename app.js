@@ -186,7 +186,7 @@ const isMarked = (i) => insp.checked?.[secKey(i)] === true;
 const isUnmarked = (i) => insp.checked?.[secKey(i)] === false;
 const isOn = (i) => isMarked(i) || (!isUnmarked(i) && autoDone(i));
 function autoDone(i) {
-  if (i === stepCount() - 1) return isSigned(insp);
+  if (i === stepCount() - 1) return sigOn() ? isSigned(insp) : !!(insp.datum || '').trim();
   if (i <= 0 || i >= stepCount() - 1) return false;
   const st = tpl.sections[i - 1].items.filter(isCheck).map(it => insp.answers[it.id]?.s);
   return st.length > 0 && st.every(Boolean);
@@ -222,7 +222,7 @@ function toggleMarked(i) {
 }
 function checkBtn(i = step) {
   const auto = autoDone(i), on = isOn(i);
-  const why = auto ? (i === stepCount() - 1 ? 'unterschrieben' : 'alle Punkte ausgefüllt') : '';
+  const why = auto ? (i === stepCount() - 1 ? (sigOn() ? 'unterschrieben' : 'Datum eingetragen') : 'alle Punkte ausgefüllt') : '';
   const hint = on ? [why, DESK ? 'nochmal klicken zum Zurücknehmen' : 'nochmal tippen zum Zurücknehmen'].filter(Boolean).join(' · ')
     : auto ? 'von Hand zurückgenommen' : '';
   return `<div class="sec-check"><button class="check-btn ${on ? 'on' : ''}" data-act="secCheck" data-step="${i}" aria-pressed="${on}">${on ? '✓ Geprüft' : '☐ Abschnitt als geprüft markieren'}</button>${hint ? `<span class="muted small">${hint}</span>` : ''}</div>`;
@@ -830,6 +830,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     secOn: structuredClone(prefill.secOn || defaultSecOn(tplNew)),
     answers, remarks: '', angebot: false, ort: '', datum: prefill.datum ?? todayDE(),
     sig: { ag: { name: prefill.agName || '', img: null, absent: false }, an: { name: settings.get('techName', ''), img: null } },
+    sigOn: settings.get('sigOn', false),
     lastStep: startStep, own: {}, ownInit: true,
   };
   await db.put('inspections', rec);
@@ -840,7 +841,7 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
 // ---------- Kopfzeile + Fortschritt für alle Schritte ----------
 function stepTitle(i) {
   if (i === 0) return insp?.vorlage ? 'Vorlage' : 'Stammdaten';
-  if (i === stepCount() - 1) return insp?.vorlage ? 'Bemerkungen' : 'Bemerkungen & Unterschrift';
+  if (i === stepCount() - 1) return insp?.vorlage || !sigOn() ? 'Bemerkungen' : 'Bemerkungen & Unterschrift';
   return tpl.sections[i - 1].title;
 }
 // Großer Bildschirm: Abschnitte dauerhaft links (auf dem Handy per CSS ausgeblendet)
@@ -972,7 +973,7 @@ function renderView() {
           <span class="vw-t v-ok"><b>${st.ok}</b> o.B.</span><span class="vw-t v-b"><b>${st.b}</b> B.</span>
           ${tpl.states?.includes('nv') ? `<span class="vw-t v-nv"><b>${st.nv}</b> n.v.</span>` : ''}${st.open ? `<span class="vw-t"><b>${st.open}</b> leer</span>` : ''}
         </div>
-        <div class="vw-meta">${protoPill(insp)} ${isSigned(insp) ? '<span class="pill green">unterschrieben</span>' : '<span class="pill paper">nicht unterschrieben</span>'}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
+        <div class="vw-meta">${protoPill(insp)} ${isSigned(insp) ? '<span class="pill green">unterschrieben</span>' : sigOn() ? '<span class="pill paper">nicht unterschrieben</span>' : ''}${insp.angebot ? ' <span class="pill red">Bitte um Angebot</span>' : ''}
           <span>${esc([insp.ort, insp.datum].filter(Boolean).join(', '))}</span>${planBtnInsp()}${insp.sig?.an?.name ? `<span class="muted">Prüfer: ${esc(insp.sig.an.name)}</span>` : ''}</div>
       </section>
       ${insp.remarks ? P('Bemerkungen / Festgestellte Mängel', `<p class="vw-rem">${esc(insp.remarks).replace(/\n/g, '<br>')}</p>`) : ''}
@@ -980,7 +981,7 @@ function renderView() {
       ${takeDoorBox()}
       ${P('Daten', `<div class="vw-grps">${groups || '<p class="muted">Keine Angaben</p>'}</div>`)}
       ${P('Prüfung', `<div class="vw-secs">${secs}</div>${off.length ? `<p class="muted small vw-off">${L('Nicht vorhanden', 'Not present')}: ${off.map(x => esc(T(x.title))).join(' · ')}</p>` : ''}`)}
-      ${P('Unterschriften', `<div class="vw-sigs">${sig('ag', 'Auftraggeber')}${sig('an', 'Auftragnehmer (Prüfer)')}</div>`)}
+      ${sigOn() ? P('Unterschriften', `<div class="vw-sigs">${sig('ag', 'Auftraggeber')}${sig('an', 'Auftragnehmer (Prüfer)')}</div>`) : ''}
     </main>
     ${DESK ? '' : '<nav class="bottom vw-bottom"><button class="nav-btn next ready" data-act="viewEdit">✎ Bearbeiten</button></nav>'}`;
   hydrateThumbs();
@@ -1466,6 +1467,8 @@ function renderFinish() {
         <p class="muted small">${insp.prevDatum ? L(`Letztes Mal: Protokoll vom ${esc(insp.prevDatum)}.`, `Last time: report of ${esc(insp.prevDatum)}.`) : 'Kein früheres Protokoll vor diesem Datum.'}</p>
       </section>
 
+      <div class="sig-line">${sigSwitch()}</div>
+      ${sigOn() ? `
       <section class="card sig-card ${isSigned(insp) ? 'signed' : ''}">
         <h2>Unterschrift Auftraggeber</h2>
         <label class="toggle"><input type="checkbox" data-sig-paper ${insp.sig.ag.paper ? 'checked' : ''}><span>Auf Papier unterschrieben</span></label>
@@ -1484,6 +1487,7 @@ function renderFinish() {
         ${sigPadHTML('an')}
         <label class="toggle"><input type="checkbox" id="rememberSig" ${settings.get('rememberSig', true) ? 'checked' : ''}><span>Name und Unterschrift für nächste Prüfungen merken</span></label>
       </section>
+      ` : `<p class="muted small off-note">${L('Unterschriften aus. Im Ausdruck bleiben die Felder leer (zum Unterschreiben auf Papier). Neue Protokolle starten wie zuletzt eingestellt.', 'Signatures off. On the printout the fields stay empty (for signing on paper). New reports start as last set.')}</p>`}
       <p class="disclaimer">${tpl.disclaimer.map(esc).join(' ')}</p>
       ${checkBtn()}
     </main>
@@ -1495,6 +1499,15 @@ function renderFinish() {
   saveSoon();
 }
 
+// Schalter für den Unterschriften-Teil; die Wahl gilt auch für die nächsten neuen Protokolle
+function sigSwitch() {
+  const on = sigOn();
+  return `<button type="button" class="sec-sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-act="sigToggle"><span class="sw"><i></i></span>${on ? 'Unterschriften an' : 'Unterschriften aus'}</button>`;
+}
+async function sigToggle() {
+  insp.sigOn = !sigOn(); settings.set('sigOn', insp.sigOn);
+  buzz(15); await saveNow(); renderStepKeepScroll();
+}
 function sigPadHTML(who) {
   return `<div class="sigwrap"><canvas class="sig" id="sig-${who}"></canvas>
     <span class="sig-hint ${insp.sig[who].img ? 'hidden' : ''}">Hier mit dem Finger unterschreiben</span>
@@ -3485,6 +3498,10 @@ function openCount(i) {
 // Folgt das Protokoll der Tür? Nur das neueste einer Tür; ältere behalten ihre Werte von damals.
 async function isLive(i) { return !i.gateId || !(await db.all('inspections')).some(x => x.id !== i.id && x.gateId === i.gateId && isBefore(i, x)); }
 const isSigned = (i) => !!(i?.sig?.ag?.img || i?.sig?.ag?.paper || i?.legacyDone);
+// Unterschriften-Teil im Abschluss ein-/ausschaltbar (insp.sigOn). Neue Protokolle: wie zuletzt eingestellt, sonst aus.
+// Ältere Protokolle ohne Schalter: an, wenn dort schon unterschrieben oder etwas eingetragen wurde.
+const hasSigData = (i) => !!(i?.sig?.ag?.img || i?.sig?.ag?.paper || i?.sig?.ag?.absent || i?.sig?.an?.img);
+const sigOn = (i = insp) => !i?.vorlage && (i?.sigOn ?? hasSigData(i));
 // Umstellung (v77): alte Papierprotokolle werden normale Protokolle, „Auf Papier unterschrieben“.
 // Was vorher schon abgeschlossen war, bleibt abgeschlossen, auch ohne Unterschrift. Läuft beim Start und nach dem Einspielen; doppelt schadet nicht.
 async function migrateSigned() {
@@ -6455,6 +6472,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'useSig': insp.sig.an.img = settings.get('techSig', null); saveNow(); rememberTech(); return renderFinish();
     case 'protoDone': return protoDone();
+    case 'sigToggle': return sigToggle();
     case 'copyAll': return copyAllFromLast();
     case 'vlApplyAsk': return presetApplyAsk();
     case 'vlApply': return presetApply(b.dataset.id);
