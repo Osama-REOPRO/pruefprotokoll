@@ -2819,7 +2819,9 @@ const VCOL_NAMES = { nr0: '# (Reihenfolge)', bj: 'Baujahr', wartung: '✓ Wartun
 const getVColsHidden = () => { const h = settings.get('visitColsHidden', null); return Array.isArray(h) ? h : ['nr0', 'kind', 'typ', 'hersteller', 'bj', 'pair', 'maengel', 'weitere']; };
 let vColPickOpen = false;
 document.addEventListener('click', (e) => { const d = document.querySelector('details.col-pick[open]'); if (d && !d.contains(e.target)) { d.open = false; vColPickOpen = false; } }, true);
-document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.col-pick') && !e.target.open) vColPickOpen = false; }, true);
+document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.col-pick') && !e.target.open) vColPickOpen = false; if (e.target.matches?.('details.col-pick') && e.target.open) fitColPick(e.target); }, true);
+// Spalten-Menü im Fenster halten: normal rechtsbündig am Knopf; würde es links herausragen, linksbündig
+const fitColPick = (d) => { const m = d.querySelector('.col-pick-menu'); if (!m) return; d.classList.remove('flip'); if (m.getBoundingClientRect().left < 8) d.classList.add('flip'); };
 const vColPick = (showAll) => { const h = getVColsHidden(); return `<details class="col-pick" ${vColPickOpen ? 'open' : ''}><summary class="field sm" title="Spalten ein- und ausblenden">☷ Spalten</summary><div class="col-pick-menu">${VCOLS.filter(([k]) => k !== 'pair' || showAll).map(([k, t]) => `<label><input type="checkbox" data-vcol="${k}" ${h.includes(k) ? '' : 'checked'}> ${VCOL_NAMES[k] || t}</label>`).join('')}</div></details>`; };
 const vGroupSel = (cls = 'field sm') => `<select class="${cls}" data-vgroup title="Gruppieren">${VGROUPS.map(([k, t]) => `<option value="${k}" ${getVGroup() === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
 function sortBarHTML() {

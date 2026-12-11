@@ -395,7 +395,9 @@ html.desk .dt .vt-gap { flex-basis: 22px; }
 html.desk .col-pick { position: relative; }
 html.desk .col-pick summary { list-style: none; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; }
 html.desk .col-pick summary::-webkit-details-marker { display: none; }
-html.desk .col-pick-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 220px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .15); padding: 6px 0; }
+/* Menü hängt am rechten Rand des Knopfs, damit es nicht aus dem Fenster ragt; liegt der Knopf links, klappt es nach rechts (.flip, app.js) */
+html.desk .col-pick-menu { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; left: auto; min-width: 220px; max-width: calc(100vw - 16px); max-height: calc(100vh - 120px); overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgb(0 0 0 / .15); padding: 6px 0; }
+html.desk .col-pick.flip .col-pick-menu { right: auto; left: 0; }
 html.desk .col-pick-menu label { display: flex; gap: 8px; align-items: center; padding: 5px 12px; cursor: pointer; white-space: nowrap; color: var(--ink); }
 html.desk .col-pick-menu label:hover { background: var(--hover); }
 
