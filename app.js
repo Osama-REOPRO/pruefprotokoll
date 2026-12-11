@@ -1062,7 +1062,7 @@ function renderHeader() {
           <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b><br>Alle Häkchen, Angaben und Mängelbeschreibungen übernehmen und direkt ans Ende.</p>
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
         </section>
-        <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.live !== false && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">${L(`Daten ${unitOf(insp).noun === 'Tor' ? 'des Tors' : 'der ' + esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.`, `${esc(T(unitOf(insp).noun))} data taken over. Only check what has changed.`)}</p>` : '')}
+        <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : ''}
       ${todoListCard()}
       ${takeDoorBox()}
       <div id="dupWarn" class="dup-warn"></div>
