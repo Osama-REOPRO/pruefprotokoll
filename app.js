@@ -855,7 +855,7 @@ function sideSteps() {
       count = stepOff(i) ? 'aus' : items.length ? `${items.filter(it => insp.answers[it.id]?.s).length}/${items.length}` : '';
     }
     return `<button class="side-step ${i === step ? 'cur' : ''} ${st === 'off' ? 'off' : ''}" data-act="goto" data-step="${i}"><span class="dot st-${st}">${labels[st] ?? ''}</span><span class="side-t">${esc(stepTitle(i))}</span><span class="muted small">${count}</span></button>`;
-  }).join('')}</aside>`;
+  }).join('')}${standBox()}</aside>`;
 }
 // Abschnittsname groß direkt über den Prüfpunkten (nicht nur klein in der Kopfzeile)
 function secTitle(i = step) {
@@ -2019,28 +2019,49 @@ function protoLabel(p) {
   return [c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : c === 'arbeit' ? 'attn' : '', `${d} · ${l}`];
 }
 // Nur zwei Stände: ausgefüllt (jeder eingeschaltete Abschnitt voll oder „✓ Geprüft“) oder in Arbeit. Mängel färben „ausgefüllt“ rot, ohne eigenen Text.
-// Angefangen heißt: ein Häkchen, ein geprüfter Abschnitt, oder alle Abschnitte aus und eine Bemerkung bzw. Unterschrift
-// (z. B. Tür nicht zugänglich, nur „Wartung nicht möglich“). Ohne Bemerkung bleibt ein solches Protokoll in Arbeit,
-// damit ein neues Protokoll einer Tür, deren Abschnitte letztes Mal alle aus waren, nicht gleich fertig aussieht.
+// Angefangen heißt: ein Häkchen, ein geprüfter Abschnitt, oder alle Abschnitte aus (z. B. Tür nicht zugänglich).
 // Von Hand gesetzt (i.stand = 'fertig' | 'arbeit') geht vor; ohne i.stand wird gerechnet.
-const allSecsOff = (i) => { const t = TEMPLATES[i.templateId] || TEMPLATE_TORE; return t.sections.length > 0 && t.sections.every(x => secOff(x, i)) && !!((i.remarks || '').trim() || isSigned(i)); };
+const allSecsOff = (i) => { const t = TEMPLATES[i.templateId] || TEMPLATE_TORE; return t.sections.length > 0 && t.sections.every(x => secOff(x, i)); };
+// Wie die Abschnittsleiste links (stepStatus), aber für jedes Protokoll: jeder Schritt aus oder erledigt.
+// Was dort überall ✓/✗/– zeigt, ist ausgefüllt; sonst gäbe es „alles erledigt“ links und „in Arbeit“ in der Liste.
+function panelDone(i) {
+  const t = TEMPLATES[i.templateId] || TEMPLATE_TORE, ck = i.checked || {};
+  const on = (key, auto) => ck[key] === true || (ck[key] !== false && auto);
+  if (!on('head', false)) return false;
+  if (!on('finish', sigOn(i) ? isSigned(i) : !!(i.datum || '').trim())) return false;
+  return t.sections.every(x => {
+    if (secOff(x, i)) return true;
+    const st = x.items.filter(isCheck).map(it => i.answers?.[it.id]?.s);
+    return on(x.id, st.length > 0 && st.every(Boolean));
+  });
+}
 function protoState(i) {
   const done = [defectCount(i) ? 'maengel' : 'fertig', 'ausgefüllt'];
   if (i.stand === 'fertig') return done;
   if (i.stand === 'arbeit') return ['arbeit', 'in Arbeit'];
+  if (panelDone(i)) return done;
   if (!(Object.values(i.answers || {}).some(a => a.s) || Object.entries(i.checked || {}).some(([k, v]) => v === true && k !== 'head' && k !== 'finish') || allSecsOff(i)) || openCount(i)) return ['arbeit', 'in Arbeit'];
   return done;
 }
 const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : c === 'arbeit' ? 'attn' : ''}"${i.stand ? ` title="${'Von Hand gesetzt'}"` : ''}>${esc(l)}${i.stand ? ' ✎' : ''}</span>`; };
 // Stand von Hand setzen: 'fertig', 'arbeit' oder '' (wieder automatisch)
 async function setStand(id, st) {
-  closeJump();
+  const inJump = !!document.querySelector('#sheet.show .stand-box');
   const i = insp?.id === id ? insp : await db.get('inspections', id); if (!i) return;
   if (st) i.stand = st; else delete i.stand;
-  if (insp?.id === id) await saveNow(); else await db.put('inspections', i);
-  snack(st === 'fertig' ? 'Als ausgefüllt markiert.' : st === 'arbeit' ? 'Als in Arbeit markiert.' : 'Stand wird wieder automatisch bestimmt.');
-  if (/^#\/t\//.test(location.hash) && visit) return rerenderVisitKeep();
-  const y = scrollY; await route(); window.scrollTo(0, y);
+  if (insp?.id === id) { await saveNow(); refreshChrome(); if (inJump) { const sc = document.querySelector('#sheet .sheet-inner')?.scrollTop || 0; openJump(); const n = document.querySelector('#sheet .sheet-inner'); if (n) n.scrollTop = sc; } }
+  else await db.put('inspections', i);
+  buzz(15);
+}
+// Unten in der Abschnittsleiste: Stand des ganzen Protokolls. Ein Tipp auf den Stand, der sich ohnehin ergibt,
+// nimmt das Eigene zurück (wie „✓ Geprüft“ bei den Abschnitten).
+function standBox(i = insp) {
+  if (!i || i.vorlage) return '';
+  const cur = protoState(i)[0] === 'arbeit' ? 'arbeit' : 'fertig';
+  const auto = (({ stand, ...rest }) => protoState(rest)[0] === 'arbeit' ? 'arbeit' : 'fertig')(i);
+  const b = (st, label) => `<button type="button" class="stand-b ${st} ${cur === st ? 'on' : ''}" data-act="setStand" data-id="${i.id}" data-st="${st === auto ? '' : st}" aria-pressed="${cur === st}">${label}</button>`;
+  return `<div class="stand-box"><span class="stand-l">${'Stand'}</span><div class="stand-seg">${b('fertig', '✓ ausgefüllt')}${b('arbeit', 'in Arbeit')}</div>
+    <span class="muted small">${i.stand ? 'von Hand gesetzt' : 'automatisch'}</span></div>`;
 }
 // Stand einer Zeile im Termin: abgehakt = fertig (rot, wenn das Protokoll Mängel hat), sonst nach dem Protokoll
 function rowState(r) {
@@ -2681,15 +2702,6 @@ async function mgGo() {
 }
 
 // ⋯-Menü: Aktionen direkt dort, wo Termin, Kunde, Objekt oder Tür/Tor angezeigt wird
-// Menüzeilen „Stand“ eines Protokolls: die beiden anderen Stände und, wenn von Hand gesetzt, zurück auf automatisch
-const standRows = (i) => {
-  const b = (st, label) => `<button class="big-btn" data-act="setStand" data-id="${i.id}" data-st="${st}">${label}</button>`;
-  const cur = protoState(i)[0] === 'arbeit' ? 'arbeit' : 'fertig';
-  return [
-    cur === 'arbeit' ? b('fertig', '☑ Als ausgefüllt markieren') : b('arbeit', '☐ Als in Arbeit markieren'),
-    ...(i.stand ? [b('', '↺ Stand wieder automatisch')] : []),
-  ];
-};
 async function openMenu(forWhat, id) {
   const del = (kind, kid, label) => `<button class="big-btn danger-row" data-act="askDel" data-kind="${kind}" data-id="${kid}">🗑 ${esc(label)}</button>`;
   const go = (href, label) => `<a class="big-btn lk" href="${href}" data-act="menuGo" data-href="${href}">${label}</a>`;
@@ -2760,7 +2772,6 @@ async function openMenu(forWhat, id) {
       ...(gate && !(DESK && insp?.id === i.id) ? [go(`#/d/${gate.id}`, `🚪 ${L(`${zuDer(u.noun)} (Daten und alle Protokolle)`, `To ${lc(u.noun)} (data and all reports)`)}`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
       ...(gate ? [btn('duplicate', i.id, `⧉ ${u.noun} duplizieren`)] : []),
-      ...(i.vorlage ? [] : standRows(i)),
       go(`#/druck/${i.id}`, '🖨 Drucken / PDF'),
       del('inspection', i.id, 'Protokoll löschen'),
       ...(gate ? [del('gate', gate.id, `${u.noun} löschen (aus dem Register)`)] : []),
@@ -6315,6 +6326,7 @@ function openJump() {
       return `<button class="list-row ${i === step ? 'cur' : ''} ${s === 'off' ? 'off' : ''}" data-act="goto" data-step="${i}">
         <span><span class="dot st-${s}">${labels[s] ?? ''}</span>${esc(stepTitle(i))}</span><span class="muted small">${count}</span></button>`;
     }).join('')}
+    ${standBox()}
   </div>`;
   sheet.classList.add('show');
 }
