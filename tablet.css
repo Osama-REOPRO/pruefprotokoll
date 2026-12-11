@@ -54,4 +54,5 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html:not(.desk) .side-step .dot { flex: none; }
   html:not(.desk) .side-step.cur { background: color-mix(in srgb, var(--brand) 14%, var(--card)); color: var(--brand); font-weight: 700; }
   html:not(.desk) .side-step.cur .muted { color: var(--brand); }
+  html:not(.desk) #app > .side-steps > .stand-box { margin-top: auto; }
 }

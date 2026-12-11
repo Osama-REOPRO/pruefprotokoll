@@ -1052,3 +1052,13 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .vt-card:is(.st-fertig, .st-maengel) .gate-txt:has(> .vt-when) { flex-wrap: wrap; row-gap: 0; }
 .vt-card:is(.st-fertig, .st-maengel) .gate-txt > .vt-when { flex: 0 0 100%; margin: 0; line-height: 1.2; }
 .vt-fold-n { color: var(--attn); }
+
+/* Stand des ganzen Protokolls, unten in der Abschnittsleiste (Tablet, PC) bzw. in der Abschnittswahl (Handy) */
+.stand-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; padding: 12px 10px 4px; border-top: 1px solid var(--line); }
+.stand-l { font-weight: 700; font-size: .85em; color: var(--muted); }
+.stand-seg { display: flex; flex: 1 1 auto; border: 1.5px solid var(--brand); border-radius: 99px; overflow: hidden; }
+.stand-b { flex: 1; min-height: 40px; padding: 6px 10px; border: 0; background: var(--card); color: var(--brand); font: inherit; font-size: .9em; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.stand-b + .stand-b { border-left: 1.5px solid var(--brand); }
+.stand-b.on.fertig { background: var(--na-bg); color: var(--ink); }
+.stand-b.on.arbeit { background: var(--amber-bg); color: var(--amber); }
+.stand-box .muted { flex-basis: 100%; }

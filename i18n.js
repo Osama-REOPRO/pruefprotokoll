@@ -440,9 +440,8 @@ export const EN = {
   'Grund (freiwillig)': 'Reason (optional)', 'z. B. Bestandsschutz': 'e.g. grandfathered', 'Bestandsschutz': 'Grandfathered', 'kein Prüfobjekt': 'not an inspection item',
   'außer Betrieb': 'out of service', 'stillgelegt': 'decommissioned', 'Nein': 'No', 'Ja': 'Yes',
   // Stand eines Protokolls von Hand
-  'Als ausgefüllt markieren': 'Mark as filled', 'Als in Arbeit markieren': 'Mark as in progress', 'Stand wieder automatisch': 'Status automatic again',
-  'Als ausgefüllt markiert.': 'Marked as filled.', 'Als in Arbeit markiert.': 'Marked as in progress.', 'Stand wird wieder automatisch bestimmt.': 'Status is worked out automatically again.',
   'Von Hand gesetzt': 'Set by hand',
+  'Stand': 'Status', 'von Hand gesetzt': 'set by hand', 'automatisch': 'automatic',
 };
 
 const RULES = [
