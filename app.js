@@ -2018,12 +2018,10 @@ function protoLabel(p) {
   const d = p.datum || 'ohne Datum', [c, l] = protoState(p);
   return [c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : c === 'arbeit' ? 'attn' : '', `${d} · ${l}`];
 }
-// Nur zwei Stände: ausgefüllt (jeder eingeschaltete Abschnitt voll oder „✓ Geprüft“) oder in Arbeit. Mängel färben „ausgefüllt“ rot, ohne eigenen Text.
-// Angefangen heißt: ein Häkchen, ein geprüfter Abschnitt, oder alle Abschnitte aus (z. B. Tür nicht zugänglich).
-// Von Hand gesetzt (i.stand = 'fertig' | 'arbeit') geht vor; ohne i.stand wird gerechnet.
-const allSecsOff = (i) => { const t = TEMPLATES[i.templateId] || TEMPLATE_TORE; return t.sections.length > 0 && t.sections.every(x => secOff(x, i)); };
-// Wie die Abschnittsleiste links (stepStatus), aber für jedes Protokoll: jeder Schritt aus oder erledigt.
-// Was dort überall ✓/✗/– zeigt, ist ausgefüllt; sonst gäbe es „alles erledigt“ links und „in Arbeit“ in der Liste.
+// Nur zwei Stände: ausgefüllt oder in Arbeit. Mängel färben „ausgefüllt“ rot, ohne eigenen Text.
+// Ausgefüllt genau dann, wenn die Abschnittsleiste links jeden Schritt (Stammdaten, Abschnitte, Bemerkungen) als
+// erledigt (✓/✗) oder aus (–) zeigt. Von Hand gesetzt (i.stand = 'fertig' | 'arbeit') geht vor.
+// Wie die Abschnittsleiste (stepStatus/isOn), aber für jedes Protokoll, nicht nur das offene.
 function panelDone(i) {
   const t = TEMPLATES[i.templateId] || TEMPLATE_TORE, ck = i.checked || {};
   const on = (key, auto) => ck[key] === true || (ck[key] !== false && auto);
@@ -2039,9 +2037,7 @@ function protoState(i) {
   const done = [defectCount(i) ? 'maengel' : 'fertig', 'ausgefüllt'];
   if (i.stand === 'fertig') return done;
   if (i.stand === 'arbeit') return ['arbeit', 'in Arbeit'];
-  if (panelDone(i)) return done;
-  if (!(Object.values(i.answers || {}).some(a => a.s) || Object.entries(i.checked || {}).some(([k, v]) => v === true && k !== 'head' && k !== 'finish') || allSecsOff(i)) || openCount(i)) return ['arbeit', 'in Arbeit'];
-  return done;
+  return panelDone(i) ? done : ['arbeit', 'in Arbeit'];
 }
 const protoPill = (i) => { const [c, l] = protoState(i); return `<span class="pill ${c === 'maengel' ? 'red' : c === 'fertig' ? 'green' : c === 'arbeit' ? 'attn' : ''}"${i.stand ? ` title="${'Von Hand gesetzt'}"` : ''}>${esc(l)}${i.stand ? ' ✎' : ''}</span>`; };
 // Stand von Hand setzen: 'fertig', 'arbeit' oder '' (wieder automatisch)
