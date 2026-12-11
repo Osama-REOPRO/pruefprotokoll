@@ -25,7 +25,7 @@
     --error: #c81e1e;
 
     /* Protocol answers (AGREED, option C): dark desaturated solid fill, white text */
-    --ok-tint: #4f7a5f;  --ok-tint-ink: #fff;  --ok-tint-line: #4f7a5f;
+    --ok-tint: #4f7a5f;  --ok-tint-ink: #fff;  --ok-tint-line: #4f7a5f; --ok-tint-bg: #e3eae5;
     --bad-tint: #9b5656; --bad-tint-ink: #fff; --bad-tint-line: #9b5656;
     --na-tint: #6b7280;  --na-tint-ink: #fff;  --na-tint-line: #6b7280;
     /* Neutral info box (replaces the yellow hints) */
@@ -40,7 +40,7 @@
     --tap: #3b82f6; --tap-ink: #fff;
     --quiet: #5f6875; --quiet-bg: #1b222d;
     --error: #f87171;
-    --ok-tint: #456b54;  --ok-tint-ink: #fff; --ok-tint-line: #456b54;
+    --ok-tint: #456b54;  --ok-tint-ink: #fff; --ok-tint-line: #456b54; --ok-tint-bg: #1c2a22;
     --bad-tint: #864a4a; --bad-tint-ink: #fff; --bad-tint-line: #864a4a;
     --na-tint: #556070;  --na-tint-ink: #fff; --na-tint-line: #556070;
     --info-bg: #1b222d; --info-line: #2f3a4a;
@@ -104,6 +104,7 @@
   .trow.slim .cb { width: 32px; height: 32px; border-color: var(--ok-tint); background: var(--ok-tint); color: #fff; }
   .pill { font-size: .75em; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--quiet-bg); color: var(--muted); white-space: nowrap; }
   .pill.attn { background: var(--attn-bg); color: var(--attn); }
+  .pill.ok { background: var(--ok-tint-bg); color: var(--ok-tint); }
 
   /* ===== Protocol check items ===== */
   .row { background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
@@ -294,8 +295,8 @@
       <p><button class="btn danger">🗑 Löschen</button> <button class="btn" disabled>Nicht möglich</button></p>
     </div>
     <div class="panel"><h4>Pills</h4>
-      <p><span class="pill attn">in Arbeit</span> <span class="pill">ausgefüllt</span> <span class="pill">auf Papier unterschrieben</span></p>
-      <p class="muted" style="font-size:.9em">A protocol "in Arbeit" needs finishing, so it's orange. Everything else is a quiet grey pill.</p>
+      <p><span class="pill attn">in Arbeit</span> <span class="pill ok">ausgefüllt</span> <span class="pill ok">erledigt</span> <span class="pill ok">unterschrieben</span> <span class="pill">auf Papier unterschrieben</span></p>
+      <p class="muted" style="font-size:.9em">A protocol "in Arbeit" needs finishing, so it's orange. A finished one ("ausgefüllt", also "erledigt" and "unterschrieben") is a light green pill (<code>--ok-bg</code> / <code>--ok</code>), as Osama asked on 11.12.2026. Everything else is a quiet grey pill.</p>
     </div>
   </div>
 
