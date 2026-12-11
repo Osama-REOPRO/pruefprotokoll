@@ -642,9 +642,13 @@ button.guide-link { border: 0; background: none; cursor: pointer; font: inherit;
 .pv-lbl.nowp { background: #fff; color: var(--quiet); border-color: var(--quiet); border-width: 1.5px; box-shadow: none; font-weight: 600; }
 .pv-lines line.nowp { stroke: var(--quiet); stroke-dasharray: 3 2; }
 .pv-lines line.hl.st-offen { stroke-width: 2; }
-.pv-lbl.sel { outline: 3px solid #fff; outline-offset: 2px; transform-origin: center; }
-.pv-pin.sel { outline: 2px solid #fff; outline-offset: 2px; width: 10px; height: 10px; }
-.pv-lines line.sel { stroke-width: 2.5; }
+/* Gewählte Tür: blauer Ring um Punkt und Nummer, etwas größer, oben drauf; die übrigen treten zurück */
+.pv-pins .pv-lbl.sel { height: 28px; font-size: 14px; padding: 0 9px; z-index: 3; box-shadow: 0 0 0 3px var(--brand), 0 0 0 5px #fff, 0 3px 12px rgba(0,0,0,.55); }
+.pv-pins .pv-pin.sel { width: 12px; height: 12px; z-index: 3; box-shadow: 0 0 0 1px rgba(0,0,0,.55); }
+.pv-pin.sel::after { content: ''; position: absolute; inset: -9px; border: 3px solid var(--brand); border-radius: 50%; box-shadow: 0 0 0 2px #fff, inset 0 0 0 2px #fff; pointer-events: none; }
+.pv-pin.sel.k-tor::after { border-radius: 6px; }
+.pv-lines line.sel { stroke: var(--brand); stroke-width: 3; }
+.pv-pins.has-sel .pv-pin:not(.sel), .pv-pins.has-sel .pv-lbl:not(.sel), .pv-pins.has-sel .pv-lines line:not(.sel) { opacity: .45; }
 .pv-pin.drag { width: 12px; height: 12px; box-shadow: 0 6px 14px rgba(0,0,0,.5); }
 .pv-lbl.drag { box-shadow: 0 6px 14px rgba(0,0,0,.5); cursor: grabbing; z-index: 2; }
 .pv.fine .pv-lbl { cursor: grab; }
