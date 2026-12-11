@@ -205,6 +205,13 @@ canvas.sig { width: 100%; height: 170px; background: #fff; border: 2px dashed va
 .vl-btns .big-btn { flex: 1 1 140px; width: auto; }
 .vl-foot .big-btn { margin-bottom: 0; }
 .vl-n { display: block; }
+/* Leiste „Vorlage“ unter den Türdaten (Handy/Tablet; PC: desk.css) */
+.vl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 0; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.vl-bar-l { font-weight: 600; width: 100%; }
+.vl-bar select.field { flex: 1 1 160px; width: auto; }
+html:not(.desk) .vl-bar .tb-btn { min-height: 42px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--brand); font: inherit; font-weight: 600; display: inline-flex; align-items: center; text-decoration: none; }
+html:not(.desk) .vl-bar .tb-btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+html:not(.desk) .vl-bar .tb-btn:disabled { opacity: .45; }
 /* Vorlage bearbeiten: keine Fotos (gehören nicht in eine Vorlage) */
 html.vl .photo-btn, html.vl label:has(> input[data-photo-for]) { display: none; }
 
