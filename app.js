@@ -2820,6 +2820,12 @@ const getVColsHidden = () => { const h = settings.get('visitColsHidden', null); 
 let vColPickOpen = false;
 document.addEventListener('click', (e) => { const d = document.querySelector('details.col-pick[open]'); if (d && !d.contains(e.target)) { d.open = false; vColPickOpen = false; } }, true);
 document.addEventListener('toggle', (e) => { if (e.target.matches?.('details.col-pick') && !e.target.open) vColPickOpen = false; }, true);
+// Spalten-Menü nie über den Fensterrand hinaus: ragt es rechts hinaus, rechtsbündig am Knopf öffnen
+document.addEventListener('toggle', (e) => {
+  const d = e.target; if (!d.matches?.('details.col-pick') || !d.open) return;
+  const m = d.querySelector('.col-pick-menu'); if (!m) return;
+  m.classList.remove('to-left'); if (m.getBoundingClientRect().right > document.documentElement.clientWidth - 8) m.classList.add('to-left');
+}, true);
 const vColPick = (showAll) => { const h = getVColsHidden(); return `<details class="col-pick" ${vColPickOpen ? 'open' : ''}><summary class="field sm" title="Spalten ein- und ausblenden">☷ Spalten</summary><div class="col-pick-menu">${VCOLS.filter(([k]) => k !== 'pair' || showAll).map(([k, t]) => `<label><input type="checkbox" data-vcol="${k}" ${h.includes(k) ? '' : 'checked'}> ${VCOL_NAMES[k] || t}</label>`).join('')}</div></details>`; };
 const vGroupSel = (cls = 'field sm') => `<select class="${cls}" data-vgroup title="Gruppieren">${VGROUPS.map(([k, t]) => `<option value="${k}" ${getVGroup() === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
 function sortBarHTML() {
@@ -2841,10 +2847,15 @@ const todoLine = (t) => `<div class="vt-sub"><button class="vt-txt ${t.done ? 'd
 const pinLine = (gid, t) => `<div class="vt-sub pin"><span class="vt-txt">📌 ${t.label ? `<b>${esc(t.label)}</b>: ` : ''}${esc(t.text)}</span>${cbBtn(false, 'pinTick', `data-gid="${gid}" data-id="${t.id}"`, 'Zu prüfen erledigt')}<span class="vt-gap"></span></div>`;
 // Tür mit mehreren Aufgaben: Häkchen „Tür fertig“ mit Zähler der abgehakten Aufgaben darunter.
 // Gestrichelt grau, solange Aufgaben offen sind; orange, wenn alle abgehakt sind und nur die Tür noch fehlt.
-const doorCb = (r, u, vid) => {
-  const d = r.todos.filter(t => t.done).length, n = r.todos.length;
+// fold = true (PC-Tabelle): der Zähler ist zugleich der Knopf zum Auf- und Zuklappen der Aufgaben, denn er steht in der
+// rechts festen ✓-Spalte und wird nie abgeschnitten (anders als ein Knopf hinter einem langen Standort).
+const doorCb = (r, u, vid, fold = false) => {
+  const d = r.todos.filter(t => t.done).length, n = r.todos.length, o = fold && tasksOpen(r);
   const st = r.doorDone ? '' : d === n ? 'ready' : 'wait';
-  return `<span class="vt-gcb ${st}">${cbBtn(r.doorDone, 'doorTick', `data-id="${r.id}" data-vid="${vid}"`, L(`${u.standort || u.noun} fertig`, `${u.standort || T(u.noun)} done`), r.doorDoneAt)}<small title="${L(`${d} von ${n} Aufgaben abgehakt`, `${d} of ${n} tasks ticked`)}">${d}/${n}</small></span>`;
+  const tip = L(`${d} von ${n} Aufgaben abgehakt`, `${d} of ${n} tasks ticked`);
+  const count = fold ? `<button class="vt-cnt ${d < n && !o ? 'has-open' : ''}" data-act="vtFold" data-id="${r.id}" aria-expanded="${o}" title="${tip}. ${o ? L('Aufgaben zuklappen', 'Hide tasks') : L('Aufgaben zeigen', 'Show tasks')}">${o ? '▾' : '▸'} ${d}/${n}</button>`
+    : `<small title="${tip}">${d}/${n}</small>`;
+  return `<span class="vt-gcb ${st}">${cbBtn(r.doorDone, 'doorTick', `data-id="${r.id}" data-vid="${vid}"`, L(`${u.standort || u.noun} fertig`, `${u.standort || T(u.noun)} done`), r.doorDoneAt)}${count}</span>`;
 };
 // Aufgaben einer Gruppe: Wartung zuerst (mit Stand des Protokolls, öffnet es), dann die übrigen
 const wartLine = (r) => { const w = r.wartung, [pc, pl] = protoLabel(r.proto); return `<div class="vt-sub"><a class="vt-txt ${w.done ? 'done' : ''}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}"><b>${TYPEN.wartung}</b> · <span class="pill ${pc}">${esc(pl)}</span>${whenTag(w.done, w.doneAt)}</a>${cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`${TYPEN.wartung} erledigt`, `${T(TYPEN.wartung)} done`), w.doneAt)}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${w.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`; };
@@ -6889,6 +6900,7 @@ async function renderVisitDesk() {
   const dups = dupSet(V.R.doors), q = visitQuery.trim(), C = await groupCtx();
   const sorted = (list) => { const r = sortItems(q ? list.filter(i => matchScore(i, q) > 0) : list, v); return q ? r.sort((a, b) => matchScore(b[0], q) - matchScore(a[0], q)) : r; };
   const tr = (r, n) => {
+    const hasWcb = cols.some(([k]) => k === 'wartung'); // ✓-Spalte sichtbar: dort klappt der Zähler die Aufgaben auf
     const [cls] = rowState(r), [pc, pl] = protoLabel(r.proto), w = r.wartung;
     const u = unitOf(r), h = r.header || {}, g = h.tor || h.grund || {};
     const m = r.proto ? defectCount(r.proto) : 0;
@@ -6897,14 +6909,14 @@ async function renderVisitDesk() {
     const td = {
       nr0: () => `<td class="num muted">${n}</td>`,
       kind: () => `<td><span class="kind-tag ${TEMPLATES[r.templateId]?.kind}">${esc(u.noun)}</span></td>`,
-      standort: () => `<td><b>${esc(u.standort || '–')}</b>${G ? ` ${foldBtn(r)}` : ''}${G ? whenTag(r.doorDone, r.doorDoneAt) : r.todos.length === 1 ? whenTag(r.todos[0].done, r.todos[0].doneAt) : ''}${dups.has(r.id) ? ' ' + dupPill : ''}${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}</td>`,
+      standort: () => `<td><b>${esc(u.standort || '–')}</b>${G && !hasWcb ? ` ${foldBtn(r)}` : ''}${G ? whenTag(r.doorDone, r.doorDoneAt) : r.todos.length === 1 ? whenTag(r.todos[0].done, r.todos[0].doneAt) : ''}${dups.has(r.id) ? ' ' + dupPill : ''}${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}</td>`,
       nr: () => `<td>${esc(u.nr || '')}</td>`,
       typ: () => `<td>${esc(u.typ || '')}</td>`,
       hersteller: () => `<td>${esc(g.hersteller || '')}</td>`,
       bj: () => `<td class="num">${esc(g.bj || '')}</td>`,
       pair: () => `<td class="muted">${esc(pairLabel(pairById(v, r.pairId) || {}))}</td>`,
       status: () => `<td>${w && !(G && tasksOpen(r)) ? `<span class="pill ${pc}">${esc(pl)}</span>` : G ? '' : '<span class="muted">–</span>'}</td>`,
-      wartung: () => `<td class="wcb">${G ? doorCb(r, u, v.id) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`), w.doneAt) : ''}</td>`,
+      wartung: () => `<td class="wcb">${G ? doorCb(r, u, v.id, true) : w ? cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`Wartung ${u.standort || u.noun} erledigt`, `Maintenance ${u.standort || lc(u.noun)} done`), w.doneAt) : ''}</td>`,
       maengel: () => `<td class="num">${m ? `${m}` : ''}</td>`,
       weitere: () => `<td class="vt-subs">${subs}</td>`,
     };
