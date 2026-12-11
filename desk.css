@@ -501,3 +501,8 @@ html.desk .dt tr.vsub .vt-fold { font-size: 12px; }
 html.desk .dk-panel .vl-empty { margin: 0; padding: 10px 14px 0; }
 html.desk .dk-panel .vl-foot { padding: 10px 14px 12px; }
 html.desk .vl-n { display: inline; margin-left: 10px; }
+html.desk .col-pick-menu.to-left { left: auto; right: 0; }
+/* Termin: Zähler neben dem Häkchen der Tür klappt ihre Aufgaben auf und zu */
+html.desk .vt-cnt { border: 0; background: none; padding: 2px 4px; border-radius: 6px; font: inherit; font-size: 12px; font-weight: 700; color: var(--brand); cursor: pointer; white-space: nowrap; }
+html.desk .vt-cnt:hover { background: var(--hover); }
+html.desk .vt-cnt.has-open { color: var(--attn); }
