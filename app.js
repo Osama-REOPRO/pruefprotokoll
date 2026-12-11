@@ -236,7 +236,7 @@ function saveNow() {
   // Neue Tür aus diesem Protokoll: nur die Felder an die Tür geben, die das Protokoll seit dem letzten Mal geändert hat
   let sent = null;
   if (insp.freshGate && insp.gateId) { sent = insp.freshSent || null; insp.freshSent = doorData(insp); }
-  const p = db.put('inspections', insp);
+  const p = db.put(vlStore(insp), insp);
   p.then(() => showSaved());
   if (sent !== null || (insp.freshGate && insp.gateId)) { const i = insp; p.then(() => syncFreshGate(i, sent)); }
   return p;
@@ -413,7 +413,7 @@ async function routeInner() {
   const h = location.hash.replace(/^#\/?/, '');
   const parts = h.split('/');
   if (parts[0] !== 'plan') planClose();
-  if (parts[0] !== 'p') viewMode = false;
+  if (parts[0] !== 'p') { viewMode = false; document.documentElement.classList.remove('vl'); }
   if (parts[0] === 'plan' && parts[1]) {
     if (insp) await leaveInsp();
     insp = null; tpl = null; visit = null; curDoor = null; doorScope = null;
@@ -434,7 +434,6 @@ async function routeInner() {
     releaseAwake();
     if (parts[0] === 'druck') {
       const r = await db.get('inspections', parts[1]);
-      rememberProto(r);
       return renderPrint([parts[1]], `#/p/${parts[1]}/${(TEMPLATES[r?.templateId]?.sections.length ?? 0) + 1}`);
     }
     // Termin drucken: je Wartung das neueste Protokoll ihrer Tür (so wie es in der Liste steht).
@@ -443,6 +442,13 @@ async function routeInner() {
     const rows = (await visitRows(v)).doors.filter(r => !parts[2] || r.pairId === parts[2]);
     const ids = rows.filter(r => r.wartung && r.proto && !noWp(r.gate)).map(r => r.proto.id);
     return renderPrint(ids, `#/t/${v.id}`, { nowp: await noWpOfVisit(v, rows, parts[2]) });
+  }
+  if (parts[0] === 'vorlagen') {
+    if (insp) await leaveInsp();
+    insp = null; tpl = null; visit = null;
+    releaseAwake();
+    settings.set('last', null);
+    return renderPresets();
   }
   if (parts[0] === 'handbuch') {
     if (insp) await saveNow();
@@ -493,7 +499,7 @@ async function routeInner() {
     { const m = (protoFrom || '').match(/^#\/t\/([^/]+)/) || (protoFrom || '').match(/^#\/plan\/.*\/t\/([^/]+)/); if (m) setCtx(parts[1], m[1]); }
     if (!insp || insp.id !== parts[1]) {
       if (insp) await leaveInsp();
-      insp = await db.get('inspections', parts[1]);
+      insp = await db.get('inspections', parts[1]) || await db.get('vorlagen', parts[1]);
       if (!insp) { location.hash = '#/'; return; }
       tpl = TEMPLATES[insp.templateId];
       // Neueste Protokolle folgen der Tür; „letztes Mal“ ist das jüngste Protokoll vor diesem Datum
@@ -501,8 +507,7 @@ async function routeInner() {
       await loadTodos();
       await loadCtxNotes();
       loadLearn();
-      await loadLikeSrc(insp);
-      rememberProto(insp);
+      await loadPresets();
       // Anzahl der Flügel steht jetzt unter Grunddaten Tür (früher bei Tür)
       if (insp.header?.tuer?.fluegel && !insp.header.grund?.fluegel) { (insp.header.grund ||= {}).fluegel = insp.header.tuer.fluegel; delete insp.header.tuer.fluegel; }
       // Name des Kunden-Unterzeichners vom letzten Tor dieses Termins vorschlagen
@@ -513,6 +518,8 @@ async function routeInner() {
     }
     doorNow = insp.gateId && insp.live === false ? await db.get('gates', insp.gateId) : null;
     // Ansicht (nur lesen) nur auf Wunsch; sonst öffnet jedes Protokoll zum Bearbeiten
+    document.documentElement.classList.toggle('vl', !!insp.vorlage);
+    if (parts[2] === 'v' && insp.vorlage) { history.replaceState(null, '', `#/p/${insp.id}/1`); lastHash = location.hash; parts[2] = '1'; }
     if (parts[2] === 'v') {
       viewBack = protoFrom || '';
       if (!viewBack) viewBack = ctxVid() ? `#/t/${ctxVid()}` : insp.gateId ? `#/d/${insp.gateId}` : '#/';
@@ -706,6 +713,7 @@ async function renderHome() {
       }).join('') || '<p class="muted">Nichts gefunden.</p>'}</section>` : ''}
       ${sr ? '' : `<button class="big-btn primary" data-act="newVisit">＋ Neuer Termin</button>
       <div class="nav3"><a class="big-btn as-a" href="#/k">👤 Kunden</a><a class="big-btn as-a" href="#/o">🏢 Objekte</a><a class="big-btn as-a" href="#/tueren">🚪 Türen</a></div>
+      <a class="big-btn as-a" href="#/vorlagen">📋 Vorlagen</a>
       <label class="big-btn recv-btn">⇅ Termin empfangen (Datei öffnen)<input type="file" accept=".json,application/json" data-import hidden></label>
       ${open.length ? `<section class="card"><h2>Termine</h2>${open.map(visitRow).join('')}</section>` : ''}
       ${done.length ? `<section class="card"><h2>Erledigt</h2>${done.slice(0, 30).map(visitRow).join('')}</section>` : ''}
@@ -825,14 +833,14 @@ async function newInspection(prefill = {}, { open = true, step: startStep = 0 } 
     lastStep: startStep, own: {}, ownInit: true,
   };
   await db.put('inspections', rec);
-  if (open) { insp = rec; tpl = tplNew; await loadCtxNotes(); await loadLikeSrc(rec); location.hash = `#/p/${rec.id}/${startStep}`; }
+  if (open) { insp = rec; tpl = tplNew; await loadCtxNotes(); await loadPresets(); location.hash = `#/p/${rec.id}/${startStep}`; }
   return rec;
 }
 
 // ---------- Kopfzeile + Fortschritt für alle Schritte ----------
 function stepTitle(i) {
-  if (i === 0) return 'Stammdaten';
-  if (i === stepCount() - 1) return 'Bemerkungen & Unterschrift';
+  if (i === 0) return insp?.vorlage ? 'Vorlage' : 'Stammdaten';
+  if (i === stepCount() - 1) return insp?.vorlage ? 'Bemerkungen' : 'Bemerkungen & Unterschrift';
   return tpl.sections[i - 1].title;
 }
 // Großer Bildschirm: Abschnitte dauerhaft links (auf dem Handy per CSS ausgeblendet)
@@ -864,13 +872,13 @@ function topBar() {
     <header class="bar">
       <button class="icon-btn" data-act="home" aria-label="Zurück" title="Zurück">‹</button>
       <button class="bar-title as-btn" data-act="jump">
-        <span class="small muted">${esc(inspTitle(insp))}</span>
-        <span class="t"><span class="t-main">${unitHead(unitOf(insp))}</span> <span class="caret">▾</span></span>
+        <span class="small muted">${insp.vorlage ? esc(L(`Vorlage · ${kindNoun(insp.templateId)}`, `Preset · ${T(kindNoun(insp.templateId))}`)) : esc(inspTitle(insp))}</span>
+        <span class="t"><span class="t-main">${insp.vorlage ? `<b class="${insp.name ? 'notr' : ''}">${esc(insp.name || 'Vorlage ohne Namen')}</b>` : unitHead(unitOf(insp))}</span> <span class="caret">▾</span></span>
       </button>
       <span id="saved" class="saved ok">✓ gespeichert</span>
-      ${DESK ? `${doorBtnTop('tb-btn', true)}<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
+      ${DESK && !insp.vorlage ? `${doorBtnTop('tb-btn', true)}<button class="icon-btn" data-act="print" aria-label="Protokoll ansehen / drucken / PDF" title="Protokoll ansehen / drucken / PDF">🖨</button>
       <button class="icon-btn danger" data-act="askDel" data-kind="inspection" data-id="${insp.id}" aria-label="Dieses Protokoll löschen" title="Dieses Protokoll löschen">🗑</button>` : ''}
-      <button class="icon-btn" data-act="menu" data-for="insp" data-id="${insp.id}" aria-label="Mehr">⋯</button>
+      <button class="icon-btn" data-act="menu" data-for="${insp.vorlage ? 'vl' : 'insp'}" data-id="${insp.id}" aria-label="Mehr">⋯</button>
       ${xBtn()}
     </header>
     <div class="segs" data-act="jump">${segs}</div>${DESK ? '' : sideSteps()}`;
@@ -982,8 +990,8 @@ function renderStep() {
     if (deskShown === insp.id && document.querySelector('main.dk-all')) return scrollToSec(step);
     return renderAllDesk(step);
   }
-  if (step === 0) return renderHeader();
-  if (step === stepCount() - 1) return renderFinish();
+  if (step === 0) return insp.vorlage ? renderPresetHead() : renderHeader();
+  if (step === stepCount() - 1) return insp.vorlage ? renderPresetFinish() : renderFinish();
   return renderSection(tpl.sections[step - 1]);
 }
 
@@ -1054,7 +1062,7 @@ function renderHeader() {
           <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button>
         </section>
         <p class="hint">Oder Daten unten prüfen und dann Abschnitt für Abschnitt bestätigen.</p>` : (insp.gateId && !insp.freshGate && insp.live !== false && Object.values(insp.gateBase || {}).some(o => Object.values(o || {}).some(x => !blank(x))) ? `<p class="hint">${L(`Daten ${unitOf(insp).noun === 'Tor' ? 'des Tors' : 'der ' + esc(unitOf(insp).noun)} übernommen. Nur prüfen, was sich geändert hat.`, `${esc(T(unitOf(insp).noun))} data taken over. Only check what has changed.`)}</p>` : '')}
-      ${likeLastCard()}
+      ${insp.vorlage ? '' : presetCard()}
       ${todoListCard()}
       ${takeDoorBox()}
       <div id="dupWarn" class="dup-warn"></div>
@@ -1269,7 +1277,7 @@ function renderSection(sec) {
   const t = unitOf(insp);
   const first = step === 1;
   const nothingYet = !Object.values(insp.answers).some(a => a.s);
-  const summary = first && !DESK ? `
+  const summary = first && !DESK && !insp.vorlage ? `
     <button class="gate-sum" data-act="goto" data-step="0">
       <span><b>${esc(t.standort || `${t.noun} ohne Standort`)}</b><br><span class="muted small">${esc(t.noun)}${unitSub(t) ? ' · ' + esc(unitSub(t)) : ' · Daten eintragen'}</span></span>
       <span class="small link-ish">Daten ›</span>
@@ -1277,7 +1285,7 @@ function renderSection(sec) {
     ${insp.prev && nothingYet ? `<section class="card copy-last">
       <p><b>Nichts geändert seit ${esc(insp.prevDatum || 'letztem Mal')}?</b></p>
       <button class="big-btn primary" data-act="copyAll">↺ Alles wie letztes Mal</button></section>` : ''}
-    ${likeLastCard()}` : '';
+    ${presetCard()}` : '';
   if (paint(`${topBar()}
     <main class="step">
       ${summary}
@@ -1555,7 +1563,7 @@ async function syncMaster(i) {
 async function leaveInsp() {
   if (!insp) return;
   await saveNow();
-  rememberProto(insp);
+  if (insp.vorlage) return;
   if (ctxVid() && insp.sig?.ag?.name) { const v = await db.get('visits', ctxVid()); if (v && v.agName !== insp.sig.ag.name) { v.agName = insp.sig.ag.name; await db.put('visits', v); } }
   await syncMaster(insp);
 }
@@ -1567,7 +1575,7 @@ function rememberTech() {
 }
 // Letzte Seite „Fertig“: zurück, woher man kam
 async function protoDone() {
-  const back = protoFrom || (insp?.gateId ? `#/d/${insp.gateId}` : '#/');
+  const back = protoFrom || (insp?.vorlage ? '#/vorlagen' : insp?.gateId ? `#/d/${insp.gateId}` : '#/');
   location.hash = back;
 }
 
@@ -1669,54 +1677,224 @@ async function fromGate(gateId) {
   await newInspection(await prefillFromGate(gateId));
 }
 
-// „Wie zuletzt“: das zuletzt angelegte oder angesehene Protokoll (mit Häkchen) wird gemerkt, egal an welcher Tür.
-// Ein neues, noch leeres Protokoll derselben Art (Tür → Tür, Tor → Tor) bietet an, dessen Häkchen zu übernehmen.
-// Übernommen werden nur o.B./B./n.v. und Auswahl-Kästchen, nie Türdaten, Notizen, Freitext oder Fotos.
+// ---------- Vorlagen ----------
+// Eine Vorlage ist ein Protokoll ohne Tür mit Namen (Store „vorlagen“): o.B./B./n.v., Auswahl, Notizen an den Punkten,
+// eingeschaltete Abschnitte und Bemerkungen. Nie Türdaten, Fotos, Unterschriften oder Datum.
+// Tür- und Torvorlagen sind getrennt (templateId). „Vorlage anwenden“ überschreibt das Protokoll, mit Rückgängig.
+// Bearbeitet wird eine Vorlage wie ein Protokoll (#/p/<id>/…); route lädt sie aus „vorlagen“, saveNow speichert dorthin.
 const hasMarks = (i) => Object.values(i?.answers || {}).some(a => a?.s);
-function rememberProto(i) { if (i?.id && hasMarks(i)) settings.set('likeLast', i.id); }
-let likeSrc = null;
-async function loadLikeSrc(i) {
-  likeSrc = null;
-  const id = settings.get('likeLast', null);
-  if (!id || !i || id === i.id || hasMarks(i)) return;
-  const src = await db.get('inspections', id);
-  // Ist es das letzte Protokoll derselben Tür, macht das „Alles wie letztes Mal“ schon
-  if (src && src.templateId === i.templateId && hasMarks(src) && src.id !== i.prevId) likeSrc = src;
+const vlStore = (i) => i?.vorlage ? 'vorlagen' : 'inspections';
+let presets = [];
+async function loadPresets() { presets = (await db.all('vorlagen')).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de')); }
+const presetsFor = (tid) => presets.filter(v => v.templateId === tid);
+const kindNoun = (tid) => TEMPLATES[tid]?.unit.noun || 'Tor';
+// Nur was zur Vorlage gehört: Häkchen, Auswahl/Angaben, Notizen (keine Fotos)
+function presetAnswers(t, answers) {
+  const out = {};
+  for (const it of t.sections.flatMap(x => x.items)) {
+    const a = it.id && answers?.[it.id]; if (!a) continue;
+    const n = {};
+    if (a.s) n.s = a.s;
+    if (a.x !== undefined && !blank(a.x) && !(Array.isArray(a.x) && !a.x.length)) n.x = structuredClone(a.x);
+    if (a.note) n.note = a.note;
+    if (Object.keys(n).length) out[it.id] = n;
+  }
+  return out;
 }
-function likeLastCard() {
-  const src = likeSrc;
-  if (!src || src.templateId !== insp.templateId || hasMarks(insp)) return '';
-  const u = unitOf(src), what = [u.nr && `${u.nrLabel} ${u.nr}`, u.standort].filter(Boolean).join(' ');
-  const name = [what, inspTitle(src)].filter(Boolean).join(' · ');
-  return `<section class="card copy-last like-last">
-    <p><b>${L('Wie zuletzt?', 'Like the last one?')}</b><br>${L(`Häkchen wie im Protokoll ${esc(name)} vom ${esc(src.datum || '')} setzen. ${esc(u.noun)}daten, Notizen und Fotos bleiben, wie sie sind.`, `Tick the boxes like in the report ${esc(name)} of ${esc(src.datum || '')}. ${esc(T(u.noun))} data, notes and photos stay as they are.`)}</p>
-    <button class="big-btn ${insp.prev ? '' : 'primary'}" data-act="likeLast">↺ Wie zuletzt ausfüllen</button>
-  </section>`;
+function presetRec(t, name, src = null) {
+  return {
+    id: uid(), vorlage: true, name, templateId: t.id, templateVersion: t.version, status: 'draft',
+    header: Object.fromEntries(t.header.map(g => [g.id, {}])),
+    customerId: null, siteId: null, gateId: null, prev: null,
+    secOn: src ? Object.fromEntries(t.sections.map(x => [x.id, src.secOn?.[x.id] ?? !!x.always])) : defaultSecOn(t),
+    answers: src ? presetAnswers(t, src.answers) : {}, remarks: src?.remarks || '', angebot: false, ort: '', datum: '',
+    sig: { ag: { name: '', img: null, absent: false }, an: { name: '', img: null } },
+    lastStep: 1, own: {}, ownInit: true,
+  };
 }
-function copyLikeLast() {
-  const src = likeSrc; if (!src || hasMarks(insp)) return;
-  const before = { answers: structuredClone(insp.answers), secOn: structuredClone(insp.secOn || {}) };
+// Fenster mit einem Namensfeld (Als Vorlage speichern, Umbenennen, Neue Vorlage)
+function presetNameSheet(title, act, id, val = '', extra = '') {
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">${esc(title)}</h2>
+    ${extra}
+    <label class="fld"><span class="lbl">Name der Vorlage</span><input class="field" id="vlName" value="${esc(val)}" placeholder="z. B. Brandschutztür Standard" enterkeyhint="done" autocomplete="off"></label>
+    <button class="big-btn primary" data-act="${act}" data-id="${esc(id)}">Speichern</button>
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+  setTimeout(() => document.getElementById('vlName')?.focus(), 60);
+}
+const vlNameIn = () => (document.getElementById('vlName')?.value || '').trim();
+async function presetSaveAsk(id) {
+  const i = insp?.id === id ? insp : await db.get('inspections', id); if (!i) return;
+  presetNameSheet(L(`Als Vorlage speichern (${kindNoun(i.templateId)})`, `Save as preset (${lc(kindNoun(i.templateId))})`), 'vlSave', id, '',
+    `<p class="muted small">Gespeichert werden Häkchen, Auswahl, Notizen an den Punkten, eingeschaltete Abschnitte und Bemerkungen. Keine Türdaten, Fotos oder Unterschriften.</p>`);
+}
+async function presetSave(id) {
+  const name = vlNameIn(); if (!name) return document.getElementById('vlName')?.focus();
+  if (insp?.id === id) await saveNow();
+  const i = insp?.id === id ? insp : await db.get('inspections', id); if (!i) return closeJump();
+  const rec = presetRec(TEMPLATES[i.templateId], name, i);
+  await db.put('vorlagen', rec); await loadPresets();
+  closeJump();
+  snack(L(`Vorlage „${name}“ gespeichert.`, `Preset “${name}” saved.`));
+}
+async function presetNew(kind) {
+  presetNameSheet(L(`Neue Vorlage (${BY_KIND[kind].unit.noun})`, `New preset (${lc(BY_KIND[kind].unit.noun)})`), 'vlCreate', kind);
+}
+async function presetCreate(kind) {
+  const name = vlNameIn(); if (!name) return document.getElementById('vlName')?.focus();
+  const rec = presetRec(BY_KIND[kind], name);
+  await db.put('vorlagen', rec); await loadPresets();
+  closeJump();
+  location.hash = `#/p/${rec.id}/1`;
+}
+async function presetRenameAsk(id) {
+  const v = await db.get('vorlagen', id); if (!v) return;
+  presetNameSheet('Vorlage umbenennen', 'vlRename', id, v.name || '');
+}
+async function presetRename(id) {
+  const name = vlNameIn(); if (!name) return document.getElementById('vlName')?.focus();
+  if (insp?.id === id) { insp.name = name; await saveNow(); }
+  else { const v = await db.get('vorlagen', id); if (!v) return closeJump(); v.name = name; await db.put('vorlagen', v); }
+  await loadPresets();
+  closeJump();
+  route();
+}
+async function presetDup(id) {
+  if (insp?.id === id) await saveNow();
+  const v = await db.get('vorlagen', id); if (!v) return closeJump();
+  const { createdAt, updatedAt, ...rest } = structuredClone(v);
+  await db.put('vorlagen', { ...rest, id: uid(), name: L(`${v.name} (Kopie)`, `${v.name} (copy)`) }); // i18n-ok: gespeicherter Name
+  await loadPresets();
+  closeJump();
+  if (/^#\/vorlagen/.test(location.hash)) renderPresets();
+  snack(L(`Vorlage „${v.name}“ dupliziert.`, `Preset “${v.name}” duplicated.`));
+}
+async function presetDel(id) {
+  const v = insp?.id === id ? structuredClone(insp) : await db.get('vorlagen', id); if (!v) return closeJump();
+  if (insp?.id === id) { clearTimeout(saveTimer); saveTimer = null; insp = null; tpl = null; }
+  await db.del('vorlagen', id); await loadPresets();
+  closeJump();
+  if (/^#\/vorlagen/.test(location.hash)) renderPresets(); else location.hash = '#/vorlagen';
+  setTimeout(() => snackUndo(L(`Vorlage „${v.name}“ gelöscht.`, `Preset “${v.name}” deleted.`), async () => {
+    await db.putRaw('vorlagen', v); await loadPresets();
+    if (/^#\/vorlagen/.test(location.hash)) renderPresets();
+  }), 150);
+}
+function presetApplyAsk() {
+  if (!insp || insp.vorlage) return;
+  const list = presetsFor(insp.templateId), noun = unitOf(insp).noun;
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">📋 Vorlage anwenden</h2>
+    ${list.length ? `<p class="muted small">${hasMarks(insp) || (insp.remarks || '').trim() ? 'Überschreibt Häkchen, Auswahl, Notizen, Abschnitte und Bemerkungen dieses Protokolls (mit Rückgängig). Daten und Fotos bleiben.' : 'Setzt Häkchen, Auswahl, Notizen, Abschnitte und Bemerkungen. Daten und Fotos bleiben.'}</p>
+      ${list.map(v => `<button class="big-btn" data-act="vlApply" data-id="${v.id}"><span class="${v.name ? 'notr' : ''}">${esc(v.name || 'Vorlage ohne Namen')}</span><br><span class="small muted">${esc(cnt(Object.values(v.answers || {}).filter(a => a.s).length, 'Punkt', 'Punkte'))}</span></button>`).join('')}`
+      : `<p class="muted">${L(`Noch keine Vorlagen für ${noun === 'Tor' ? 'Tore' : 'Türen'}. Ein ausgefülltes Protokoll über ⋯ „Als Vorlage speichern“.`, `No presets for ${noun === 'Tor' ? 'gates' : 'doors'} yet. Save a filled-in report via ⋯ “Save as preset”.`)}</p>`}
+    <a class="big-btn lk" href="#/vorlagen" data-act="menuGo" data-href="#/vorlagen">Vorlagen verwalten ›</a>
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+}
+async function presetApply(id) {
+  closeJump();
+  const v = presets.find(x => x.id === id) || await db.get('vorlagen', id);
+  if (!v || !insp || insp.vorlage || v.templateId !== insp.templateId) return;
+  const before = { answers: structuredClone(insp.answers), secOn: structuredClone(insp.secOn || {}), remarks: insp.remarks };
   let n = 0;
   insp.secOn ||= {};
   for (const sec of tpl.sections) {
-    // Abschnitte, die dort ausgefüllt waren, einschalten; ausgeschaltet wird hier nichts
-    if (src.secOn?.[sec.id] !== false && sec.items.some(it => src.answers?.[it.id]?.s)) insp.secOn[sec.id] = true;
+    if (v.secOn && sec.id in v.secOn) insp.secOn[sec.id] = v.secOn[sec.id];
     for (const it of sec.items) {
-      const p = it.id && src.answers?.[it.id]; if (!p) continue;
-      const a = { ...(insp.answers[it.id] || {}) };
-      const pick = it.choice || it.extra?.type === 'single' || it.extra?.type === 'multi';
-      if (p.s && isCheck(it)) { a.s = p.s; n++; }
-      if (pick && !blank(p.x) && !(Array.isArray(p.x) && !p.x.length) && (blank(a.x) || (Array.isArray(a.x) && !a.x.length))) a.x = structuredClone(p.x);
-      if (Object.keys(a).length) insp.answers[it.id] = a;
+      if (!it.id) continue;
+      // Überschreiben: o.B./B./n.v., Angabe und Notiz kommen aus der Vorlage (leer, wenn sie dort leer sind); Fotos bleiben
+      const a = { ...(insp.answers[it.id] || {}) }, p = v.answers?.[it.id] || {};
+      delete a.s; delete a.x; delete a.note;
+      if (p.s) { a.s = p.s; n++; }
+      if (p.x !== undefined) a.x = structuredClone(p.x);
+      if (p.note) a.note = p.note;
+      if (Object.keys(a).length) insp.answers[it.id] = a; else delete insp.answers[it.id];
     }
   }
+  insp.remarks = v.remarks || '';
+  openNotes.clear();
   buzz([20, 60, 20]);
   saveNow();
   if (step === 0 && !DESK) go(1); else renderStepKeepScroll();
-  setTimeout(() => snackUndo(L(`${cnt(n, 'Punkt', 'Punkte')} wie im Protokoll vom ${src.datum || ''} gesetzt. Bitte prüfen.`, `${cnt(n, 'Punkt', 'Punkte')} set like the report of ${src.datum || ''}. Please check.`), () => {
-    insp.answers = before.answers; insp.secOn = before.secOn;
+  setTimeout(() => snackUndo(L(`Vorlage „${v.name}“ angewendet: ${cnt(n, 'Punkt', 'Punkte')}. Bitte prüfen.`, `Preset “${v.name}” applied: ${cnt(n, 'Punkt', 'Punkte')}. Please check.`), () => {
+    insp.answers = before.answers; insp.secOn = before.secOn; insp.remarks = before.remarks;
     saveNow(); renderStepKeepScroll();
   }), 150);
+}
+// Leeres Protokoll: Vorlagen derselben Art direkt anbieten
+function presetCard() {
+  if (!insp || insp.vorlage || hasMarks(insp)) return '';
+  const list = presetsFor(insp.templateId); if (!list.length) return '';
+  const shown = list.slice(0, 4);
+  return `<section class="card copy-last vl-card">
+    <p><b>📋 ${L('Mit Vorlage ausfüllen?', 'Fill from a preset?')}</b><br><span class="muted small">Häkchen, Notizen und Bemerkungen der Vorlage setzen. Daten und Fotos bleiben.</span></p>
+    <div class="vl-btns">${shown.map(v => `<button class="big-btn ${insp.prev ? '' : 'primary'}" data-act="vlApply" data-id="${v.id}"><span class="${v.name ? 'notr' : ''}">${esc(v.name || 'Vorlage ohne Namen')}</span></button>`).join('')}
+    ${list.length > shown.length ? `<button class="big-btn" data-act="vlApplyAsk">${L(`Alle ${list.length} Vorlagen …`, `All ${list.length} presets …`)}</button>` : ''}</div>
+  </section>`;
+}
+// Vorlage bearbeiten, Schritt 0: Name statt Türdaten
+function renderPresetHead() {
+  const noun = kindNoun(insp.templateId);
+  if (paint(`${topBar()}
+    <main class="step">
+      ${secTitle()}
+      <section class="card form-group">
+        <h2>📋 ${L(`Vorlage für ${noun === 'Tor' ? 'Tore' : 'Türen'}`, `Preset for ${noun === 'Tor' ? 'gates' : 'doors'}`)}</h2>
+        <label class="fld"><span class="lbl">Name der Vorlage</span><input class="field" data-vlname="1" value="${esc(insp.name || '')}" autocomplete="off"></label>
+        <p class="muted small">Eine Vorlage enthält Häkchen, Auswahl, Notizen an den Punkten, eingeschaltete Abschnitte und Bemerkungen. Türdaten, Fotos und Unterschriften gehören nicht dazu.</p>
+        <p class="muted small">${L(`Anwenden: in einem Protokoll ${noun === 'Tor' ? 'eines Tors' : 'einer Tür'} über ⋯ „Vorlage anwenden“.`, `To apply: in a ${lc(noun)} report, ⋯ “Apply preset”.`)}</p>
+      </section>
+    </main>
+    ${bottomBar('Weiter ›')}`)) return;
+}
+// Vorlage bearbeiten, letzter Schritt: nur Bemerkungen
+function renderPresetFinish() {
+  if (DESK && !COLLECT) return renderStepKeepScroll();
+  if (paint(`${topBar()}
+    <main class="step">
+      ${secTitle()}
+      <section class="card">
+        <h2>Bemerkungen / Festgestellte Mängel</h2>
+        <textarea class="field" rows="4" data-f="remarks" placeholder="z. B. Ohne Mängel">${esc(insp.remarks)}</textarea>
+        ${!insp.remarks ? '<div class="chips"><button class="chip" data-act="remark" data-v="Ohne Mängel">Ohne Mängel</button></div>' : ''}
+      </section>
+    </main>
+    <nav class="bottom">
+      <button class="nav-btn" data-act="prev">‹ Zurück</button>
+      <button class="nav-btn next ready" data-act="protoDone">Fertig ›</button>
+    </nav>`)) return;
+}
+// Seite „Vorlagen“: Tür- und Torvorlagen getrennt; antippen = bearbeiten
+async function renderPresets() {
+  await loadPresets();
+  const row = (v) => {
+    const n = Object.values(v.answers || {}).filter(a => a.s).length;
+    const sub = [cnt(n, 'Punkt', 'Punkte'), v.updatedAt && L(`geändert ${fmtDay(v.updatedAt)}`, `changed ${fmtDay(v.updatedAt)}`)].filter(Boolean).join(' · ');
+    return DESK ? `<tr class="dt-click" data-act="menuGo" data-href="#/p/${v.id}/1"><td><b class="${v.name ? 'notr' : ''}">${esc(v.name || 'Vorlage ohne Namen')}</b></td><td class="nw">${esc(cnt(n, 'Punkt', 'Punkte'))}</td><td class="nw muted small">${v.updatedAt ? esc(fmtDay(v.updatedAt)) : ''}</td><td class="acts"><button class="ib" data-act="menu" data-for="vl" data-id="${v.id}" title="Mehr">⋯</button></td></tr>`
+      : `<div class="row-wrap"><a class="list-row as-a lk" href="#/p/${v.id}/1" data-act="menuGo" data-href="#/p/${v.id}/1"><span><strong class="${v.name ? 'notr' : ''}">${esc(v.name || 'Vorlage ohne Namen')}</strong><br><span class="muted small">${esc(sub)}</span></span><span class="chev">›</span></a><button class="more-btn" data-act="menu" data-for="vl" data-id="${v.id}" aria-label="Mehr">⋯</button></div>`;
+  };
+  const group = (kind, title) => {
+    const list = presetsFor(BY_KIND[kind].id);
+    const add = `<button class="${DESK ? 'tb-btn sm' : 'big-btn'}" data-act="vlNew" data-kind="${kind}">${L(`＋ Neue Vorlage (${BY_KIND[kind].unit.noun})`, `＋ New preset (${lc(BY_KIND[kind].unit.noun)})`)}</button>`;
+    const body = list.length ? (DESK ? `<table class="dt"><thead><tr><th>Name</th><th>Ausgefüllt</th><th>Geändert</th><th class="acts"></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>` : list.map(row).join(''))
+      : `<p class="muted vl-empty">${kind === 'tor' ? 'Noch keine Vorlagen für Tore.' : 'Noch keine Vorlagen für Türen.'}</p>`;
+    return panel(`${title} <span class="muted small">${list.length}</span>`, `${body}<div class="vl-foot">${add}</div>`);
+  };
+  $app.innerHTML = `
+    ${regBar('#/', 'Vorlagen', '')}
+    <main class="${DESK ? 'dk-page' : 'home'}">
+      <p class="muted small">Eine Vorlage ist ein Protokoll ohne Tür: Häkchen, Auswahl, Notizen, Abschnitte und Bemerkungen. Speichern im Protokoll über ⋯ „Als Vorlage speichern“, anwenden über ⋯ „Vorlage anwenden“.</p>
+      ${group('tuer', 'Türen')}
+      ${group('tor', 'Tore')}
+    </main>`;
 }
 
 // Ganze letzte Prüfung übernehmen (Fotos nicht, die gehören zur alten Prüfung)
@@ -2511,6 +2689,15 @@ async function openMenu(forWhat, id) {
     const t = await db.get('aufgaben', id); if (!t) return;
     title = TYPEN[t.typ] + (t.text ? `: ${t.text}` : '');
     rows = [btn('todoEdit', id, '✎ Ändern'), ...(t.gateId ? [go(`#/d/${t.gateId}`, '🚪 Zur Tür / zum Tor')] : []), del('todo', id, 'Aufgabe löschen')];
+  } else if (forWhat === 'vl') {
+    const v = insp?.id === id ? insp : await db.get('vorlagen', id); if (!v) return;
+    title = L(`Vorlage · ${v.name || ''}`, `Preset · ${v.name || ''}`);
+    rows = [
+      ...(insp?.id === id ? [] : [go(`#/p/${id}/1`, '✎ Bearbeiten')]),
+      btn('vlRenameAsk', id, '✎ Umbenennen'),
+      btn('vlDup', id, '⧉ Duplizieren'),
+      `<button class="big-btn danger-row" data-act="vlDel" data-id="${id}">🗑 Vorlage löschen</button>`,
+    ];
   } else if (forWhat === 'item' || forWhat === 'insp') {
     const i = await db.get('inspections', id) || (insp?.id === id ? insp : null); if (!i) return;
     const u = unitOf(i);
@@ -2522,6 +2709,8 @@ async function openMenu(forWhat, id) {
       ...(gate && !(DESK && insp?.id === i.id) ? [go(`#/d/${gate.id}`, `🚪 ${L(`${zuDer(u.noun)} (Daten und alle Protokolle)`, `To ${lc(u.noun)} (data and all reports)`)}`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
       ...(gate ? [btn('duplicate', i.id, `⧉ ${u.noun} duplizieren`)] : []),
+      ...(forWhat === 'insp' && !viewMode && insp?.id === i.id ? [btn('vlApplyAsk', i.id, '📋 Vorlage anwenden')] : []),
+      btn('vlSaveAsk', i.id, '＋ Als Vorlage speichern'),
       go(`#/druck/${i.id}`, '🖨 Drucken / PDF'),
       del('inspection', i.id, 'Protokoll löschen'),
       ...(gate ? [del('gate', gate.id, `${u.noun} löschen (aus dem Register)`)] : []),
@@ -4468,7 +4657,7 @@ const openTodos = (ref) => curTodos.filter(t => !t.done && (ref === undefined ||
 const ownTodo = (t) => !!insp && t.inspId === insp.id;
 // Am Feld nur der 📌: grau = keine Notiz, rot = offene Notiz. Der Text erscheint erst beim Antippen (im Blatt unten).
 const pinBtn = (ref, label) => {
-  if (!insp) return '';
+  if (!insp || insp.vorlage) return '';
   const n = openTodos(ref).length;
   const tip = n ? `${L('Zu prüfen', 'To check')}: ${openTodos(ref).map(t => t.text).join(' · ')}` : 'Für vor Ort merken: zu prüfen';
   return `<button type="button" class="pin-btn ${n ? 'on' : ''}" data-act="todoAdd" data-ref="${esc(ref)}" data-label="${esc(label)}" title="${esc(tip)}" aria-label="${n ? 'Notiz zu prüfen ansehen' : 'Zu prüfen merken'}">📌${n > 1 ? `<sup>${n}</sup>` : ''}</button>`;
@@ -6094,7 +6283,7 @@ document.addEventListener('click', async (e) => {
     case 'size': { settings.set('size', settings.get('size', 'normal') === 'normal' ? 'gross' : 'normal'); return applyLook(); }
     case 'viewEdit': return (location.hash = `#/p/${insp.id}/0`);
     case 'viewShow': await saveNow(); return (location.hash = `#/p/${insp.id}/v`);
-    case 'home': await saveNow(); if (protoFrom) return (location.hash = protoFrom); return (location.hash = ctxVid() ? `#/t/${ctxVid()}` : insp?.gateId ? `#/d/${insp.gateId}` : '#/');
+    case 'home': await saveNow(); if (protoFrom) return (location.hash = protoFrom); return (location.hash = insp?.vorlage ? '#/vorlagen' : ctxVid() ? `#/t/${ctxVid()}` : insp?.gateId ? `#/d/${insp.gateId}` : '#/');
     case 'jump': return openJump();
     case 'goto': closeJump(); return go(+b.dataset.step);
     case 'prev': return go(stepBy(-1));
@@ -6245,7 +6434,7 @@ document.addEventListener('click', async (e) => {
       document.querySelector(`textarea[data-note="${b.dataset.id}"]`).value = a.note;
       buzz(); return saveNow();
     }
-    case 'remark': insp.remarks = b.dataset.v; saveNow(); return renderFinish();
+    case 'remark': insp.remarks = b.dataset.v; saveNow(); return insp.vorlage ? renderStepKeepScroll() : renderFinish();
     case 'takePrevRemarks': insp.remarks = (insp.remarks?.trimEnd() ? insp.remarks.trimEnd() + '\n' : '') + (insp.prevRemarks || '').trim(); saveNow(); return renderFinish();
     case 'takePrevNotes': { const n = takePrevNotes(); saveNow(); renderFinish(); return snack(L(`${n} ${n === 1 ? 'Notiz' : 'Notizen'} vom letzten Mal übernommen.`, `${cnt(n, 'Notiz', 'Notizen')} taken over from last time.`)); }
     case 'notePrev': { takePrevNotes([b.dataset.id]); buzz(15); saveNow(); return renderStepKeepScroll(); }
@@ -6256,7 +6445,16 @@ document.addEventListener('click', async (e) => {
     case 'useSig': insp.sig.an.img = settings.get('techSig', null); saveNow(); rememberTech(); return renderFinish();
     case 'protoDone': return protoDone();
     case 'copyAll': return copyAllFromLast();
-    case 'likeLast': return copyLikeLast();
+    case 'vlApplyAsk': return presetApplyAsk();
+    case 'vlApply': return presetApply(b.dataset.id);
+    case 'vlSaveAsk': return presetSaveAsk(b.dataset.id);
+    case 'vlSave': return presetSave(b.dataset.id);
+    case 'vlNew': return presetNew(b.dataset.kind);
+    case 'vlCreate': return presetCreate(b.dataset.id);
+    case 'vlRenameAsk': return presetRenameAsk(b.dataset.id);
+    case 'vlRename': return presetRename(b.dataset.id);
+    case 'vlDup': return presetDup(b.dataset.id);
+    case 'vlDel': return presetDel(b.dataset.id);
     case 'newVisit': { const v = await newVisit(); return (location.hash = `#/t/${v.id}/edit`); }
     case 'rowOpen': return rowOpen(b.dataset.id);
     case 'todoTick': {
@@ -6485,6 +6683,12 @@ document.addEventListener('input', (e) => {
     }
     return saveSoon();
   }
+  if (t.dataset.vlname && insp.vorlage) {
+    insp.name = t.value;
+    const bt = document.querySelector('.bar .bar-title .t-main'), nt = document.querySelector('.dn-title .dn-h');
+    for (const el of [bt, nt]) if (el) el.innerHTML = `<b class="${insp.name ? 'notr' : ''}">${esc(insp.name || 'Vorlage ohne Namen')}</b>`;
+    return saveSoon();
+  }
   if (t.dataset.note) { (insp.answers[t.dataset.note] ||= {}).note = t.value; return saveSoon(); }
   if (t.dataset.x) { (insp.answers[t.dataset.x] ||= {}).x = t.value; return saveSoon(); }
   if (t.dataset.f) {
@@ -6598,7 +6802,7 @@ async function renderNav() {
     if (viewMode) { nav.innerHTML = `<button class="dn-back" data-act="menuGo" data-href="${esc(viewBack)}">‹ Zurück</button><div class="dn-title"><span class="dn-h">${unitHead(u)}</span><span>${esc(u.noun)} · ${esc(inspTitle(insp))}</span></div><button class="tb-btn primary dn-edit" data-act="viewEdit">✎ Bearbeiten</button><div class="dn-foot"><a class="tb-btn sm" href="#/handbuch">📖 Handbuch</a><button class="tb-btn sm" data-act="lang">${LANG === 'en' ? 'DE' : 'EN'}</button></div>`; return; }
     nav.innerHTML = `
       <button class="dn-back" data-act="home">‹ ${/^#\/plan\//.test(protoFrom) ? 'Zum Plan' : /^#\/t\//.test(protoFrom) || (!protoFrom && ctxVid()) ? 'Zum Termin' : protoFrom || insp.gateId ? 'Zurück' : 'Übersicht'}</button>
-      <div class="dn-title"><span class="dn-h">${unitHead(u)}</span><span>${esc(u.noun)} · ${esc(inspTitle(insp))}</span></div>
+      <div class="dn-title">${insp.vorlage ? `<span class="dn-h"><b>${esc(insp.name || 'Vorlage ohne Namen')}</b></span><span>${esc(L(`Vorlage · ${kindNoun(insp.templateId)}`, `Preset · ${T(kindNoun(insp.templateId))}`))}</span>` : `<span class="dn-h">${unitHead(u)}</span><span>${esc(u.noun)} · ${esc(inspTitle(insp))}</span>`}</div>
       ${sideSteps()}
       <div class="dn-foot"><a class="tb-btn sm" href="#/handbuch" title="Feldhandbuch">📖 Handbuch</a><button class="tb-btn sm" data-act="lang" title="Sprache">${LANG === 'en' ? 'DE' : 'EN'}</button></div>`;
     return;
@@ -6619,6 +6823,7 @@ async function renderNav() {
     <a class="dn-item ${/^#\/k(\/|$)/.test(h) ? 'on' : ''}" href="#/k">👤 Kunden</a>
     <a class="dn-item ${/^#\/o(\/|$)/.test(h) ? 'on' : ''}" href="#/o">🏢 Objekte</a>
     <a class="dn-item ${/^#\/(tueren|d\/)/.test(h) ? 'on' : ''}" href="#/tueren">🚪 Türen und Tore</a>
+    <a class="dn-item ${/^#\/vorlagen/.test(h) ? 'on' : ''}" href="#/vorlagen">📋 Vorlagen</a>
     <div class="dn-h"><span>Offene Termine</span><button class="dn-add" data-act="newVisit" title="Neuer Termin">＋</button></div>
     ${open.map(vrow).join('') || '<p class="dn-empty">Keine offenen Termine</p>'}
     ${done.length ? `<div class="dn-h"><span>Erledigt</span></div>${done.map(vrow).join('')}` : ''}
@@ -6840,7 +7045,7 @@ function backupCard(hasData) {
   return `<section class="${DESK ? 'dk-panel' : 'card'} backup-card${due ? ' due' : ''}">
     <h2>💾 Datensicherung</h2>
     <p class="${due ? 'attn-t' : 'muted'} small"><span>${esc(backupLast())}</span>${due ? ' <span>Bitte regelmäßig sichern: die Daten liegen nur auf diesem Gerät.</span>' : ''}</p>
-    <p class="muted small">Eine Datei mit allem: Kunden, Objekte, Türen und Tore, Termine, Protokolle, Fotos und Etagenpläne. Am besten in iCloud, Google Drive, OneDrive oder per Mail an sich selbst ablegen.</p>
+    <p class="muted small">Eine Datei mit allem: Kunden, Objekte, Türen und Tore, Termine, Protokolle, Vorlagen, Fotos und Etagenpläne. Am besten in iCloud, Google Drive, OneDrive oder per Mail an sich selbst ablegen.</p>
     <div class="backup-btns">
       <button class="${DESK ? 'tb-btn primary' : 'big-btn primary'}" data-act="backupAll">💾 Alles sichern</button>
       <label class="${DESK ? 'tb-btn' : 'big-btn'}">↺ Sicherung einspielen<input type="file" accept=".json,application/json" data-import hidden></label>
@@ -6866,7 +7071,7 @@ let pendingRestore = null;
 async function askRestore(data) {
   const pv = await previewRestore(data);
   pendingRestore = data;
-  const rows = [['customers', 'Kunden'], ['sites', 'Objekte'], ['gates', 'Türen und Tore'], ['visits', 'Termine'], ['inspections', 'Protokolle'], ['photos', 'Fotos, Pläne und Dateien']];
+  const rows = [['customers', 'Kunden'], ['sites', 'Objekte'], ['gates', 'Türen und Tore'], ['visits', 'Termine'], ['inspections', 'Protokolle'], ['vorlagen', 'Vorlagen'], ['photos', 'Fotos, Pläne und Dateien']];
   const changes = rows.reduce((n, [k]) => n + pv[k].add + pv[k].upd, 0);
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">

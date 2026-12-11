@@ -496,3 +496,7 @@ html.desk .dt tr.vsub .vt-cb { flex-basis: 18px; width: 18px; height: 18px; min-
 .dt tr.vsub .pill { flex: none; }
 html.desk .dt tr.vsub .vt-fold { font-size: 12px; }
 .dt tr:has(+ tr.vsub) td, .dt tr.vsub:not(.last) td { border-bottom-color: transparent; }
+
+/* Vorlagen-Seite */
+html.desk .dk-panel .vl-empty { margin: 0; padding: 10px 14px 0; }
+html.desk .dk-panel .vl-foot { padding: 10px 14px 12px; }
