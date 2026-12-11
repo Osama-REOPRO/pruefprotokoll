@@ -561,8 +561,12 @@ new MutationObserver(linkRows).observe($app, { childList: true, subtree: true })
 addEventListener('click', (e) => { if ((e.ctrlKey || e.metaKey || e.shiftKey || e.button > 0) && e.target.closest?.('a[href^="#/"]')) e.stopPropagation(); }, true);
 // Auf dem Plan öffnet eine Tür am PC immer in einem neuen Tab: der Plan bleibt, wie er ist (Handy/Tablet: im selben Fenster)
 function openDoorFromPlan(gid) { if (DESK) window.open(`${location.pathname}${location.search}#/d/${gid}`, '_blank'); else location.hash = `#/d/${gid}`; }
-// Eine Tür im Termin öffnet die heutige Wartung (wie rowOpen), sonst die Tür. Der Termin steht im Link, damit ein neuer Tab ihn kennt.
-const vRowHref = (r, v = visit) => { const p = r.wartung && r.proto; return p && v && dateKey(p.datum) === dateKey(v.datum || todayDE()) ? `#/p/${p.id}/${p.lastStep > 0 ? p.lastStep : 1}/t/${v.id}` : `#/d/${r.id}`; };
+// Im Termin öffnet die Tür (Zeile, Name, PC-Tabelle) immer die Seite der Tür. Nur die Aufgabe „Wartung“ darunter öffnet
+// das heutige Protokoll (wartHref), sonst ebenfalls die Tür. Der Termin steht im Link, damit ein neuer Tab ihn kennt.
+const wartToday = (r, v = visit) => { const p = r.wartung && r.proto; return p && v && dateKey(p.datum) === dateKey(v.datum || todayDE()) ? p : null; };
+const wartHref = (r, v = visit) => { const p = wartToday(r, v); return p ? `#/p/${p.id}/${p.lastStep > 0 ? p.lastStep : 1}/t/${v.id}` : `#/d/${r.id}`; };
+// Kennzeichen an der Wartung, wenn sie zum Protokoll führt (nicht zur Tür)
+const wartGo = (r, v = visit) => wartToday(r, v) ? ` <span class="link-ish small">📄 Protokoll ›</span>` : '';
 
 // ---------- Mehrere Tabs nebeneinander ----------
 // Ändert ein anderer Tab etwas, lädt dieser Tab seine Ansicht neu aus der Datenbank, damit er keinen alten Stand
@@ -2756,6 +2760,7 @@ async function openMenu(forWhat, id) {
     rows = [
       ...(w ? [] : [btn('vAddWartung', id, '＋ Wartung')]),
       btn('vAddTodo', id, L(`＋ Reparatur oder andere Aufgabe für diese ${u.noun}`, `＋ Repair or other task for this ${lc(u.noun)}`)),
+      ...(w && p && dateKey(p.datum) === dateKey(visit.datum || todayDE()) ? [btn('vOpenWartung', id, '📄 Heutiges Protokoll öffnen')] : []),
       btn('vNewProto', id, '📄 Neues Protokoll anlegen'),
       go(`#/d/${id}`, `🚪 ${L(`${zuDer(u.noun)} (Daten und alle Protokolle)`, `To ${lc(u.noun)} (data and all reports)`)}`),
       ...(floorsOf(await db.get('sites', g.siteId)).some(f => f.map) ? [btn('planFor', id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
@@ -2934,7 +2939,7 @@ const doorCb = (r, u, vid, fold = false) => {
   return `<span class="vt-gcb ${st}">${cbBtn(r.doorDone, 'doorTick', `data-id="${r.id}" data-vid="${vid}"`, L(`${u.standort || u.noun} fertig`, `${u.standort || T(u.noun)} done`), r.doorDoneAt)}${count}</span>`;
 };
 // Aufgaben einer Gruppe: Wartung zuerst (mit Stand des Protokolls, öffnet es), dann die übrigen
-const wartLine = (r) => { const w = r.wartung, [pc, pl] = protoLabel(r.proto); return `<div class="vt-sub"><a class="vt-txt ${w.done ? 'done' : ''}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}"><b>${TYPEN.wartung}</b> · <span class="pill ${pc}">${esc(pl)}</span>${whenTag(w.done, w.doneAt)}</a>${cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`${TYPEN.wartung} erledigt`, `${T(TYPEN.wartung)} done`), w.doneAt)}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${w.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`; };
+const wartLine = (r) => { const w = r.wartung, [pc, pl] = protoLabel(r.proto); return `<div class="vt-sub"><a class="vt-txt ${w.done ? 'done' : ''}" href="${wartHref(r)}" data-act="vOpenWartung" data-id="${r.id}"><b>${TYPEN.wartung}</b> · <span class="pill ${pc}">${esc(pl)}</span>${whenTag(w.done, w.doneAt)}${wartGo(r)}</a>${cbBtn(w.done, 'todoTick', `data-id="${w.id}"`, L(`${TYPEN.wartung} erledigt`, `${T(TYPEN.wartung)} done`), w.doneAt)}<button class="dup-btn" data-act="menu" data-for="todo" data-id="${w.id}" aria-label="Mehr zur Aufgabe">⋯</button></div>`; };
 // Aufgaben einer Tür auf- und zuklappen (immer erreichbar). Von selbst zu, wenn die Tür nur eine Wartung hat (ihr Stand
 // steht dann in der Kopfzeile) oder Tür und alle Aufgaben abgehakt sind; sonst offen. Was man selbst auf- oder zuklappt,
 // bleibt bis zum Neuladen so.
@@ -2951,7 +2956,7 @@ function vDoorRow(r, dup = false, pin = false) {
   const tasks = !G ? r.others.map(todoLine).join('')
     : `<div class="vt-sub vt-foldrow">${foldBtn(r)}</div>${open ? `<div class="vt-tree">${w ? wartLine(r) : ''}${r.others.map(todoLine).join('')}</div>` : ''}`;
   return `<div class="vt-item vt-card st-${cls} ${G ? 'vt-group' : ''}"><div class="gate-line vt-line">${selMode ? `<label class="sel-cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></label>` : ''}
-    <a class="gate-row vt-main lk st-${cls}" href="${vRowHref(r)}" data-act="rowOpen" data-id="${r.id}">
+    <a class="gate-row vt-main lk st-${cls}" href="#/d/${r.id}" data-act="rowOpen" data-id="${r.id}">
     <span class="gate-txt"><b>${esc(u.standort || `${u.noun} ohne Standort`)}</b>${u.nr ? `<span class="vt-nr">${L(`${esc(u.nrLabel)} ${esc(u.nr)}`, `${esc(T(u.nrLabel))} ${esc(u.nr)}`)}</span>` : ''}${at}<br><span class="muted small"><span class="kind">${esc(u.noun)}</span> ${esc(unitSub(u))}</span>${noWp(r.gate) ? ' ' + wpPill(r.gate) : ''}
     ${w && !open ? `<br><span class="small vt-proto"><span class="muted">Wartung · </span><span class="pill ${pc}" title="${L(`Neuestes Protokoll ${u.noun === 'Tor' ? 'dieses Tors' : 'dieser ' + esc(u.noun)}`, `Latest report of this ${esc(lc(u.noun))}`)}">${esc(pl)}</span></span>` : ''}</span>
     ${dup ? dupPill : ''}</a>
@@ -3020,12 +3025,15 @@ async function renderVisit() {
   if (seq !== visitSeq) return; // inzwischen neu gezeichnet: nicht mit älterem Stand überschreiben
   $app.innerHTML = html;
 }
-// Tür im Termin antippen: mit Wartung zum Protokoll, sonst zur Tür
-async function rowOpen(gid, v = visit) {
+// Tür im Termin antippen: immer zur Seite der Tür (auch mit Wartung; das Protokoll öffnet die Zeile „Wartung“)
+async function rowOpen(gid) {
   if (visit && !insp) await saveVisit();
-  const w = v && (await todosOf(v.id)).find(t => t.gateId === gid && t.typ === 'wartung');
-  if (w) return openWartung(gid, v);
   location.hash = `#/d/${gid}`;
+}
+// Zeile „Wartung“ im Termin: heutiges Protokoll der Tür, sonst die Tür
+async function vOpenWartung(gid, v = visit) {
+  if (visit && !insp) await saveVisit();
+  return openWartung(gid, v);
 }
 // Aufgabe anlegen oder ändern: Art, Tür (bei Reparatur nötig, bei Sonstiges freiwillig) und Text
 async function todoSheet(vid, { id = null, gid = null } = {}) {
@@ -6554,6 +6562,7 @@ document.addEventListener('click', async (e) => {
     case 'vlDel': return presetDel(b.dataset.id);
     case 'newVisit': { const v = await newVisit(); return (location.hash = `#/t/${v.id}/edit`); }
     case 'rowOpen': return rowOpen(b.dataset.id);
+    case 'vOpenWartung': closeJump(); return vOpenWartung(b.dataset.id);
     case 'todoTick': {
       // Sofort zeigen, dann speichern und neu zeichnen
       const on = !b.classList.contains('on');
@@ -7010,7 +7019,7 @@ async function renderVisitDesk() {
       maengel: () => `<td class="num">${m ? `${m}` : ''}</td>`,
       weitere: () => `<td class="vt-subs">${subs}</td>`,
     };
-    return `<tr class="dt-click st-${cls}" data-act="rowOpen" data-id="${r.id}" data-link="${vRowHref(r, v)}">
+    return `<tr class="dt-click st-${cls}" data-act="rowOpen" data-id="${r.id}" data-link="#/d/${r.id}">
       <td class="cb"><input type="checkbox" class="sel-in" data-seli="${r.id}" ${selItems.has(r.id) ? 'checked' : ''} aria-label="Auswählen"></td>
       ${cols.map(([k]) => td[k]()).join('')}
       <td class="acts">${onPlan(r.gate, C.sById.get(r.siteId)) ? pinBtnRow(r.id) : ''}${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}<button class="ib" data-act="vAddTodo" data-id="${r.id}" title="${L(`Reparatur oder andere Aufgabe für ${u.noun === 'Tor' ? 'dieses Tor' : 'diese ' + esc(u.noun)}`, `Repair or other task for this ${esc(lc(u.noun))}`)}">＋</button><button class="ib" data-act="menu" data-for="vdoor" data-id="${r.id}" title="Mehr">⋯</button></td></tr>${subRows(r, cls)}`;
@@ -7028,7 +7037,7 @@ async function renderVisitDesk() {
     const out = list.map((t, i) => {
       const last = i === list.length - 1, ck = cbBtn(t.done, 'todoTick', `data-id="${t.id}"`, L(`${TYPEN[t.typ]} erledigt`, `${T(TYPEN[t.typ])} done`), t.doneAt);
       return t === r.wartung
-        ? row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN.wartung}</b></span> <span class="pill ${pc}">${esc(pl)}</span>${whenTag(t.done, t.doneAt)}`, ck, `${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}${more(t)}`, `data-act="rowOpen" data-id="${r.id}" data-link="${vRowHref(r, v)}"`, last)
+        ? row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN.wartung}</b></span> <span class="pill ${pc}">${esc(pl)}</span>${whenTag(t.done, t.doneAt)}${wartGo(r, v)}`, ck, `${r.proto ? `<button class="ib" data-act="menuGo" data-href="#/druck/${r.proto.id}" title="Neuestes Protokoll drucken / PDF">🖨</button>` : ''}${more(t)}`, `data-act="vOpenWartung" data-id="${r.id}" data-link="${wartHref(r, v)}"`, last)
         : row(`<span class="vt-txt ${t.done ? 'done' : ''}"><b>${TYPEN[t.typ]}</b>${t.text ? ': ' + esc(t.text) : ''}</span>${whenTag(t.done, t.doneAt)}`, ck, more(t), `data-act="todoEdit" data-id="${t.id}"`, last);
     }).join('');
     return out;
