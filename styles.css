@@ -86,7 +86,7 @@ main { padding: 12px 12px calc(110px + env(safe-area-inset-bottom)); max-width: 
 .list-row.cur { background: var(--na-bg); border-radius: 10px; }
 .chev { font-size: 1.6em; color: var(--muted); }
 .pill { font-size: .75em; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: var(--na-bg); white-space: nowrap; }
-.pill.red { background: var(--bad-bg); color: var(--bad); } .pill.green { background: var(--na-bg); color: var(--muted); }
+.pill.red { background: var(--bad-bg); color: var(--bad); } .pill.green { background: var(--ok-bg); color: var(--ok); } /* ausgefüllt / erledigt / unterschrieben */
 .pill.attn { background: var(--amber-bg); color: var(--amber); } .pill.dup-pill { background: none; color: var(--error); box-shadow: inset 0 0 0 1.5px var(--error); }
 .empty { color: var(--muted); text-align: center; padding: 20px; }
 
@@ -1059,6 +1059,6 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .stand-seg { display: flex; flex: 1 1 auto; border: 1.5px solid var(--brand); border-radius: 99px; overflow: hidden; }
 .stand-b { flex: 1; min-height: 40px; padding: 6px 10px; border: 0; background: var(--card); color: var(--brand); font: inherit; font-size: .9em; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .stand-b + .stand-b { border-left: 1.5px solid var(--brand); }
-.stand-b.on.fertig { background: var(--na-bg); color: var(--ink); }
+.stand-b.on.fertig { background: var(--ok-bg); color: var(--ok); }
 .stand-b.on.arbeit { background: var(--amber-bg); color: var(--amber); }
 .stand-box .muted { flex-basis: 100%; }
