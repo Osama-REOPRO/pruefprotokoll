@@ -1868,16 +1868,17 @@ let vlPick = null;
 function presetBar() {
   if (insp.vorlage) return '';
   const list = presetsFor(insp.templateId), sel = list.some(v => v.id === vlPick) ? vlPick : list[0]?.id;
+  // Reihenfolge (osama): Protokoll leeren ganz links; Vorlage, Auswahl, Anwenden, Aktualisieren, Verwalten, Rückgängig, Als Vorlage speichern
   return `<div class="vl-bar">
+    <button class="tb-btn sm vl-clear" data-act="protoClear" ${protoHasData() ? '' : 'disabled'} title="Alle Häkchen, Notizen, Fotos und Bemerkungen dieses Protokolls entfernen">⌫ Protokoll leeren</button>
     <span class="vl-bar-l">📋 Vorlage</span>
     ${list.length ? `<select class="field sm" id="vlPick" aria-label="Vorlage">${list.map(v => `<option value="${v.id}" class="${v.name ? 'notr' : ''}" ${v.id === sel ? 'selected' : ''}>${esc(v.name || 'Vorlage ohne Namen')}</option>`).join('')}</select>
     <button class="tb-btn sm primary" data-act="vlApplySel" title="Häkchen, Notizen, Abschnitte und Bemerkungen der Vorlage setzen (überschreibt)">Anwenden</button>
     <button class="tb-btn sm" data-act="vlUpdateSel" title="Die gewählte Vorlage mit Häkchen, Notizen, Abschnitten und Bemerkungen dieses Protokolls überschreiben">⟳ Vorlage aktualisieren</button>`
       : `<a class="muted small" href="#/vorlagen">Noch keine Vorlagen</a>`}
-    <button class="tb-btn sm" data-act="vlUndo" ${vlUndo?.id === insp.id ? '' : 'disabled'}>↶ Rückgängig</button>
-    <button class="tb-btn sm" data-act="protoClear" ${protoHasData() ? '' : 'disabled'} title="Alle Häkchen, Notizen, Fotos und Bemerkungen dieses Protokolls entfernen">⌫ Protokoll leeren</button>
-    <button class="tb-btn sm" data-act="vlSaveAsk" data-id="${insp.id}">＋ Als Vorlage speichern</button>
     <a class="tb-btn sm lk" href="#/vorlagen" title="Vorlagen verwalten">Verwalten ›</a>
+    <button class="tb-btn sm" data-act="vlUndo" ${vlUndo?.id === insp.id ? '' : 'disabled'}>↶ Rückgängig</button>
+    <button class="tb-btn sm" data-act="vlSaveAsk" data-id="${insp.id}">＋ Als Vorlage speichern</button>
   </div>`;
 }
 // Vorlage bearbeiten, Schritt 0: Name statt Türdaten
