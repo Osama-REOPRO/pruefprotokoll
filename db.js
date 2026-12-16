@@ -121,6 +121,18 @@ export const db = {
   del: (store, id) => tx(store, 'readwrite', s => s.delete(id)).then((r) => { told(store, id); return r; }),
 };
 
+// Alle Tabellen leeren (Neuanfang, oder vor dem sauberen Einspielen einer Sicherung). Andere Tabs laden danach neu.
+export async function clearAll() {
+  const d = await open();
+  await new Promise((resolve, reject) => {
+    const t = d.transaction(STORES, 'readwrite');
+    for (const s of STORES) t.objectStore(s).clear();
+    t.oncomplete = resolve; t.onerror = () => reject(t.error); t.onabort = () => reject(t.error);
+  });
+  seen.clear();
+  try { chan?.postMessage({ wipe: true }); } catch {}
+}
+
 // Browser bitten, die Daten nicht automatisch zu löschen (wichtig auf iPhone)
 export async function requestPersistence() {
   try { if (navigator.storage?.persist) return await navigator.storage.persist(); } catch {}

@@ -796,6 +796,15 @@ th.cb, td.cb { width: 34px; text-align: center; }
 .restore-tbl th, .restore-tbl td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; }
 .restore-tbl th { font-weight: 600; font-size: .8em; color: var(--muted); }
 .restore-tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.restore-modes { display: grid; gap: 8px; margin: 10px 0 4px; }
+.restore-mode { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; }
+.restore-mode.on { border-color: var(--brand); background: var(--info-bg); }
+.restore-mode input { margin-top: 3px; width: 20px; height: 20px; flex: none; accent-color: var(--brand); }
+.restore-mode > span { display: grid; gap: 2px; }
+.wipe-word { display: grid; gap: 6px; margin: 14px 0 4px; }
+.wipe-word input { font-size: 1.1em; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; text-transform: uppercase; letter-spacing: .05em; }
+.big-btn.danger.solid:disabled { opacity: .4; cursor: not-allowed; }
+.backup-wipe { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }
 
 /* Unterschrift des Kunden: erst damit ist ein Protokoll erledigt */
 .sig-card .sig-state { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--amber-bg); color: var(--amber); }

@@ -7,7 +7,8 @@
 //
 // Einspielen löscht nie etwas: je Datensatz gewinnt die neuere Fassung (updatedAt), wie beim Termin empfangen.
 // So kann man eine Sicherung gefahrlos auf einem Gerät einspielen, das schon Daten hat.
-import { db } from './db.js';
+// Ausnahme „sauber einspielen“: dort wird vorher mit wipeLocal() alles auf dem Gerät gelöscht.
+import { db, clearAll } from './db.js';
 import { unionFiles, FILE_STORES } from './files.js';
 
 export const BACKUP_FORMAT = 'hotz-pruefprotokoll-sicherung';
@@ -54,11 +55,13 @@ export async function previewRestore(data) {
     const recs = (data[store] || []).filter(r => r?.id);
     const local = new Map((await db.all(store)).map(r => [r.id, r.updatedAt || '']));
     let add = 0, upd = 0, same = 0, keep = 0;
+    const inFile = new Set(recs.map(r => r.id));
+    const lost = [...local.keys()].filter(id => !inFile.has(id)).length; // gibt es nur hier, ginge beim sauberen Einspielen verloren
     for (const r of recs) {
       if (!local.has(r.id)) add++;
       else { const l = local.get(r.id), u = r.updatedAt || ''; if (l < u) upd++; else if (l === u) same++; else keep++; }
     }
-    out[store] = { total: recs.length, add, upd, same, keep };
+    out[store] = { total: recs.length, add, upd, same, keep, lost, here: local.size };
   }
   return out;
 }
@@ -85,4 +88,24 @@ export async function restoreAll(data) {
     try { if (localStorage.getItem('s.' + k) == null) localStorage.setItem('s.' + k, v); } catch {}
   }
   return res;
+}
+
+// Wie viele Datensätze liegen auf diesem Gerät? (für die Nachfrage vor dem Löschen)
+export async function localCounts() {
+  const out = {};
+  for (const store of STORES) out[store] = (await db.all(store)).length;
+  return out;
+}
+
+// Gehören zum Gerät, nicht zu den Daten: bleiben beim Löschen (Sprache, Darstellung, Schriftgröße)
+const DEVICE_KEYS = ['lang', 'theme', 'size'];
+// Alles auf diesem Gerät löschen: alle Tabellen und die gespeicherten Einstellungen (Prüfer, Unterschrift,
+// letzte Sicherung, Ansichten …). Nur Sprache und Darstellung bleiben.
+export async function wipeLocal() {
+  await clearAll();
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith('s.') && !DEVICE_KEYS.includes(k.slice(2))) keys.push(k); }
+    keys.forEach(k => localStorage.removeItem(k));
+  } catch {}
 }

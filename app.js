@@ -6,7 +6,7 @@ import { printTuer } from './print-tuer.js';
 import { printNoWp } from './print-nowp.js';
 import { LANG, setLang, startI18n, L, lc, cnt, tr as T } from './i18n.js';
 import { exportVisit, sendFile, importFile, fileName } from './sync.js';
-import { exportAll, backupFileName, isBackup, previewRestore, restoreAll } from './backup.js';
+import { exportAll, backupFileName, isBackup, previewRestore, restoreAll, localCounts, wipeLocal } from './backup.js';
 import { mountPlan, preparePlanImage } from './plan.js';
 import { mountMarkup, moveMarks, markSvg, INKS, WIDTHS } from './markup.js';
 import { PDF_U, isPdfFile, openPdf, closePdf, pageSize, renderThumb, guessFloor, mountPdfLayer } from './pdfplan.js';
@@ -573,7 +573,7 @@ const wartGo = (r, v = visit) => wartToday(r, v) ? ` <span class="link-ish small
 // zeigt oder zurückschreibt. Wer hier gerade tippt oder ein Fenster offen hat, wird nicht gestört: dann erst danach.
 let otherChanged = false, otherT = 0;
 const otherSoon = () => { if (otherChanged) { clearTimeout(otherT); otherT = setTimeout(otherRefresh, 250); } };
-onOtherTabChange(() => { otherChanged = true; otherSoon(); });
+onOtherTabChange((m) => { if (m.wipe) return dropAndReload(); otherChanged = true; otherSoon(); });
 const busyHere = () => !!(document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]')
   || document.getElementById('sheet')?.classList.contains('show') || document.querySelector('.tb-over[open], details.col-pick[open], #gzoom.show')
   || document.body.classList.contains('col-resizing') || PS?.draw);
@@ -6601,7 +6601,9 @@ document.addEventListener('click', async (e) => {
     case 'menu': return openMenu(b.dataset.for, b.dataset.id);
     case 'setStand': return setStand(b.dataset.id, b.dataset.st);
     case 'sendVisit': return sendVisit(b.dataset.id);
-    case 'backupAll': return backupAll();
+    case 'backupAll': return backupAll(b.dataset.then);
+    case 'wipeAsk': closeJump(); return wipeAsk();
+    case 'wipeGo': return wipeGo();
     case 'confirmRestore': return confirmRestore();
     case 'cancelRestore': pendingRestore = null; return closeJump();
     case 'guideClose': { const r = guideReturn; guideReturn = null; if (r && !isGuide(r.hash)) { pendingY = r.y; return (location.hash = r.hash || '#/'); } return (location.hash = '#/'); }
@@ -7162,9 +7164,11 @@ function backupCard(hasData) {
       <button class="${DESK ? 'tb-btn primary' : 'big-btn primary'}" data-act="backupAll">💾 Alles sichern</button>
       <label class="${DESK ? 'tb-btn' : 'big-btn'}">↺ Sicherung einspielen<input type="file" accept=".json,application/json" data-import hidden></label>
     </div>
+    <div class="backup-wipe"><button class="${DESK ? 'tb-btn danger' : 'big-btn danger-row'}" data-act="wipeAsk">🗑 Alle Daten auf diesem Gerät löschen</button></div>
   </section>`;
 }
-async function backupAll() {
+// then: nach dem Sichern zur Nachfrage zurück, aus der heraus gesichert wurde ('wipe' / 'restore')
+async function backupAll(then) {
   closeJump();
   if (insp) await saveNow();
   if (visit) await saveVisit();
@@ -7175,36 +7179,69 @@ async function backupAll() {
     if (r === 'cancelled') return snack('Sicherung abgebrochen, nichts gespeichert.');
     settings.set('lastBackup', new Date().toISOString());
     const mb = blob.size < 1048576 ? `${Math.max(1, Math.round(blob.size / 1024))} KB` : `${(blob.size / 1048576).toFixed(blob.size < 10485760 ? 1 : 0).replace('.', ',')} MB`;
+    if (then === 'wipe') await wipeAsk();
+    else if (then === 'restore' && pendingRestore) await askRestore(pendingRestore.data, true);
     snack(L(`Gesichert: ${counts.visits} Termine, ${counts.gates} Türen und Tore, ${counts.inspections} Protokolle, ${counts.photos} Fotos, Pläne und Dateien (${mb}).`, `Backed up: ${counts.visits} appointments, ${counts.gates} doors and gates, ${counts.inspections} reports, ${counts.photos} photos, plans and files (${mb}).`));
     if (/^#\/?$/.test(location.hash) || !location.hash) route();
   } catch (e) { snack(L('Sichern ging nicht: ', 'Backup failed: ') + e.message); }
 }
-let pendingRestore = null;
-async function askRestore(data) {
+let pendingRestore = null; // { data, pv, clean }
+const STORE_ROWS = [['customers', 'Kunden'], ['sites', 'Objekte'], ['gates', 'Türen und Tore'], ['visits', 'Termine'], ['inspections', 'Protokolle'], ['vorlagen', 'Vorlagen'], ['photos', 'Fotos, Pläne und Dateien']];
+const WIPE_WORD = () => L('LÖSCHEN', 'DELETE');
+// Starke Bestätigung: das Wort eintippen, erst dann wird der rote Knopf frei
+const wipeConfirm = (act, label) => `<label class="wipe-word"><span>${L(`Zum Bestätigen <b>${WIPE_WORD()}</b> eingeben:`, `Type <b>${WIPE_WORD()}</b> to confirm:`)}</span>
+      <input type="text" data-wipeword autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"></label>
+    <button class="big-btn danger solid" data-act="${act}" disabled>${label}</button>`;
+async function askRestore(data, clean = false) {
   const pv = await previewRestore(data);
-  pendingRestore = data;
-  const rows = [['customers', 'Kunden'], ['sites', 'Objekte'], ['gates', 'Türen und Tore'], ['visits', 'Termine'], ['inspections', 'Protokolle'], ['vorlagen', 'Vorlagen'], ['photos', 'Fotos, Pläne und Dateien']];
+  pendingRestore = { data, pv, clean };
+  const rows = STORE_ROWS;
   const changes = rows.reduce((n, [k]) => n + pv[k].add + pv[k].upd, 0);
+  const here = Object.values(pv).reduce((n, x) => n + x.here, 0), lost = Object.values(pv).reduce((n, x) => n + x.lost, 0);
+  const inFile = Object.values(pv).reduce((n, x) => n + x.total, 0);
+  if (!here) pendingRestore.clean = clean = false; // Gerät ist leer: nichts zu löschen
+  const mode = (v, on, title, note) => `<label class="restore-mode${on ? ' on' : ''}"><input type="radio" name="rmode" value="${v}" data-rmode${on ? ' checked' : ''}><span><b>${title}</b><span class="muted small">${note}</span></span></label>`;
   const sheet = document.getElementById('sheet');
   sheet.innerHTML = `<div class="sheet-inner">
     <div class="sheet-grab"></div>
     <h2 class="sheet-h">Sicherung einspielen?</h2>
     <p class="muted small">${L('Sicherung vom', 'Backup of')} ${esc(data.exportedAt ? fmtDay(data.exportedAt) : '?')}</p>
-    <table class="restore-tbl"><thead><tr><th></th><th class="num">in der Datei</th><th class="num">neu</th><th class="num">neuer</th></tr></thead><tbody>
+    ${here ? `<div class="restore-modes">
+      ${mode('merge', !clean, 'Dazuholen', 'Es wird nichts gelöscht. Was auf diesem Gerät neuer ist, bleibt so, wie es ist.')}
+      ${mode('clean', clean, 'Sauber einspielen', 'Erst alles auf diesem Gerät löschen, danach ist genau der Stand der Sicherung da.')}
+    </div>` : ''}
+    ${clean ? `<table class="restore-tbl"><thead><tr><th></th><th class="num">hier</th><th class="num">in der Datei</th><th class="num">nur hier</th></tr></thead><tbody>
+      ${rows.map(([k, label]) => `<tr><td>${label}</td><td class="num">${pv[k].here}</td><td class="num">${pv[k].total}</td><td class="num${pv[k].lost ? ' attn-t' : ''}">${pv[k].lost || ''}</td></tr>`).join('')}
+    </tbody></table>
+    ${lost ? `<p class="attn-t small">${L(`${lost} ${lost === 1 ? 'Datensatz gibt' : 'Datensätze gibt'} es nur auf diesem Gerät, nicht in der Sicherung. ${lost === 1 ? 'Er geht' : 'Sie gehen'} verloren.`, `${lost} record${lost === 1 ? ' exists' : 's exist'} only on this device, not in the backup. ${lost === 1 ? 'It is' : 'They are'} lost.`)}</p>
+    <button class="big-btn primary" data-act="backupAll" data-then="restore">💾 Erst dieses Gerät sichern</button>
+    ${wipeConfirm('confirmRestore', `🗑 ${L(`Alles löschen und ${inFile} Datensätze einspielen`, `Delete everything and restore ${inFile} records`)}`)}`
+    : `<p class="muted small">Auf diesem Gerät gibt es nichts, was nicht auch in der Sicherung ist.</p>
+    <button class="big-btn danger solid" data-act="confirmRestore">🗑 ${L(`Alles löschen und ${inFile} Datensätze einspielen`, `Delete everything and restore ${inFile} records`)}</button>`}`
+    : `<table class="restore-tbl"><thead><tr><th></th><th class="num">in der Datei</th><th class="num">neu</th><th class="num">neuer</th></tr></thead><tbody>
       ${rows.map(([k, label]) => `<tr><td>${label}</td><td class="num">${pv[k].total}</td><td class="num">${pv[k].add || ''}</td><td class="num">${pv[k].upd || ''}</td></tr>`).join('')}
     </tbody></table>
-    <p class="muted small">Es wird nichts gelöscht. Was auf diesem Gerät neuer ist, bleibt so, wie es ist.</p>
-    ${changes ? `<button class="big-btn primary" data-act="confirmRestore">↺ ${L(`Einspielen (${changes} Datensätze)`, `Restore (${changes} records)`)}</button>` : '<p><b>Alles schon aktuell, nichts einzuspielen.</b></p>'}
-    <button class="big-btn" data-act="cancelRestore">${changes ? 'Abbrechen' : 'Schließen'}</button>
+    ${here ? '' : '<p class="muted small">Es wird nichts gelöscht. Was auf diesem Gerät neuer ist, bleibt so, wie es ist.</p>'}
+    ${changes ? `<button class="big-btn primary" data-act="confirmRestore">↺ ${L(`Einspielen (${changes} Datensätze)`, `Restore (${changes} records)`)}</button>` : '<p><b>Alles schon aktuell, nichts einzuspielen.</b></p>'}`}
+    <button class="big-btn" data-act="cancelRestore">${changes || clean ? 'Abbrechen' : 'Schließen'}</button>
   </div>`;
   sheet.classList.add('show');
 }
 async function confirmRestore() {
-  const data = pendingRestore; pendingRestore = null;
-  if (!data) return closeJump();
+  const p = pendingRestore; pendingRestore = null;
+  if (!p) return closeJump();
+  const { data, clean } = p;
+  if (clean && p.pv && Object.values(p.pv).some(x => x.lost) && !wipeWordOk()) return;
   closeJump();
   snack('Sicherung wird eingespielt …');
   try {
+    if (clean) {
+      stopEditing();
+      await wipeLocal();
+      const r = await restoreAll(data);
+      await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); await migrateDoorDone();
+      return reloadWith(L(`Sauber eingespielt: ${r.added} Datensätze. Alles andere wurde gelöscht.`, `Clean restore done: ${r.added} records. Everything else was deleted.`));
+    }
     const mm = await mergeMemory();
     const r = await restoreAll(data);
     await reconcileMerges(mm);
@@ -7215,6 +7252,61 @@ async function confirmRestore() {
     setTimeout(() => snack(L(`Eingespielt: ${r.added} neu, ${r.updated} aktualisiert.${r.keptLocal ? ` ${r.keptLocal} × war hier neuer und bleibt.` : ''}`, `Restored: ${r.added} new, ${r.updated} updated.${r.keptLocal ? ` ${r.keptLocal} × was newer here and was kept.` : ''}`)), 300);
   } catch (e) { snack(L('Einspielen ging nicht: ', 'Restore failed: ') + e.message); }
 }
+
+// ---------- Alles auf diesem Gerät löschen (Neuanfang) ----------
+const wipeWordOk = () => { const v = (document.querySelector('#sheet input[data-wipeword]')?.value || '').trim().toUpperCase(); return v === 'LÖSCHEN' || v === 'LOESCHEN' || v === 'DELETE'; }; // i18n-ok: Eingabe wird in beiden Sprachen angenommen
+// Offene Bearbeitung vergessen, damit nach dem Löschen nichts Altes zurückgeschrieben wird
+function stopEditing() {
+  clearTimeout(saveTimer); saveTimer = null; clearTimeout(visitTimer); visitTimer = null;
+  insp = null; tpl = null; visit = null;
+}
+// Neu laden (frischer Stand, nichts Altes mehr im Speicher), danach die Meldung zeigen
+function reloadWith(msg) {
+  try { sessionStorage.clear(); if (msg) sessionStorage.setItem('afterWipe', msg); } catch {}
+  buzz([20, 40, 20]);
+  history.replaceState(null, '', location.pathname + location.search + '#/');
+  location.reload();
+}
+// Ein anderer Tab hat alles gelöscht: hier nichts mehr speichern, frisch laden
+function dropAndReload() { stopEditing(); reloadWith(''); }
+async function wipeAsk() {
+  if (insp) await saveNow();
+  if (visit) await saveVisit();
+  const c = await localCounts();
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">Alle Daten auf diesem Gerät löschen?</h2>
+    <p class="muted small">Für einen Neuanfang: danach ist die App leer wie beim ersten Öffnen. Sprache und Darstellung bleiben eingestellt.</p>
+    <table class="restore-tbl"><tbody>
+      ${STORE_ROWS.map(([k, label]) => `<tr><td>${label}</td><td class="num">${c[k]}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="muted small">Name und Unterschrift des Prüfers werden auch gelöscht.</p>
+    <p class="${backupDue(true) ? 'attn-t' : 'muted'} small"><span>${esc(backupLast())}</span> <span>Ohne Sicherung lässt sich das nicht rückgängig machen.</span></p>
+    ${total ? '<button class="big-btn primary" data-act="backupAll" data-then="wipe">💾 Erst alles sichern</button>' : ''}
+    ${wipeConfirm('wipeGo', '🗑 Alles endgültig löschen')}
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+}
+async function wipeGo() {
+  if (!wipeWordOk()) return;
+  closeJump();
+  try {
+    stopEditing();
+    await wipeLocal();
+    reloadWith(L('Alle Daten auf diesem Gerät wurden gelöscht.', 'All data on this device was deleted.'));
+  } catch (e) { snack(L('Löschen ging nicht: ', 'Deleting failed: ') + e.message); }
+}
+document.addEventListener('input', (e) => {
+  if (!e.target.matches?.('#sheet input[data-wipeword]')) return;
+  const btn = e.target.closest('.sheet-inner')?.querySelector('button[data-act="wipeGo"], button[data-act="confirmRestore"]');
+  if (btn) btn.disabled = !wipeWordOk();
+});
+document.addEventListener('change', (e) => {
+  if (e.target.matches?.('#sheet input[data-rmode]') && pendingRestore) askRestore(pendingRestore.data, e.target.value === 'clean');
+});
 
 // ---------- Termin senden / empfangen ----------
 async function sendVisit(id) {
@@ -7316,6 +7408,7 @@ async function showVersion() {
   }
   showVersion();
   try { await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); await migrateDoorDone(); } catch (e) { console.warn('Umstellung', e); }
+  try { const m = sessionStorage.getItem('afterWipe'); if (m) { sessionStorage.removeItem('afterWipe'); setTimeout(() => snack(m), 500); } } catch {}
   try { const n = await migrateRestoreLost(); if (n) setTimeout(() => snack(L(`${n} verlorene Angaben an Türen/Toren wiederhergestellt (siehe „Änderungen“ der Tür).`, `${n} lost values restored on doors/gates (see the door's “Changes”).`)), 800); } catch (e) { console.warn('Reparatur', e); }
   // Nach Unterbrechung direkt dort weitermachen, wo man war (innerhalb von 12 Stunden)
   const last = settings.get('last', null);
