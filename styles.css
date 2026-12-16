@@ -1075,3 +1075,10 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .stand-b.on.fertig { background: var(--ok-bg); color: var(--ok); }
 .stand-b.on.arbeit { background: var(--amber-bg); color: var(--amber); }
 .stand-box .muted { flex-basis: 100%; }
+/* Tür ↔ Tor umwandeln: Vorschau, was mitkommt und was nicht passt */
+.conv-box { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--info-bg); border: 1px solid var(--info-line); }
+.conv-box ul { margin: 6px 0 4px; padding-left: 20px; }
+.conv-box li { margin: 2px 0; }
+.conv-box p { margin: 4px 0 0; }
+.conv-box.lost { background: var(--amber-bg); border-color: var(--attn); }
+.conv-box .conv-warn { color: var(--amber); }
