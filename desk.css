@@ -364,6 +364,7 @@ html.desk tr.dt-group.vg-h.lvl2 td { padding-left: 28px; background: none; font-
 .dk-panel.backup-card p { padding: 0 14px; }
 .dk-panel.backup-card p:first-of-type { margin-top: 10px; }
 .dk-panel.backup-card .backup-btns { display: flex; gap: 8px; padding: 0 14px 12px; }
+.dk-panel.backup-card .backup-wipe { margin: 0 14px; padding: 8px 0 12px; }
 
 /* Termin: Häkchen der Wartung und weitere Aufgaben in der Tabelle */
 html.desk .dt td.wcb, html.desk .dt th.wcb { width: 1%; text-align: center; }
