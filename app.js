@@ -517,6 +517,7 @@ async function routeInner() {
       }
     }
     doorNow = insp.gateId && insp.live === false ? await db.get('gates', insp.gateId) : null;
+    if (doorNow && doorNow.templateId !== insp.templateId) doorNow = null; // umgewandelt: Felder passen nicht zueinander
     // Ansicht (nur lesen) nur auf Wunsch; sonst öffnet jedes Protokoll zum Bearbeiten
     document.documentElement.classList.toggle('vl', !!insp.vorlage);
     if (parts[2] === 'v' && insp.vorlage) { history.replaceState(null, '', `#/p/${insp.id}/1`); lastHash = location.hash; parts[2] = '1'; }
@@ -1615,6 +1616,8 @@ async function upsertMasterData() {
   if (!(await db.get('customers', insp.customerId))) await db.put('customers', { id: insp.customerId, ...h.kunde });
   if (!(await db.get('sites', insp.siteId))) await db.put('sites', { id: insp.siteId, customerId: insp.customerId, ...h.objekt });
   if (!g) { g = { id: insp.gateId ||= uid(), templateId: tpl.id, data: {} }; }
+  // Altes Protokoll im anderen Formular (Tür inzwischen in ein Tor umgewandelt oder umgekehrt): schreibt nichts in die Tür
+  if (g.templateId && g.templateId !== tpl.id) { await saveNow(); return; }
   const isNew = !g.siteId;
   // Gibt es schon ein jüngeres Protokoll dieser Tür? Dann nur Lücken füllen, nichts überschreiben.
   const newer = all.some(x => x.id !== insp.id && x.gateId === g.id && isReal(x) && isBefore(insp, x));
@@ -1679,7 +1682,7 @@ async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
   const site = await db.get('sites', g.siteId) || {};
   const cust = await db.get('customers', g.customerId) || {};
   // „Letztes Mal“ = jüngstes Protokoll dieser Tür mit einem Datum vor diesem
-  const last = await latestProto(gateId, null, { datum });
+  const last = await latestProto(gateId, null, { datum }, g.templateId);
   return { gateId, datum, siteId: g.siteId, customerId: g.customerId, templateId: g.templateId,
     header: { kunde: strip(cust), objekt: strip(site), ...gateDataFull(g) }, gateBase: gateDataFull(g),
     secOn: g.secOn ? structuredClone(g.secOn) : last ? secOnFrom(TEMPLATES[g.templateId], last.answers) : null,
@@ -2303,7 +2306,7 @@ async function duplicateGate(gateId, srcInspId = null) {
     if (c.prevId) c.prevId = idMap.get(c.prevId) || null;
     // Werte, die nur von der alten Tür kamen, folgen ab jetzt der neuen Tür (nur das neueste Protokoll folgt ohnehin)
     c.own ||= {}; c.gateBase ||= {};
-    for (const [gid, f] of doorFields(t)) {
+    for (const [gid, f] of doorFields(TEMPLATES[p.templateId] || t)) {
       const v = c.header?.[gid]?.[f.key], sv = gateVal(srcGate, gid, f.key), k = ownKey(gid, f.key);
       if (!c.ownInit ? (!blank(v) && v !== sv && v !== c.gateBase[gid]?.[f.key]) : c.own[k] && v !== sv) c.own[k] = true; else delete c.own[k];
       (c.gateBase[gid] ||= {})[f.key] = gateVal(g, gid, f.key) ?? '';
@@ -2324,6 +2327,176 @@ async function duplicateGate(gateId, srcInspId = null) {
   location.hash = `#/d/${g.id}`;
   const n = protos.length;
   setTimeout(() => snack(L(`${u.noun} dupliziert${n ? ` mit ${n} ${n === 1 ? 'Protokoll' : 'Protokollen'}` : ''}.`, `${T(u.noun)} duplicated${n ? ` with ${n} report${n === 1 ? '' : 's'}` : ''}.`)), 250);
+}
+
+// ---------- Tür ↔ Tor umwandeln ----------
+// Ein Element wurde als Tür angelegt und ist in Wirklichkeit ein Tor (oder umgekehrt). Felder mit gleichem Schlüssel
+// (Nr., Standort, Etage, Typ, Hersteller, Fabr.-Nr., Baujahr) wechseln mit, die Nummer von Tür-Nr. zu Tor-Nr.
+// Felder, die das andere Formular nicht kennt, kommen in die interne Notiz und bleiben an der Tür gemerkt (g.alt),
+// damit ein Zurückwandeln sie wieder einträgt. Notiz, Punkt auf dem Plan, Etage, Kunde, Wartungspflicht, Termine,
+// 📌 Zu prüfen und das Änderungsprotokoll bleiben, wie sie sind.
+// Protokolle: Ältere und unterschriebene bleiben unverändert im alten Formular (so wurde geprüft und gedruckt).
+// Protokolle von heute (oder noch leere) wechseln mit. Häkchen und Fotos an Prüfpunkten, die es im neuen Formular nicht
+// gibt, werden im Protokoll gemerkt (i.alt) und beim Zurückwandeln wiederhergestellt; ihre Notizen kommen in die Bemerkungen.
+const unitFields = (t, perInsp = false) => t.header.filter(g => g.scope === 'gate').flatMap(g => g.fields.filter(f => perInsp || !f.perInspection).map(f => [g.id, f]));
+function convTarget(from, to, key, perInsp = false) {
+  const k = key === from.unit.nr ? to.unit.nr : key;
+  return unitFields(to, perInsp).find(([, f]) => f.key === k) || null;
+}
+// Werte (gate.data oder Kopf eines Protokolls) ins andere Formular: out = neue Werte, moved / lost für die Vorschau
+function convData(src, from, to, perInsp = false) {
+  const out = {}, moved = [], lost = [];
+  for (const [gid, f] of unitFields(from, perInsp)) {
+    const v = src?.[gid]?.[f.key]; if (blank(v)) continue;
+    const m = convTarget(from, to, f.key, perInsp);
+    if (m) { (out[m[0]] ||= {})[m[1].key] = v; moved.push({ f: m[1], v }); } else lost.push({ gid, f, v });
+  }
+  return { out, moved, lost };
+}
+const lostData = (lost) => lost.reduce((o, x) => { (o[x.gid] ||= {})[x.f.key] = x.v; return o; }, {});
+// Gemerkte Werte von früher dort eintragen, wo jetzt nichts steht
+function convRestore(out, saved, to, perInsp = false) {
+  const back = [];
+  for (const [gid, f] of unitFields(to, perInsp)) {
+    const v = saved?.[gid]?.[f.key];
+    if (blank(v) || !blank(out[gid]?.[f.key])) continue;
+    (out[gid] ||= {})[f.key] = v; back.push({ f, v });
+  }
+  return back;
+}
+// Abschnitts-Schalter: gemerkte von früher, sonst Standard des neuen Formulars und gleiche Abschnitte wie bisher
+function convSecOn(so, saved, from, to) {
+  if (saved) return structuredClone(saved);
+  const out = defaultSecOn(to), ids = new Set(from.sections.map(x => x.id));
+  for (const x of to.sections) if (ids.has(x.id) && so?.[x.id] !== undefined) out[x.id] = so[x.id];
+  return out;
+}
+const dropLine = (txt, line) => line && txt ? txt.replace('\n\n' + line, '').replace(line, '').trim() : (txt || '');
+// Protokolle, die mitwechseln: nicht unterschrieben und von heute (oder später), oder noch ganz leer
+const convMoves = (i) => !isSigned(i) && i.status !== 'done' && i.status !== 'wartet' && (dateKey(i.datum) >= dateKey(todayDE()) || !isReal(i));
+const itemsOf = (t) => new Map(t.sections.flatMap(s => s.items.filter(it => it.id).map(it => [it.id, it])));
+
+async function convertPlan(gateId) {
+  const g = await db.get('gates', gateId); if (!g) return null;
+  const from = TEMPLATES[g.templateId] || TEMPLATE_TORE, to = BY_KIND[from.kind === 'tuer' ? 'tor' : 'tuer'];
+  const { out, moved, lost } = convData(g.data, from, to);
+  const back = convRestore(out, g.alt?.[to.id]?.data, to);
+  const protos = (await db.all('inspections')).filter(i => i.gateId === g.id && i.templateId === from.id);
+  const conv = protos.filter(convMoves), keep = protos.filter(i => !convMoves(i));
+  const toItems = itemsOf(to);
+  let ticks = 0, photos = 0, notes = 0;
+  for (const i of conv) for (const [id, a] of Object.entries(i.answers || {})) {
+    if (toItems.has(id)) continue;
+    if (a.s || (a.x !== undefined && a.x !== '' && !(Array.isArray(a.x) && !a.x.length))) ticks++;
+    photos += a.photos?.length || 0; if (a.note) notes++;
+  }
+  const nr = out[to.unit.group]?.[to.unit.nr];
+  const twins = nr ? (await db.all('gates')).filter(x => x.id !== g.id && x.siteId === g.siteId && gateKind(x) === to.kind && normNr(gateUnit(x).nr) === normNr(nr)) : [];
+  return { g, from, to, out, moved, lost, back, conv, keep, ticks, photos, notes, twins, site: await db.get('sites', g.siteId) };
+}
+
+let pendingConv = null;
+async function askConvert(gateId) {
+  await flushReg();
+  if (insp) await saveNow();
+  const p = await convertPlan(gateId); if (!p) return;
+  pendingConv = gateId;
+  const { from, to } = p, u = gateUnit(p.g), toTor = to.kind === 'tor';
+  const val = (f, v) => esc(fmtDoorVal(f.key, v, p.site));
+  const li = (f, v, extra = '') => `<li><span>${esc(f.label)}</span>: <b>${val(f, v)}</b>${extra}</li>`;
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner conv-sheet">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">🔁 ${toTor ? 'In Tor umwandeln?' : 'In Tür umwandeln?'}</h2>
+    <p><b>${u.nr ? `${esc(u.nrLabel)} ${esc(u.nr)} · ` : ''}${esc(u.standort || p.g.standort || u.noun)}</b></p>
+    <div class="conv-box"><b>✓ ${L('Wird übernommen', 'Carried over')}</b>
+      ${p.moved.length || p.back.length ? `<ul>${p.moved.map(x => li(x.f, x.v)).join('')}${p.back.map(x => li(x.f, x.v, ` <span class="muted small">${L('(von früher)', '(from before)')}</span>`)).join('')}</ul>` : ''}
+      <p class="muted small">${L('Interne Notiz, Punkt auf dem Plan, Etage, Kunde, Wartungspflicht, Termine, „Zu prüfen“ und Änderungen bleiben.', 'Internal note, plan pin, floor, customer, maintenance duty, appointments, “To check” and the change log stay.')}</p></div>
+    ${p.lost.length ? `<div class="conv-box lost"><b>⚠ ${toTor ? 'Gibt es beim Tor nicht' : 'Gibt es bei der Tür nicht'}</b>
+      <ul>${p.lost.map(x => li(x.f, x.v)).join('')}</ul>
+      <p class="muted small">${L('Diese Angaben kommen in die interne Notiz. Beim Zurückwandeln werden sie wieder eingetragen.', 'These details go into the internal note. Converting back fills them in again.')}</p></div>` : ''}
+    ${p.conv.length || p.keep.length ? `<div class="conv-box"><b>📄 Protokolle</b><ul>
+      ${p.conv.length ? `<li>${L(`${cnt(p.conv.length, 'Protokoll', 'Protokolle')} von heute ${p.conv.length === 1 ? 'wechselt' : 'wechseln'} ins ${esc(to.unit.noun)}-Formular.`, `${cnt(p.conv.length, 'Protokoll', 'Protokolle')} from today ${p.conv.length === 1 ? 'moves' : 'move'} to the ${esc(lc(to.unit.noun))} form.`)}</li>` : ''}
+      ${p.ticks || p.photos ? `<li class="conv-warn">${L(`${p.ticks ? `${p.ticks} ${p.ticks === 1 ? 'Antwort' : 'Antworten'}` : ''}${p.ticks && p.photos ? ' und ' : ''}${p.photos ? cnt(p.photos, 'Foto', 'Fotos') : ''} an Prüfpunkten, die es dort nicht gibt, ${p.ticks + p.photos === 1 ? 'wird' : 'werden'} ausgeblendet und beim Zurückwandeln wiederhergestellt.`, `${p.ticks ? `${p.ticks} ${p.ticks === 1 ? 'answer' : 'answers'}` : ''}${p.ticks && p.photos ? ' and ' : ''}${p.photos ? cnt(p.photos, 'Foto', 'Fotos') : ''} on check items that do not exist there ${p.ticks + p.photos === 1 ? 'is' : 'are'} hidden and restored when converting back.`)}</li>` : ''}
+      ${p.notes ? `<li>${L(`${p.notes === 1 ? 'Die Notiz an einem solchen Prüfpunkt kommt' : `Die ${p.notes} Notizen an solchen Prüfpunkten kommen`} in die Bemerkungen.`, `${p.notes === 1 ? 'The note on such a check item goes' : `The ${p.notes} notes on such check items go`} into the remarks.`)}</li>` : ''}
+      ${p.keep.length ? `<li>${L(`${cnt(p.keep.length, 'älteres Protokoll', 'ältere Protokolle')} ${p.keep.length === 1 ? 'bleibt' : 'bleiben'} unverändert als ${esc(from.unit.noun)}-${p.keep.length === 1 ? 'Protokoll' : 'Protokolle'} (so wurde geprüft und gedruckt).`, `${cnt(p.keep.length, 'älteres Protokoll', 'ältere Protokolle')} ${p.keep.length === 1 ? 'stays' : 'stay'} unchanged as ${esc(lc(from.unit.noun))} ${p.keep.length === 1 ? 'report' : 'reports'} (as inspected and printed).`)}</li>` : ''}
+    </ul></div>` : ''}
+    ${p.twins.length ? `<p class="red small">⚠ ${L(`${esc(to.unit.nrLabel)} ${esc(p.out[to.unit.group][to.unit.nr])} gibt es an diesem Objekt schon.`, `${esc(T(to.unit.nrLabel))} ${esc(p.out[to.unit.group][to.unit.nr])} already exists at this site.`)}</p>` : ''}
+    <button class="big-btn primary" data-act="convGo">🔁 ${toTor ? 'In Tor umwandeln' : 'In Tür umwandeln'}</button>
+    <button class="big-btn" data-act="cancelDel">Abbrechen</button>
+  </div>`;
+  sheet.classList.add('show');
+}
+
+async function convertGate(gateId) {
+  const p = await convertPlan(gateId); if (!p) return;
+  const { g, from, to, out, lost } = p, stamp = todayDE();
+  // Tür / Tor
+  const saved = g.alt?.[to.id];
+  g.alt = { ...(g.alt || {}) }; delete g.alt[to.id];
+  let note = dropLine(g.intNote, saved?.note);
+  const line = lost.length ? `${from.kind === 'tuer' ? 'Als Tür erfasst' : 'Als Tor erfasst'} (bis ${stamp}): ${lost.map(x => `${x.f.label}: ${fmtDoorVal(x.f.key, x.v, p.site)}`).join(' · ')}` : ''; // i18n-ok: gespeicherter Text der Notiz
+  if (line) note = note ? `${note}\n\n${line}` : line;
+  if (lost.length || g.secOn) g.alt[from.id] = { data: lostData(lost), secOn: g.secOn ? structuredClone(g.secOn) : null, note: line };
+  if (!Object.keys(g.alt).length) delete g.alt;
+  if (note) g.intNote = note; else delete g.intNote;
+  g.secOn = convSecOn(g.secOn, saved?.secOn, from, to);
+  g.data = out; g.templateId = to.id;
+  g.todos = (g.todos || []).map(t => {
+    const m = t.ref?.match(/^h:([^.]+)\.(.+)$/), tg = m && convTarget(from, to, m[2]);
+    return tg ? { ...t, ref: `h:${tg[0]}.${tg[1].key}`, label: tg[1].label } : t;
+  });
+  logDoor(g, [{ field: 'Tür / Tor', from: from.unit.noun, to: to.unit.noun }], 'umgewandelt');
+  // Offene Protokolle wechseln mit
+  const toItems = itemsOf(to), fromItems = itemsOf(from);
+  for (const i of p.conv) {
+    const keepIt = await db.get('inspections', i.id); if (!keepIt) continue;
+    const isav = keepIt.alt?.[to.id];
+    const h = convData(keepIt.header, from, to, true);
+    convRestore(h.out, isav?.header, to, true);
+    const answers = {}, dropped = {}, lines = [];
+    for (const [id, a] of Object.entries(keepIt.answers || {})) {
+      if (toItems.has(id)) answers[id] = a;
+      else { dropped[id] = a; if (a.note) lines.push(`${fromItems.get(id)?.label || id}: ${a.note}`); }
+    }
+    for (const [id, a] of Object.entries(isav?.answers || {})) if (toItems.has(id) && !answers[id]) answers[id] = a;
+    let remarks = dropLine(keepIt.remarks, isav?.remarks);
+    const add = lines.length ? `Aus dem ${from.unit.noun}-Protokoll:\n${lines.join('\n')}` : ''; // i18n-ok: Bemerkung im Protokoll (Ausdruck bleibt deutsch)
+    if (add) remarks = remarks ? `${remarks}\n\n${add}` : add;
+    const ids = new Set(to.sections.map(x => x.id)), checked = {};
+    for (const [k, v] of Object.entries(keepIt.checked || {})) if (k === 'head' || k === 'finish' || ids.has(k)) checked[k] = v;
+    const own = {};
+    for (const k of Object.keys(keepIt.own || {})) { const [, key] = k.split('.'), m = convTarget(from, to, key, true); if (m) own[ownKey(m[0], m[1].key)] = true; }
+    const alt = { ...(keepIt.alt || {}) }; delete alt[to.id];
+    alt[from.id] = { header: lostData(h.lost), answers: dropped, secOn: keepIt.secOn || null, checked: keepIt.checked || null, remarks: add };
+    Object.assign(keepIt, {
+      templateId: to.id, templateVersion: to.version, alt,
+      header: { kunde: keepIt.header?.kunde || {}, objekt: keepIt.header?.objekt || {}, ...Object.fromEntries(to.header.filter(x => x.scope === 'gate').map(x => [x.id, {}])), ...h.out },
+      answers, remarks, checked, own, ownInit: true,
+      secOn: convSecOn(keepIt.secOn, isav?.secOn, from, to),
+      gateBase: gateDataFull(g), prev: null, prevId: null, prevDatum: null, prevRemarks: '', lastStep: 0,
+    });
+    delete keepIt.maxStep;
+    if (keepIt.freshSent) keepIt.freshSent = convData(keepIt.freshSent, from, to, true).out;
+    await db.put('inspections', keepIt);
+  }
+  await saveGate(g, { last: true });
+  return p;
+}
+async function convertGo() {
+  const id = pendingConv; pendingConv = null; closeJump();
+  if (!id) return;
+  if (insp) await saveNow();
+  const here = insp?.id;
+  const p = await convertGate(id); if (!p) return;
+  // Offenes Protokoll und Türseite neu laden (sonst schriebe der alte Stand im Speicher zurück)
+  if (here) { insp = null; tpl = null; }
+  curDoor = null;
+  buzz();
+  // Ein mitgewandeltes Protokoll beginnt wieder bei den Stammdaten (die Abschnitte sind jetzt andere)
+  const h = here && p.conv.some(i => i.id === here) && /^#\/p\//.test(location.hash) ? `#/p/${here}/0` : null;
+  if (h && location.hash !== h) location.hash = h; else await route();
+  setTimeout(() => snack(p.to.kind === 'tor' ? 'In ein Tor umgewandelt.' : 'In eine Tür umgewandelt.'), 250);
 }
 
 // ---------- Löschen ----------
@@ -2750,7 +2923,7 @@ async function openMenu(forWhat, id) {
     const g = await db.get('gates', id); if (!g) return;
     title = g.standort || g.label || 'Tür / Tor';
     const gst = await db.get('sites', g.siteId);
-    rows = [...(/^#\/d\//.test(location.hash) ? [] : [go(`#/d/${g.id}`, '🚪 Öffnen')]), ...(floorsOf(gst).some(f => f.map) ? [btn('planFor', g.id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []), btn('moveDoorsAsk', g.id, '⇄ Kunde ändern'), btn('dupGate', g.id, `⧉ ${gateUnit(g).noun} duplizieren`), del('gate', g.id, `${gateUnit(g).noun} löschen`)];
+    rows = [...(/^#\/d\//.test(location.hash) ? [] : [go(`#/d/${g.id}`, '🚪 Öffnen')]), ...(floorsOf(gst).some(f => f.map) ? [btn('planFor', g.id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []), btn('moveDoorsAsk', g.id, '⇄ Kunde ändern'), btn('dupGate', g.id, `⧉ ${gateUnit(g).noun} duplizieren`), btn('convertAsk', g.id, gateKind(g) === 'tuer' ? '🔁 In Tor umwandeln' : '🔁 In Tür umwandeln'), del('gate', g.id, `${gateUnit(g).noun} löschen`)];
   } else if (forWhat === 'vdoor') {
     // Tür in einem Termin
     const g = await db.get('gates', id); if (!g || !visit) return;
@@ -2765,6 +2938,7 @@ async function openMenu(forWhat, id) {
       go(`#/d/${id}`, `🚪 ${L(`${zuDer(u.noun)} (Daten und alle Protokolle)`, `To ${lc(u.noun)} (data and all reports)`)}`),
       ...(floorsOf(await db.get('sites', g.siteId)).some(f => f.map) ? [btn('planFor', id, `📍 ${g.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
       ...(p ? [btn('dupInVisit', p.id, `⧉ ${u.noun} duplizieren`), go(`#/druck/${p.id}`, L(`🖨 Neuestes Protokoll drucken (${esc(p.datum || 'ohne Datum')})`, `🖨 Print latest report (${esc(p.datum || 'no date')})`))] : []),
+      btn('convertAsk', id, gateKind(g) === 'tuer' ? '🔁 In Tor umwandeln' : '🔁 In Tür umwandeln'),
       del('vdoor', `${visit.id}:${id}`, 'Aus diesem Termin entfernen'),
       del('gate', id, `${u.noun} löschen (aus dem Register)`),
     ];
@@ -2791,7 +2965,7 @@ async function openMenu(forWhat, id) {
       ...(forWhat === 'item' ? [go(`#/p/${i.id}/0`, '✎ Daten bearbeiten')] : [go(`#/p/${i.id}/0`, '✎ Stammdaten')]),
       ...(gate && !(DESK && insp?.id === i.id) ? [go(`#/d/${gate.id}`, `🚪 ${L(`${zuDer(u.noun)} (Daten und alle Protokolle)`, `To ${lc(u.noun)} (data and all reports)`)}`)] : []),
       ...(gate && floorsOf(await db.get('sites', gate.siteId)).some(f => f.map) ? [btn('planFor', gate.id, `📍 ${gate.pos ? 'Auf dem Plan zeigen' : 'Auf dem Plan setzen'}`)] : []),
-      ...(gate ? [btn('duplicate', i.id, `⧉ ${u.noun} duplizieren`)] : []),
+      ...(gate ? [btn('duplicate', i.id, `⧉ ${u.noun} duplizieren`), btn('convertAsk', gate.id, gateKind(gate) === 'tuer' ? '🔁 In Tor umwandeln' : '🔁 In Tür umwandeln')] : []),
       go(`#/druck/${i.id}`, '🖨 Drucken / PDF'),
       del('inspection', i.id, 'Protokoll löschen'),
       ...(gate ? [del('gate', gate.id, `${u.noun} löschen (aus dem Register)`)] : []),
@@ -3567,7 +3741,13 @@ function openCount(i) {
     + secs.filter(x => i.checked?.[x.id] === false).length;
 }
 // Folgt das Protokoll der Tür? Nur das neueste einer Tür; ältere behalten ihre Werte von damals.
-async function isLive(i) { return !i.gateId || !(await db.all('inspections')).some(x => x.id !== i.id && x.gateId === i.gateId && isBefore(i, x)); }
+// Ein Protokoll im anderen Formular (Tür später in ein Tor umgewandelt oder umgekehrt) folgt der Tür nicht mehr
+async function isLive(i) {
+  if (!i.gateId) return true;
+  const g = await db.get('gates', i.gateId);
+  if (g && g.templateId !== i.templateId) return false;
+  return !(await db.all('inspections')).some(x => x.id !== i.id && x.gateId === i.gateId && isBefore(i, x));
+}
 const isSigned = (i) => !!(i?.sig?.ag?.img || i?.sig?.ag?.paper || i?.legacyDone);
 // Unterschriften-Teil im Abschluss ein-/ausschaltbar (insp.sigOn). Neue Protokolle: wie zuletzt eingestellt, sonst aus.
 // Ältere Protokolle ohne Schalter: an, wenn dort schon unterschrieben oder etwas eingetragen wurde.
@@ -3635,7 +3815,8 @@ function isBefore(x, ref) {
   return a < b || (a === b && (!protoAt(ref) || protoAt(x) < protoAt(ref)));
 }
 // Jüngstes erledigtes Protokoll der Tür; mit before nur solche, die davor liegen (für „letztes Mal“)
-async function latestProto(gid, exclId = null, before = null) { return protosOf(gid, await db.all('inspections')).find(i => i.id !== exclId && (!before || isBefore(i, before))) || null; }
+// tplId: nur Protokolle im selben Formular (nach Umwandeln Tür ↔ Tor passen die Prüfpunkte nicht zum „letzten Mal“)
+async function latestProto(gid, exclId = null, before = null, tplId = null) { return protosOf(gid, await db.all('inspections')).find(i => i.id !== exclId && (!before || isBefore(i, before)) && (!tplId || i.templateId === tplId)) || null; }
 const hasName = (s) => !!(s?.name || s?.strasse);
 const sname = (s) => [s?.name, s?.strasse].filter(Boolean).join(', ') || 'Objekt ohne Namen';
 const anDer = (kind) => kind === 'tuer' ? 'an der Tür' : 'am Tor';
@@ -3745,7 +3926,7 @@ async function refreshFromDoor(i) {
 // Ändert sich das Datum, wechselt der Vergleich mit. Übernommene Messwerte wechseln mit, eigene Eingaben bleiben.
 async function refreshPrev(i) {
   if (!i.gateId) return false;
-  const lp = await latestProto(i.gateId, i.id, i);
+  const lp = await latestProto(i.gateId, i.id, i, i.templateId);
   if ((lp?.id || null) === (i.prevId || null) && (lp || !i.prev)) return false;
   const old = i.prev || {};
   Object.assign(i, { prev: lp ? structuredClone(lp.answers || {}) : null, prevDatum: lp?.datum || null, prevRemarks: lp?.remarks || '', prevId: lp?.id || null });
@@ -4604,7 +4785,7 @@ async function renderDoor(id) {
     return `<a class="link" href="#/t/${v.id}">${esc(v.datum || 'ohne Datum')}</a>${ok ? ' ✓' : ''}`; }).join(' · ')}</p>` : '';
   const protoRow = (i) => {
     const [cls, label] = itemState(i);
-    const src = i.sig?.ag?.paper ? 'auf Papier unterschrieben' : '';
+    const src = [i.sig?.ag?.paper ? 'auf Papier unterschrieben' : '', kindOf(i) && kindOf(i) !== t.kind ? (kindOf(i) === 'tuer' ? 'Tür-Protokoll' : 'Tor-Protokoll') : ''].filter(Boolean).map(x => `<span>${x}</span>`).join(' · ');
     const act = `data-act="open" data-id="${i.id}"`;
     return DESK ? `<tr class="dt-click" ${act}><td class="nw"><b>${esc(i.datum || '–')}</b></td><td>${src}</td><td>${esc(i.header?.kunde?.name || '')}</td>
         <td><span class="pill ${cls === 'maengel' ? 'red' : cls === 'fertig' ? 'green' : cls === 'arbeit' ? 'attn' : ''}">${esc(label)}</span></td><td class="muted">${esc((i.remarks || '').split('\n')[0].slice(0, 80))}</td></tr>`
@@ -6625,7 +6806,7 @@ document.addEventListener('click', async (e) => {
       return askDelete(b.dataset.kind, b.dataset.id);
     }
     case 'confirmDel': { closeJump(); const p = pendingDelete; pendingDelete = null; await runDelete(p); buzz([20, 40, 20]); await rerenderAfterDelete(p); return setTimeout(() => snack('Gelöscht.'), 250); }
-    case 'cancelDel': pendingDelete = null; mg = null; return closeJump();
+    case 'cancelDel': pendingDelete = null; mg = null; pendingConv = null; return closeJump();
     case 'fileDel': return askFileDel(b.dataset.key, b.dataset.id);
     case 'fileDelYes': closeJump(); return delFile(b.dataset.key, b.dataset.id);
     case 'mergeSite': return openMerge('site', b.dataset.id);
@@ -6755,6 +6936,8 @@ document.addEventListener('click', async (e) => {
     case 'printBack': return (location.hash = b.dataset.href || '#/');
     case 'doPrint': return window.print();
     case 'dupGate': { closeJump(); return duplicateGate(b.dataset.id); }
+    case 'convertAsk': return askConvert(b.dataset.id);
+    case 'convGo': return convertGo();
     case 'duplicate': { closeJump(); if (insp) await saveNow(); return duplicateItem(b.dataset.id); }
   }
 });
