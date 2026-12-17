@@ -528,7 +528,7 @@ async function routeInner() {
       return renderView();
     }
     viewMode = false; deskShown = null;
-    step = Math.max(0, Math.min(stepCount() - 1, parseInt(parts[2] ?? insp.lastStep ?? 0, 10) || 0));
+    step = Math.max(0, Math.min(stepCount() - 1, parseInt(parts[2] ?? (insp.lastStep > 0 ? insp.lastStep : 1), 10) || 0));
     if (step > (insp.maxStep ?? 0)) insp.maxStep = step;
     settings.set('last', { id: insp.id, step, at: Date.now() });
     keepAwake();
@@ -820,7 +820,8 @@ function openKindPicker() {
   sheet.classList.add('show');
 }
 
-async function newInspection(prefill = {}, { open = true, step: startStep = 0 } = {}) {
+// Ein neues Protokoll beginnt beim ersten Abschnitt (die Stammdaten kommen von der Tür und sind über „Daten ›“ erreichbar)
+async function newInspection(prefill = {}, { open = true, step: startStep = 1 } = {}) {
   const tplNew = TEMPLATES[prefill.templateId] || BY_KIND[prefill.kind] || TEMPLATE_TORE;
   // Antworten der letzten Prüfung dieses Tors als Vorschlag (nicht als Antwort) mitnehmen
   const prev = prefill.prev || null;
