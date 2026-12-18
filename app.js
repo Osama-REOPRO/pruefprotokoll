@@ -528,7 +528,7 @@ async function routeInner() {
       return renderView();
     }
     viewMode = false; deskShown = null;
-    step = Math.max(0, Math.min(stepCount() - 1, parseInt(parts[2] ?? (insp.lastStep > 0 ? insp.lastStep : 1), 10) || 0));
+    step = Math.max(0, Math.min(stepCount() - 1, parseInt(parts[2] ?? insp.lastStep ?? 0, 10) || 0));
     if (step > (insp.maxStep ?? 0)) insp.maxStep = step;
     settings.set('last', { id: insp.id, step, at: Date.now() });
     keepAwake();
@@ -565,7 +565,7 @@ function openDoorFromPlan(gid) { if (DESK) window.open(`${location.pathname}${lo
 // Im Termin öffnet die Tür (Zeile, Name, PC-Tabelle) immer die Seite der Tür. Nur die Aufgabe „Wartung“ darunter öffnet
 // das heutige Protokoll (wartHref), sonst ebenfalls die Tür. Der Termin steht im Link, damit ein neuer Tab ihn kennt.
 const wartToday = (r, v = visit) => { const p = r.wartung && r.proto; return p && v && dateKey(p.datum) === dateKey(v.datum || todayDE()) ? p : null; };
-const wartHref = (r, v = visit) => { const p = wartToday(r, v); return p ? `#/p/${p.id}/${p.lastStep > 0 ? p.lastStep : 1}/t/${v.id}` : `#/d/${r.id}`; };
+const wartHref = (r, v = visit) => { const p = wartToday(r, v); return p ? `#/p/${p.id}/${p.lastStep ?? 0}/t/${v.id}` : `#/d/${r.id}`; };
 // Kennzeichen an der Wartung, wenn sie zum Protokoll führt (nicht zur Tür)
 const wartGo = (r, v = visit) => wartToday(r, v) ? ` <span class="link-ish small">📄 Protokoll ›</span>` : '';
 
@@ -820,8 +820,8 @@ function openKindPicker() {
   sheet.classList.add('show');
 }
 
-// Ein neues Protokoll beginnt beim ersten Abschnitt (die Stammdaten kommen von der Tür und sind über „Daten ›“ erreichbar)
-async function newInspection(prefill = {}, { open = true, step: startStep = 1 } = {}) {
+// Ein neues Protokoll beginnt ganz oben bei den Stammdaten
+async function newInspection(prefill = {}, { open = true, step: startStep = 0 } = {}) {
   const tplNew = TEMPLATES[prefill.templateId] || BY_KIND[prefill.kind] || TEMPLATE_TORE;
   // Antworten der letzten Prüfung dieses Tors als Vorschlag (nicht als Antwort) mitnehmen
   const prev = prefill.prev || null;
@@ -1694,7 +1694,7 @@ async function prefillFromGate(gateId, { datum = todayDE() } = {}) {
 async function fromGate(gateId) {
   const i = chainStart(), vid = i >= 0 && hParts(trail[i].h)[0] === 't' ? hParts(trail[i].h)[1] : null;
   const v = vid && await db.get('visits', vid);
-  if (v && (await todosOf(v.id)).some(t => t.gateId === gateId)) { const rec = await newProtoFor(gateId, v); return (location.hash = `#/p/${rec.id}/1`); }
+  if (v && (await todosOf(v.id)).some(t => t.gateId === gateId)) { const rec = await newProtoFor(gateId, v); return (location.hash = `#/p/${rec.id}/0`); }
   await newInspection(await prefillFromGate(gateId));
 }
 
@@ -2109,7 +2109,7 @@ async function newVisit(pair = null) {
 }
 function openItem(i) {
   if (!i) return;
-  const st = i.lastStep > 0 ? i.lastStep : 1;
+  const st = i.lastStep ?? 0;
   location.hash = `#/p/${i.id}/${st}`;
 }
 // Zu welchem Termin gehört das gerade offene Protokoll? Nur für die Bedienung (Nächstes, Zurück, Name des Kunden),
@@ -2120,7 +2120,7 @@ const ctxVid = (i = insp) => (i && PCTX[i.id]) || null;
 // Neues Protokoll für eine Tür, mit dem Datum des Termins; „letztes Mal“ ist das jüngste davor
 async function newProtoFor(gid, v = null) {
   const pre = await prefillFromGate(gid, { datum: v?.datum || todayDE() });
-  const rec = await newInspection({ ...pre, agName: v?.agName || '' }, { open: false, step: 1 });
+  const rec = await newInspection({ ...pre, agName: v?.agName || '' }, { open: false });
   if (v) setCtx(rec.id, v.id);
   return rec;
 }
@@ -6765,7 +6765,7 @@ document.addEventListener('click', async (e) => {
     case 'tsSave': return tsSave(b);
     case 'tsTyp': { const g = b.parentElement; g.dataset.v = b.dataset.v; g.querySelectorAll('.chip').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); return; }
     case 'vAddWartung': { closeJump(); const g = await db.get('gates', b.dataset.id); if (!g || !visit) return; await addTodo(visit, { typ: 'wartung', gateId: g.id, pairId: pairForTodo(visit, { pairId: null }, g)?.id }); return rerenderVisitKeep(); }
-    case 'vNewProto': { closeJump(); if (!visit) return; await saveVisit(); const rec = await newProtoFor(b.dataset.id, visit); return (location.hash = `#/p/${rec.id}/1`); }
+    case 'vNewProto': { closeJump(); if (!visit) return; await saveVisit(); const rec = await newProtoFor(b.dataset.id, visit); return (location.hash = `#/p/${rec.id}/0`); }
     case 'dupInVisit': { closeJump(); if (visit) setCtx(b.dataset.id, visit.id); return duplicateItem(b.dataset.id); }
     case 'openVisit': if (visit) await saveVisit(); return (location.hash = `#/t/${b.dataset.id}`);
     case 'editVisit': return (location.hash = `#/t/${visit.id}/edit`);
