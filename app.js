@@ -5,7 +5,7 @@ import { printTore } from './print-tore.js';
 import { printTuer } from './print-tuer.js';
 import { printNoWp } from './print-nowp.js';
 import { LANG, setLang, startI18n, L, lc, cnt, tr as T } from './i18n.js';
-import { exportVisit, sendFile, importFile, fileName } from './sync.js';
+import { exportVisit, sendFile, readFile, previewData, importData, fileName } from './sync.js';
 import { exportAll, backupFileName, isBackup, previewRestore, restoreAll, localCounts, wipeLocal } from './backup.js';
 import { mountPlan, preparePlanImage } from './plan.js';
 import { mountMarkup, moveMarks, markSvg, INKS, WIDTHS } from './markup.js';
@@ -6788,6 +6788,8 @@ document.addEventListener('click', async (e) => {
     case 'wipeGo': return wipeGo();
     case 'confirmRestore': return confirmRestore();
     case 'cancelRestore': pendingRestore = null; return closeJump();
+    case 'confirmReceive': return confirmReceive();
+    case 'cancelReceive': pendingReceive = null; closeJump(); return snack(L('Abgelehnt. Auf diesem Gerät hat sich nichts geändert.', 'Rejected. Nothing changed on this device.'));
     case 'guideClose': { const r = guideReturn; guideReturn = null; if (r && !isGuide(r.hash)) { pendingY = r.y; return (location.hash = r.hash || '#/'); } return (location.hash = '#/'); }
     case 'guideToc': return openGuideToc(sheet);
     case 'zoomClose': return closeZoom();
@@ -7514,21 +7516,118 @@ async function receiveFile(file) {
       try { const head = await file.slice(0, 200).text(); if (head.includes('"hotz-pruefprotokoll-sicherung"')) data = JSON.parse(await file.text()); } catch { throw new Error('Die Sicherungsdatei ist beschädigt oder unvollständig.'); }
       if (data) { if (!isBackup(data)) throw new Error('Die Sicherungsdatei ist beschädigt oder unvollständig.'); return askRestore(data); }
     }
-    const mm = await mergeMemory();
-    const r = await importFile(file);
-    await reconcileMerges(mm);
-    await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); await migrateDoorDone();
-    insp = null; tpl = null;
-    const parts = [];
-    if (r.isNew) parts.push('Neuer Termin übernommen.');
-    else if (r.added + r.updated) parts.push(`Termin aktualisiert (${r.added + r.updated} Änderungen).`);
-    else parts.push(r.keptLocal ? 'Nichts überschrieben: hier ist schon der neuere Stand.' : 'Nichts Neues, alles schon aktuell.');
-    if (r.keptLocal && (r.isNew || r.added + r.updated)) parts.push(`${r.keptLocal} × war hier neuer und bleibt.`);
-    buzz();
-    if (location.hash === `#/t/${r.visitId}`) await route(); else location.hash = `#/t/${r.visitId}`;
-    setTimeout(() => snack(parts.join(' ')), 300);
+    const data = await readFile(file);
+    const pv = await previewData(data);
+    // Erst zeigen, was sich ändert (Konflikte zuerst), dann übernehmen oder ablehnen
+    if (!pv.items.some(x => x.kind !== 'keep') && !pv.photosNew) {
+      const keep = pv.items.length;
+      return snack(keep ? L('Nichts übernommen: hier ist schon der neuere Stand.', 'Nothing received: this device already has the newer version.') : L('Nichts Neues, alles schon aktuell.', 'Nothing new, everything is up to date.'));
+    }
+    return askReceive(data, pv);
   } catch (e) { snack(e.message); }
 }
+async function applyReceive(data, choices) {
+  const mm = await mergeMemory();
+  const r = await importData(data, choices);
+  await reconcileMerges(mm);
+  await migrateSigned(); await migrateKopie(); await migrateTodos(); await migrateStamm(); await migrateDoorDone();
+  insp = null; tpl = null;
+  const parts = [];
+  if (r.isNew) parts.push(L('Neuer Termin übernommen.', 'New appointment received.'));
+  else if (r.added + r.updated) parts.push(L(`Termin aktualisiert (${r.added + r.updated} Änderungen).`, `Appointment updated (${r.added + r.updated} changes).`));
+  else parts.push(r.keptLocal ? L('Nichts überschrieben: hier ist schon der neuere Stand.', 'Nothing overwritten: this device already has the newer version.') : L('Nichts Neues, alles schon aktuell.', 'Nothing new, everything is up to date.'));
+  if (r.keptLocal && (r.isNew || r.added + r.updated)) parts.push(L(`${r.keptLocal} × war hier neuer und bleibt.`, `${r.keptLocal} × was newer here and was kept.`));
+  buzz();
+  if (location.hash === `#/t/${r.visitId}`) await route(); else location.hash = `#/t/${r.visitId}`;
+  setTimeout(() => snack(parts.join(' ')), 300);
+}
+
+// Vorschau beim Empfangen: was kommt dazu, was wird überschrieben, wo wurde auf beiden Geräten geändert
+let pendingReceive = null;
+const SYNC_STORES = { visits: ['Termin', 'Termine'], customers: ['Kunde', 'Kunden'], sites: ['Objekt', 'Objekte'], gates: ['Tür oder Tor', 'Türen und Tore'], inspections: ['Protokoll', 'Protokolle'], aufgaben: ['Aufgabe', 'Aufgaben'] };
+const fmtStamp = (iso) => { const d = iso && new Date(iso); return d && !isNaN(d) ? `${fmtDay(iso)} ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : '?'; };
+function syncLabel(it, data, gById) {
+  const r = it.incoming, gl = (g) => { if (!g) return ''; const u = gateUnit(g); return `${T(u.noun)} ${u.nr || ''}${u.standort ? ` · ${u.standort}` : ''}`.trim(); };
+  switch (it.store) {
+    case 'visits': return `${T('Termin')} ${r.datum || ''}`.trim();
+    case 'customers': return r.name || T('Kunde');
+    case 'sites': return [r.name, r.strasse].filter(Boolean).join(', ') || T('Objekt');
+    case 'gates': return gl(r);
+    case 'inspections': return L(`Protokoll ${r.datum || ''} · ${gl(gById.get(r.gateId))}`, `Report ${r.datum || ''} · ${gl(gById.get(r.gateId))}`);
+    case 'aufgaben': return [T(TYPEN[r.typ] || 'Aufgabe'), gl(gById.get(r.gateId)) || r.text].filter(Boolean).join(' · ');
+  }
+  return r.id;
+}
+// Was sich ändert, in Worten (nur für Türen und Protokolle genauer)
+function syncWhat(it) {
+  const a = it.local, b = it.incoming; if (!a) return '';
+  const diff = (x, y) => JSON.stringify(x ?? null) !== JSON.stringify(y ?? null);
+  if (it.store === 'gates') {
+    const out = [];
+    for (const [gid, f] of doorFields(TEMPLATES[b.templateId] || TEMPLATE_TORE)) if (diff(gateVal(a, gid, f.key) || '', gateVal(b, gid, f.key) || '')) out.push(T(f.label));
+    if (diff(a.keineWartung, b.keineWartung) || diff(a.wpGrund, b.wpGrund)) out.push(T('Wartungspflicht'));
+    if (diff(a.pos, b.pos)) out.push(L('Position auf dem Plan', 'Position on the plan'));
+    if (diff(a.todos, b.todos)) out.push('📌 ' + T('Zu prüfen'));
+    return [...new Set(out)].join(', ');
+  }
+  if (it.store === 'inspections') {
+    const ks = new Set([...Object.keys(a.answers || {}), ...Object.keys(b.answers || {})]);
+    const n = [...ks].filter(k => diff(a.answers?.[k], b.answers?.[k])).length;
+    return n ? L(`${n} ${n === 1 ? 'Prüfpunkt' : 'Prüfpunkte'} anders`, `${n} check item${n === 1 ? '' : 's'} differ`) : '';
+  }
+  return '';
+}
+async function askReceive(data, pv) {
+  const gById = new Map((await db.all('gates')).map(g => [g.id, g]));
+  for (const g of data.gates || []) gById.set(g.id, g);
+  pendingReceive = { data, pv };
+  const by = (k) => pv.items.filter(x => x.kind === k);
+  const conf = by('conflict'), upd = by('update'), add = by('new'), keep = by('keep');
+  const row = (it) => { const w = syncWhat(it); return `<li><span>${esc(syncLabel(it, data, gById))}</span>${w ? `<span class="muted small">${esc(w)}</span>` : ''}</li>`; };
+  const counts = (list) => Object.entries(SYNC_STORES).map(([st, [one, many]]) => { const n = list.filter(x => x.store === st).length; return n ? cnt(n, one, many) : ''; }).filter(Boolean);
+  const opt = (it, v, on, title, at) => `<label class="restore-mode${on ? ' on' : ''}"><input type="radio" name="sc-${it.incoming.id}" value="${v}" data-sconf="${it.incoming.id}"${on ? ' checked' : ''}><span><b>${title}</b><span class="muted small">${L('geändert', 'changed')} ${esc(fmtStamp(at))}</span></span></label>`;
+  const newAdd = [...counts(add), ...(pv.photosNew ? [cnt(pv.photosNew, 'Foto, Plan oder Datei', 'Fotos, Pläne und Dateien')] : [])];
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-grab"></div>
+    <h2 class="sheet-h">Termin empfangen?</h2>
+    ${pv.isNew ? '<p class="small">Diesen Termin gibt es auf diesem Gerät noch nicht.</p>' : ''}
+    <p class="muted small">${L('Gesendet am', 'Sent on')} ${esc(fmtStamp(data.exportedAt))}</p>
+    ${conf.length ? `<div class="sync-conf">
+      <h3 class="attn-t">⚠ ${L(`Auf beiden Geräten geändert (${conf.length})`, `Changed on both devices (${conf.length})`)}</h3>
+      <p class="muted small">Seit dem letzten Austausch wurde das hier und auf dem anderen Gerät geändert. Wähle je Eintrag, welche Fassung bleibt. Die andere geht verloren.</p>
+      ${conf.map(it => { const w = syncWhat(it), inc = it.incNewer; return `<div class="sync-conf-item">
+        <div><b>${esc(syncLabel(it, data, gById))}</b>${w ? ` <span class="muted small">${esc(w)}</span>` : ''}</div>
+        <div class="restore-modes">${opt(it, 'local', !inc, 'Meine Fassung behalten', it.local.updatedAt)}${opt(it, 'incoming', inc, 'Empfangene Fassung nehmen', it.incoming.updatedAt)}</div>
+      </div>`; }).join('')}
+    </div>` : ''}
+    ${upd.length ? `<h3 class="sync-h">${L(`Wird überschrieben (${upd.length})`, `Will be overwritten (${upd.length})`)}</h3>
+      <p class="muted small">Auf dem anderen Gerät neuer, hier seit dem letzten Austausch nicht geändert.</p>
+      <ul class="sync-list">${upd.map(row).join('')}</ul>` : ''}
+    ${newAdd.length ? `<h3 class="sync-h">Kommt dazu</h3><p class="small">${esc(newAdd.join(', '))}</p>` : ''}
+    ${keep.length ? `<p class="muted small">${L(`${keep.length} × ist hier neuer und bleibt.`, `${keep.length} × is newer here and is kept.`)}</p>` : ''}
+    <button class="big-btn primary" data-act="confirmReceive">⬇ Übernehmen</button>
+    <button class="big-btn" data-act="cancelReceive">✕ Ablehnen</button>
+  </div>`;
+  sheet.classList.add('show');
+}
+async function confirmReceive() {
+  const p = pendingReceive; pendingReceive = null;
+  closeJump();
+  if (!p) return;
+  const choices = {};
+  for (const it of p.pv.items.filter(x => x.kind === 'conflict')) {
+    const el = p.sheetChoice?.[it.incoming.id];
+    choices[it.incoming.id] = el || (it.incNewer ? 'incoming' : 'local');
+  }
+  try { await applyReceive(p.data, choices); } catch (e) { snack(e.message); }
+}
+document.addEventListener('change', (e) => {
+  const el = e.target.closest?.('#sheet input[data-sconf]'); if (!el || !pendingReceive) return;
+  (pendingReceive.sheetChoice ||= {})[el.dataset.sconf] = el.value;
+  el.closest('.restore-modes')?.querySelectorAll('.restore-mode').forEach(l => l.classList.toggle('on', l.contains(el)));
+});
+
 document.addEventListener('change', (e) => {
   if (e.target.matches?.('input[data-import]')) { receiveFile(e.target.files[0]); e.target.value = ''; }
   if (e.target.matches?.('input[data-fileadd]')) { const fl = [...(e.target.files || [])]; e.target.value = ''; addFiles(e.target.dataset.fileadd, fl); }
