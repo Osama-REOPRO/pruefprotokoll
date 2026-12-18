@@ -1082,3 +1082,13 @@ html.desk .dk-panel.grp-off .off-note { padding: 10px 14px; margin: 0; }
 .conv-box p { margin: 4px 0 0; }
 .conv-box.lost { background: var(--amber-bg); border-color: var(--attn); }
 .conv-box .conv-warn { color: var(--amber); }
+
+/* Termin empfangen: Vorschau der Änderungen und Konflikte */
+.sync-h { margin: 14px 0 2px; font-size: 1em; }
+.sync-list { list-style: none; margin: 6px 0; padding: 0; }
+.sync-list li { display: grid; gap: 1px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sync-conf { margin: 4px 0 8px; }
+.sync-conf h3 { margin: 6px 0 2px; font-size: 1em; }
+.sync-conf-item { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.sync-conf-item .restore-modes { grid-template-columns: 1fr 1fr; margin-top: 6px; }
+@media (max-width: 420px) { .sync-conf-item .restore-modes { grid-template-columns: 1fr; } }

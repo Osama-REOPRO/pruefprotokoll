@@ -2,12 +2,31 @@
 // Die Datei geht per Mail, WhatsApp, AirDrop o. ä. auf das andere Gerät und wird dort geöffnet.
 // Kein Server, kein Konto. Beim Empfangen gewinnt je Datensatz die neuere Fassung (updatedAt),
 // es entstehen keine Doppelten, weil alles über die id abgeglichen wird.
+// Konflikt-Erkennung: jedes Gerät merkt sich je Datensatz die Fassung (updatedAt), die zuletzt mit einem anderen
+// Gerät ausgetauscht wurde (gesendet oder empfangen), und schickt diese Liste in der Datei mit (synced).
+// Baut die empfangene Fassung auf der hiesigen auf (oder umgekehrt), ist es eine normale Änderung.
+// Haben seit dem letzten Austausch beide Seiten geändert, ist es ein Konflikt: die App zeigt ihn vor dem Einspielen,
+// und man wählt je Datensatz, welche Fassung bleibt.
 // Ältere Dateien (Version 1: Protokolle mit visitId) werden danach von der App umgestellt (migrateTodos).
 import { db } from './db.js';
 import { L } from './i18n.js';
 import { fileIdsOf, unionFiles } from './files.js';
 
 const FORMAT = 'hotz-pruefprotokoll-termin';
+
+const SEEN_KEY = 'hotz-sync-seen';
+const TRACKED = ['customers', 'sites', 'gates', 'inspections', 'aufgaben', 'visits'];
+const loadSeen = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '{}') || {}; } catch { return {}; } };
+const saveSeen = (m) => { try { localStorage.setItem(SEEN_KEY, JSON.stringify(m)); } catch (e) { console.warn('syncSeen', e); } };
+function markSeen(data) {
+  const m = loadSeen();
+  for (const st of TRACKED) for (const r of st === 'visits' ? [data.visit] : data[st] || []) if (r?.id && r.updatedAt) m[r.id] = r.updatedAt;
+  saveSeen(m);
+}
+// Inhalt ohne Zeitstempel und reine Ansichts-Felder (wie in db.js)
+const VIEW_ONLY = new Set(['createdAt', 'updatedAt', 'lastStep', 'maxStep', 'filter', 'editPair', 'lastPair']);
+const canon = (o) => JSON.stringify(o, (k, v) => (VIEW_ONLY.has(k) ? undefined
+  : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v));
 
 const blobToDataURL = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
 const dataURLToBlob = async (url) => (await fetch(url)).blob();
@@ -40,10 +59,16 @@ export async function exportVisit(visitId) {
   // Angehängte Dateien von Termin, Kunden und Objekten kommen mit, damit sie vor Ort da sind
   fileIdsOf([visit, ...customers, ...sites]).forEach(id => photoIds.add(id));
   const photos = await Promise.all((await pick('photos', photoIds)).map(async ({ blob, ...rest }) => ({ ...rest, data: blob ? await blobToDataURL(blob) : null })));
-  return {
+  const data = {
     format: FORMAT, version: 2, exportedAt: new Date().toISOString(),
     visit, aufgaben, inspections, customers, sites, gates, photos,
   };
+  // Welche Fassung jedes Datensatzes zuletzt ausgetauscht wurde (für die Konflikt-Erkennung auf dem anderen Gerät)
+  const seen = loadSeen(), synced = {};
+  for (const st of TRACKED) for (const r of st === 'visits' ? [visit] : data[st]) if (r?.id && seen[r.id]) synced[r.id] = seen[r.id];
+  data.synced = synced;
+  markSeen(data);
+  return data;
 }
 
 export function fileName(title, datum) {
@@ -65,15 +90,50 @@ export async function sendFile(data, name) {
   return 'downloaded';
 }
 
-// Datei lesen und einspielen. Gibt eine kurze Zusammenfassung zurück.
-export async function importFile(file) {
+// Datei lesen und prüfen (noch nichts einspielen)
+export async function readFile(file) {
   let data;
-  try { data = JSON.parse(await file.text()); } catch { throw new Error('Die Datei ist kein Termin aus dieser App.'); }
-  if (data?.format !== FORMAT || !data.visit?.id) throw new Error('Die Datei ist kein Termin aus dieser App.');
+  try { data = JSON.parse(await file.text()); } catch { throw new Error(L('Die Datei ist kein Termin aus dieser App.', 'This file is not an appointment from this app.')); }
+  if (data?.format !== FORMAT || !data.visit?.id) throw new Error(L('Die Datei ist kein Termin aus dieser App.', 'This file is not an appointment from this app.'));
+  return data;
+}
+
+// Vorschau: was beim Einspielen passiert, je Datensatz.
+// kind: 'new' (kommt dazu), 'update' (empfangene Fassung ersetzt die hiesige), 'keep' (hier ist der neuere Stand),
+// 'conflict' (beide Seiten haben seit dem letzten Austausch geändert). Gleicher Inhalt wird weggelassen.
+export async function previewData(data) {
+  const mine = loadSeen(), theirs = data.synced || {}, items = [];
+  let photosNew = 0;
+  for (const r of data.photos || []) if (r?.id && !(await db.get('photos', r.id))) photosNew++;
+  for (const store of TRACKED) {
+    for (const inc of store === 'visits' ? [data.visit] : data[store] || []) {
+      if (!inc?.id) continue;
+      const local = await db.get(store, inc.id);
+      if (!local) { items.push({ store, kind: 'new', incoming: inc }); continue; }
+      if ((local.updatedAt || '') === (inc.updatedAt || '') || canon(local) === canon(inc)) continue;
+      const incNewer = (inc.updatedAt || '') > (local.updatedAt || '');
+      const known = mine[inc.id] || theirs[inc.id];
+      // Empfangene Fassung baut auf der hiesigen auf, oder die hiesige auf der empfangenen: kein Konflikt
+      const ff = theirs[inc.id] === local.updatedAt || mine[inc.id] === inc.updatedAt;
+      const kind = known && !ff ? 'conflict' : incNewer ? 'update' : 'keep';
+      items.push({ store, kind, local, incoming: inc, incNewer });
+    }
+  }
+  return { items, photosNew, isNew: !(await db.get('visits', data.visit.id)) };
+}
+
+// Einspielen. choices: { [id]: 'local' | 'incoming' } für Konflikte; ohne Wahl gewinnt die neuere Fassung.
+// Gibt eine kurze Zusammenfassung zurück.
+export async function importData(data, choices = {}) {
+  const stamp = new Date().toISOString();
   const res = { added: 0, updated: 0, keptLocal: 0, visitId: data.visit.id, isNew: !(await db.get('visits', data.visit.id)) };
   const merge = async (store, rec, prep) => {
     if (!rec?.id) return;
     const local = await db.get(store, rec.id);
+    const pick = local && choices[rec.id];
+    // Bei einem Konflikt bewusst gewählt (frischer Zeitstempel kommt am Ende, siehe unten)
+    if (pick === 'local') { if (local.updatedAt !== rec.updatedAt) res.keptLocal++; return; }
+    if (pick === 'incoming') { await db.putRaw(store, rec); res.updated++; return; }
     if (local && (local.updatedAt || '') >= (rec.updatedAt || '')) { if (local.updatedAt !== rec.updatedAt) res.keptLocal++; return; }
     await db.putRaw(store, prep ? await prep(rec) : rec);
     local ? res.updated++ : res.added++;
@@ -109,5 +169,12 @@ export async function importFile(file) {
     const missing = (other.pairs || []).filter(p => !(now.pairs || []).some(q => q.id === p.id));
     if (missing.length) { now.pairs = [...(now.pairs || []), ...missing]; await db.putRaw('visits', now); }
   }
+  // Die gewählte Fassung bekommt einen frischen Zeitstempel, damit sie beim nächsten Austausch überall gewinnt
+  for (const store of TRACKED) for (const r of store === 'visits' ? [data.visit] : data[store] || []) {
+    if (!r?.id || !choices[r.id]) continue;
+    const now = await db.get(store, r.id);
+    if (now) await db.putRaw(store, { ...now, updatedAt: stamp });
+  }
+  markSeen(data);
   return res;
 }

@@ -4,6 +4,18 @@
 // und der Ausdruck (.ppage) wird nie übersetzt: das Papierformular bleibt deutsch.
 
 export const EN = {
+  // Termin empfangen: Vorschau und Konflikte
+  "Tür oder Tor": "Door or gate",
+  "Foto, Plan oder Datei": "Photo, plan or file",
+  "Termin empfangen?": "Receive appointment?",
+  "⬇ Übernehmen": "⬇ Accept",
+  "✕ Ablehnen": "✕ Reject",
+  "Diesen Termin gibt es auf diesem Gerät noch nicht.": "This appointment is not on this device yet.",
+  "Seit dem letzten Austausch wurde das hier und auf dem anderen Gerät geändert. Wähle je Eintrag, welche Fassung bleibt. Die andere geht verloren.": "Since the last exchange, this was changed here and on the other device. Choose which version stays for each entry. The other one is lost.",
+  "Meine Fassung behalten": "Keep my version",
+  "Empfangene Fassung nehmen": "Take received version",
+  "Auf dem anderen Gerät neuer, hier seit dem letzten Austausch nicht geändert.": "Newer on the other device, not changed here since the last exchange.",
+  "Kommt dazu": "Will be added",
   // Scans über dem Plan
   "Dieser Scan ist nicht mehr auf dem Gerät.": "This scan is no longer on this device.",
   "Scan": "Scan",
